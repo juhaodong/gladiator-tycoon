@@ -1,5 +1,5 @@
-// 战斗中的斗士状态卡。
-// 左侧阵营色 accent + HP 条 + 属性条 + 武器熟练度条 + 技能按 timing 分组。
+// 战斗中的斗士状态卡（紧凑版，适合 ~320px 侧栏宽度）。
+// 左侧阵营色 accent + HP 条 + 6 列属性柱 + 武器熟练度条 + 技能 timing 分组。
 
 import { getCulture } from '../data/cultures'
 import { PROPERTY_NAMES } from '../data/properties'
@@ -42,17 +42,17 @@ const TIMING_SHORT: Record<SkillTiming, string> = {
 }
 
 const TIMING_HUE: Record<SkillTiming, string> = {
-  Initial: 'text-purple-300',
-  BeforeHit: 'text-rose-300',
-  Hitted: 'text-blood-600',
-  GetHitted: 'text-blood-600',
-  Blocked: 'text-bronze-400',
-  GetBlocked: 'text-bronze-400',
-  NotHitted: 'text-stone-400',
-  Dogded: 'text-indigo-300',
-  Moving: 'text-emerald-300',
-  Rest: 'text-stone-300',
-  NearDeath: 'text-amber-400',
+  Initial: 'text-purple-300 border-purple-400/40',
+  BeforeHit: 'text-rose-300 border-rose-400/40',
+  Hitted: 'text-blood-600 border-blood-700/60',
+  GetHitted: 'text-blood-600 border-blood-700/60',
+  Blocked: 'text-bronze-400 border-bronze-600/40',
+  GetBlocked: 'text-bronze-400 border-bronze-600/40',
+  NotHitted: 'text-stone-400 border-stone-700/60',
+  Dogded: 'text-indigo-300 border-indigo-400/40',
+  Moving: 'text-emerald-300 border-emerald-400/40',
+  Rest: 'text-stone-300 border-stone-600/40',
+  NearDeath: 'text-amber-400 border-amber-600/50',
 }
 
 const PROP_BARS_MAX = 40
@@ -73,8 +73,8 @@ export function FighterStatusCard({ fighter, active }: Props) {
   const sideAccent = fighter.side === 'blue' ? 'bg-blue-700' : 'bg-blood-700'
   const sideTint =
     fighter.side === 'blue'
-      ? 'from-blue-950/40 via-stone-900/60 to-stone-900/80'
-      : 'from-blood-950/40 via-stone-900/60 to-stone-900/80'
+      ? 'from-blue-950/50 via-stone-900/70 to-stone-900/90'
+      : 'from-blood-950/50 via-stone-900/70 to-stone-900/90'
 
   const hpColor =
     hpRatio > 0.5
@@ -88,20 +88,21 @@ export function FighterStatusCard({ fighter, active }: Props) {
   const giftedSet = new Set(fighter.giftedSkills)
 
   const stateBadges: { text: string; cls: string }[] = []
-  if (dead) stateBadges.push({ text: '阵亡', cls: 'text-blood-600' })
-  else if (surrendered) stateBadges.push({ text: '投降', cls: 'text-stone-400' })
+  if (dead) stateBadges.push({ text: '阵亡', cls: 'text-blood-600 border-blood-700' })
+  else if (surrendered)
+    stateBadges.push({ text: '投降', cls: 'text-stone-400 border-stone-600' })
   if (!dead && !surrendered) {
-    if (fighter.stun) stateBadges.push({ text: '击倒', cls: 'text-yellow-500' })
-    if (fighter.skip) stateBadges.push({ text: '失衡', cls: 'text-yellow-500' })
+    if (fighter.stun)
+      stateBadges.push({ text: '击倒', cls: 'text-yellow-500 border-yellow-600' })
+    if (fighter.skip)
+      stateBadges.push({ text: '失衡', cls: 'text-yellow-500 border-yellow-600' })
   }
 
-  // 找属性最高项做★标
   let maxPropIdx = 0
   for (let i = 1; i < fighter.properties.length; i++) {
     if (fighter.properties[i] > fighter.properties[maxPropIdx]) maxPropIdx = i
   }
 
-  // 技能按 timing 分组
   const skillsByTiming = new Map<SkillTiming, string[]>()
   for (const s of fighter.skills) {
     try {
@@ -110,7 +111,7 @@ export function FighterStatusCard({ fighter, active }: Props) {
       arr.push(s)
       skillsByTiming.set(def.timing, arr)
     } catch {
-      // ignore unknown
+      // ignore
     }
   }
   const orderedTimings = TIMING_ORDER.filter((t) => skillsByTiming.has(t))
@@ -119,24 +120,24 @@ export function FighterStatusCard({ fighter, active }: Props) {
     <div
       className={`relative overflow-hidden rounded-lg border border-stone-700 bg-gradient-to-br ${sideTint} transition ${
         active && !dead && !surrendered
-          ? 'ring-2 ring-bronze-400 shadow-lg shadow-bronze-600/30'
-          : ''
+          ? 'ring-2 ring-bronze-400 shadow-xl shadow-bronze-600/30'
+          : 'shadow-md shadow-black/30'
       } ${dead ? 'opacity-50' : ''}`}
     >
       {/* 左侧阵营色条 */}
       <div className={`absolute inset-y-0 left-0 w-1.5 ${sideAccent}`} />
 
-      <div className="py-3 pr-3 pl-4">
+      <div className="space-y-3 py-3 pr-3 pl-4">
         {/* 头部 */}
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="truncate font-serif text-lg font-bold tracking-wide text-stone-100">
+            <h3 className="truncate font-serif text-lg leading-tight font-bold tracking-wide text-stone-100">
               {fighter.name}
             </h3>
-            <div className="flex items-center gap-1.5 text-[10px] text-stone-500">
+            <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
               <span className="text-stone-300">{fighter.cultureName}</span>
               {flavor && (
-                <span className="truncate italic text-stone-600">「{flavor}」</span>
+                <span className="truncate italic text-stone-500">「{flavor}」</span>
               )}
             </div>
           </div>
@@ -145,7 +146,10 @@ export function FighterStatusCard({ fighter, active }: Props) {
               {rare.type}
             </span>
             {stateBadges.map((b) => (
-              <span key={b.text} className={`text-[10px] font-medium ${b.cls}`}>
+              <span
+                key={b.text}
+                className={`rounded-sm border px-1 text-[9px] font-medium ${b.cls}`}
+              >
                 {b.text}
               </span>
             ))}
@@ -153,57 +157,76 @@ export function FighterStatusCard({ fighter, active }: Props) {
         </div>
 
         {/* HP 条 */}
-        <div className="relative mt-2 h-5 overflow-hidden rounded-sm border border-stone-700 bg-stone-950">
-          <div
-            className={`absolute inset-y-0 left-0 transition-all duration-300 ${hpColor}`}
-            style={{ width: `${hpRatio * 100}%` }}
-          />
-          <div className="relative flex h-full items-center justify-between px-2 text-[11px] font-bold tabular-nums text-parchment-50">
-            <span className="opacity-70">HP</span>
+        <div>
+          <div className="relative h-5 overflow-hidden rounded-sm border border-stone-700 bg-stone-950">
+            <div
+              className={`absolute inset-y-0 left-0 transition-all duration-300 ${hpColor}`}
+              style={{ width: `${hpRatio * 100}%` }}
+            />
+            <div className="relative flex h-full items-center justify-between px-2 text-[11px] font-bold tabular-nums text-parchment-50">
+              <span className="opacity-70 drop-shadow-[0_1px_0_rgba(0,0,0,0.7)]">HP</span>
+              <span className="drop-shadow-[0_1px_0_rgba(0,0,0,0.7)]">
+                {Math.round(fighter.hp)} / {fighter.maxHp}
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-1 flex justify-between text-[10px] text-stone-500">
             <span>
-              {Math.round(fighter.hp)} / {fighter.maxHp}
+              ▸ ({fighter.pos[0]}, {fighter.pos[1]})
             </span>
+            {fighter.combo > 0 && (
+              <span className="font-medium text-bronze-400">⚡ ×{fighter.combo}</span>
+            )}
           </div>
         </div>
 
-        <div className="mt-1 flex justify-between text-[10px] text-stone-500">
-          <span>
-            ▸ 位置 ({fighter.pos[0]}, {fighter.pos[1]})
-          </span>
-          {fighter.combo > 0 && (
-            <span className="font-medium text-bronze-400">⚡ 连击 ×{fighter.combo}</span>
-          )}
-        </div>
-
-        {/* 属性条 */}
-        <div className="mt-3">
-          <div className="mb-1 text-[10px] uppercase tracking-[0.15em] text-stone-500">
+        {/* 属性 6 列柱 */}
+        <div>
+          <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">
             属性
           </div>
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+          <div className="grid grid-cols-6 gap-1">
             {PROPERTY_NAMES.map((name, i) => {
               const val = fighter.properties[i]
               const ratio = Math.min(1, val / PROP_BARS_MAX)
               const isMax = i === maxPropIdx
               return (
-                <div key={name} className="flex items-center gap-1.5 text-[10px]">
-                  <span className="w-4 shrink-0 text-stone-400">{name[0]}</span>
-                  <div className="relative h-1.5 flex-1 overflow-hidden rounded-sm bg-stone-900">
-                    <div
-                      className={`absolute inset-y-0 left-0 ${
-                        isMax ? 'bg-bronze-400' : 'bg-stone-500'
-                      }`}
-                      style={{ width: `${ratio * 100}%` }}
-                    />
-                  </div>
-                  <span
-                    className={`w-7 shrink-0 text-right tabular-nums ${
-                      isMax ? 'font-medium text-bronze-400' : 'text-stone-300'
+                <div
+                  key={name}
+                  className={`relative aspect-[2/3] overflow-hidden rounded-sm border bg-stone-950/70 ${
+                    isMax ? 'border-bronze-400/70' : 'border-stone-700/60'
+                  }`}
+                >
+                  <div
+                    className={`absolute right-0 bottom-0 left-0 transition-all ${
+                      isMax
+                        ? 'bg-gradient-to-t from-bronze-500 to-bronze-400/40'
+                        : 'bg-gradient-to-t from-stone-500/60 to-stone-500/10'
                     }`}
-                  >
-                    {val}
-                    {isMax && '★'}
-                  </span>
+                    style={{ height: `${ratio * 100}%` }}
+                  />
+                  <div className="relative flex h-full flex-col items-center justify-between py-1">
+                    <span
+                      className={`text-[9px] tracking-wider ${
+                        isMax ? 'text-bronze-400' : 'text-stone-400'
+                      }`}
+                    >
+                      {name[0]}
+                    </span>
+                    <span
+                      className={`font-serif text-sm leading-none font-bold tabular-nums ${
+                        isMax ? 'text-bronze-300' : 'text-stone-100'
+                      }`}
+                    >
+                      {val}
+                    </span>
+                  </div>
+                  {isMax && (
+                    <span className="absolute top-0 right-0.5 text-[8px] text-bronze-400">
+                      ★
+                    </span>
+                  )}
                 </div>
               )
             })}
@@ -211,39 +234,39 @@ export function FighterStatusCard({ fighter, active }: Props) {
         </div>
 
         {/* 武器 */}
-        <div className="mt-3 space-y-1.5">
-          <div className="text-[10px] uppercase tracking-[0.15em] text-stone-500">
+        <div>
+          <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">
             装备
           </div>
-          <WeaponLine name={fighter.weaponName} prof={fighter.mainWeaponProf} primary />
-          {fighter.secondWeaponName && fighter.secondWeaponProf !== undefined && (
-            <WeaponLine
-              name={fighter.secondWeaponName}
-              prof={fighter.secondWeaponProf}
-              primary={false}
-            />
-          )}
+          <div className="space-y-1">
+            <WeaponLine name={fighter.weaponName} prof={fighter.mainWeaponProf} primary />
+            {fighter.secondWeaponName && fighter.secondWeaponProf !== undefined && (
+              <WeaponLine
+                name={fighter.secondWeaponName}
+                prof={fighter.secondWeaponProf}
+                primary={false}
+              />
+            )}
+          </div>
         </div>
 
-        {/* 技能按 timing 分组 */}
+        {/* 技能 by timing */}
         {fighter.skills.length > 0 && (
-          <div className="mt-3">
-            <div className="mb-1 text-[10px] uppercase tracking-[0.15em] text-stone-500">
+          <div>
+            <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">
               技能 · {fighter.skills.length}
             </div>
             <div className="space-y-1">
               {orderedTimings.map((t) => (
-                <div key={t} className="flex items-start gap-1.5 text-[10px]">
+                <div key={t} className="flex flex-wrap items-center gap-1">
                   <span
-                    className={`mt-0.5 inline-block w-12 shrink-0 rounded-sm bg-stone-900/70 px-1 py-0.5 text-center text-[9px] tracking-wider ${TIMING_HUE[t]}`}
+                    className={`shrink-0 rounded-sm border bg-stone-950/60 px-1 py-0.5 text-[9px] tracking-wider ${TIMING_HUE[t]}`}
                   >
                     {TIMING_SHORT[t]}
                   </span>
-                  <div className="flex flex-wrap gap-1">
-                    {skillsByTiming.get(t)!.map((s) => (
-                      <SkillBadge key={s} name={s} gifted={giftedSet.has(s)} />
-                    ))}
-                  </div>
+                  {skillsByTiming.get(t)!.map((s) => (
+                    <SkillBadge key={s} name={s} gifted={giftedSet.has(s)} />
+                  ))}
                 </div>
               ))}
             </div>
@@ -266,16 +289,16 @@ function WeaponLine({
   const ratio = Math.min(1, prof / PROF_BARS_MAX)
   const accent = primary
     ? 'bg-gradient-to-r from-bronze-600 to-bronze-400'
-    : 'bg-stone-500'
+    : 'bg-stone-500/70'
   return (
     <div className="flex items-center gap-2 text-[11px]">
       <span
-        className={`flex w-20 shrink-0 items-baseline gap-1 ${
+        className={`flex w-16 shrink-0 items-baseline gap-1 ${
           primary ? 'text-bronze-400' : 'text-stone-400'
         }`}
       >
         <span className="text-xs">{primary ? '⚔' : '◇'}</span>
-        <span className={primary ? 'font-medium' : ''}>{name}</span>
+        <span className={`truncate ${primary ? 'font-medium' : ''}`}>{name}</span>
       </span>
       <div className="relative h-2 flex-1 overflow-hidden rounded-sm bg-stone-900">
         <div
@@ -284,7 +307,7 @@ function WeaponLine({
         />
       </div>
       <span
-        className={`w-10 shrink-0 text-right text-[10px] tabular-nums ${
+        className={`w-9 shrink-0 text-right text-[10px] tabular-nums ${
           primary ? 'text-bronze-400' : 'text-stone-400'
         }`}
       >

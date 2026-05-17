@@ -131,12 +131,23 @@ export function BattlePage() {
     : undefined
 
   return (
-    <div className="mx-auto max-w-7xl space-y-3 px-6 py-5">
-      <header className="flex items-center justify-between">
-        <h1 className="font-serif text-2xl text-bronze-400">竞技场</h1>
+    <div className="mx-auto max-w-[1600px] space-y-3 px-4 py-4">
+      {/* 顶部：标题 + 回合指示 + 控制条 */}
+      <header className="flex items-center justify-between gap-4 rounded-md border border-stone-700 bg-stone-800/40 px-4 py-2">
+        <div className="flex items-baseline gap-4">
+          <h1 className="font-serif text-xl text-bronze-400">竞技场</h1>
+          <div className="flex items-baseline gap-2 font-mono text-sm">
+            <span className="text-bronze-400">
+              第 <span className="text-lg font-semibold">{session.round || 1}</span>
+              <span className="text-stone-500"> / {roundLimit}</span>
+            </span>
+            <span className="text-stone-600">·</span>
+            <span className="text-stone-300">Turn {session.turn}</span>
+          </div>
+        </div>
         <div className="flex items-center gap-2 text-sm">
           <span className="text-stone-400 tabular-nums">
-            事件 {session.currentIndex} / {session.total}
+            {session.currentIndex} / {session.total}
           </span>
           {session.playing ? (
             <Button variant="secondary" onClick={session.pause}>
@@ -164,22 +175,11 @@ export function BattlePage() {
         </div>
       </header>
 
-      <div className="flex items-baseline justify-between rounded-md border border-stone-700 bg-stone-800/40 px-4 py-2 font-mono text-sm">
-        <div className="flex items-center gap-4">
-          <span className="text-bronze-400">
-            第 <span className="text-lg font-semibold">{session.round || 1}</span>
-            <span className="text-stone-500"> / {roundLimit} </span>回合
-          </span>
-          <span className="text-stone-500">·</span>
-          <span className="text-stone-300">Turn {session.turn}</span>
-        </div>
-        <div className="text-xs text-stone-500">
-          B = 蓝 · R = 红 · ☠ = 阵亡 · 🏳 = 投降 · 金边 = 行动中
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <div className="space-y-2">
+      {/* 三栏主区 */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_minmax(0,1fr)_320px]">
+        {/* 左：蓝方面板 */}
+        <aside className="space-y-3">
+          <SidePanelTitle side="blue" count={blueFighters.length} />
           {blueFighters.map((f) => (
             <FighterStatusCard
               key={f.id}
@@ -187,8 +187,47 @@ export function BattlePage() {
               active={f.id === session.activeFighterId}
             />
           ))}
-        </div>
-        <div className="space-y-2">
+        </aside>
+
+        {/* 中：战场 + 思考 + 日志 */}
+        <main className="flex min-w-0 flex-col items-stretch gap-3">
+          <div className="flex justify-center">
+            <BattleGrid
+              width={w}
+              height={h}
+              fighters={session.fighters}
+              highlight={session.highlight}
+              activeFighterId={session.activeFighterId}
+              floaters={currentFloater ? [currentFloater] : []}
+              shakeKey={shakeKey}
+            />
+          </div>
+
+          {/* 思考浮窗 — 留固定空间避免布局抖动 */}
+          <div className="min-h-[96px]">
+            {announceFighter && latestAnnounce ? (
+              <ThoughtBubble
+                key={latestAnnounce.index}
+                fighterName={announceFighter.name}
+                cultureName={announceFighter.cultureName}
+                side={announceFighter.side}
+                weaponName={announceFighter.weaponName}
+                action={latestAnnounce.event.action}
+                reasoning={latestAnnounce.event.reasoning}
+              />
+            ) : (
+              <div className="rounded-md border border-dashed border-stone-700/60 px-4 py-6 text-center font-serif text-sm text-stone-600">
+                等待第一次出招……
+              </div>
+            )}
+          </div>
+
+          <BattleLog events={session.visibleEvents} nameById={nameById} />
+        </main>
+
+        {/* 右：红方面板 */}
+        <aside className="space-y-3">
+          <SidePanelTitle side="red" count={redFighters.length} />
           {redFighters.map((f) => (
             <FighterStatusCard
               key={f.id}
@@ -196,32 +235,7 @@ export function BattlePage() {
               active={f.id === session.activeFighterId}
             />
           ))}
-        </div>
-      </div>
-
-      {announceFighter && latestAnnounce && (
-        <ThoughtBubble
-          key={latestAnnounce.index}
-          fighterName={announceFighter.name}
-          cultureName={announceFighter.cultureName}
-          side={announceFighter.side}
-          weaponName={announceFighter.weaponName}
-          action={latestAnnounce.event.action}
-          reasoning={latestAnnounce.event.reasoning}
-        />
-      )}
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[auto_1fr]">
-        <BattleGrid
-          width={w}
-          height={h}
-          fighters={session.fighters}
-          highlight={session.highlight}
-          activeFighterId={session.activeFighterId}
-          floaters={currentFloater ? [currentFloater] : []}
-          shakeKey={shakeKey}
-        />
-        <BattleLog events={session.visibleEvents} nameById={nameById} />
+        </aside>
       </div>
 
       {ended && (
@@ -257,6 +271,19 @@ export function BattlePage() {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+function SidePanelTitle({ side, count }: { side: 'blue' | 'red'; count: number }) {
+  const accent = side === 'blue' ? 'border-blue-700 text-blue-300' : 'border-blood-700 text-blood-600'
+  const label = side === 'blue' ? '蓝方' : '红方'
+  return (
+    <div
+      className={`flex items-baseline justify-between rounded-sm border-l-4 bg-stone-800/40 px-3 py-1 ${accent}`}
+    >
+      <span className="font-serif text-sm font-semibold tracking-wider">{label}</span>
+      <span className="text-[10px] text-stone-500">{count} 人</span>
     </div>
   )
 }
