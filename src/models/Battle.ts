@@ -33,6 +33,14 @@ export type BattleEvent =
   | { type: 'move'; fighterId: string; from: Pos; to: Pos; cost: number }
   | { type: 'attack-attempt'; attackerId: string; targetId: string; weapon: string }
   | {
+      type: 'attack-out-of-range'
+      attackerId: string
+      targetId: string
+      distance: number
+      weaponRear: number
+      weaponFar: number
+    }
+  | {
       type: 'attack-roll'
       attackerId: string
       targetId: string

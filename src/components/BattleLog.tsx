@@ -109,6 +109,12 @@ function LogLine({
     }
     case 'attack-attempt':
       return null
+    case 'attack-out-of-range':
+      return (
+        <div className="pl-6 text-stone-500">
+          够不着 — {nameOf(e.attackerId, nameById)} 的 武器射程 [{e.weaponRear}, {e.weaponFar}]，目标 {e.distance} 格外
+        </div>
+      )
     case 'attack-roll': {
       const verdict = e.hit ? '✓ 命中' : '✗ 失手'
       return (
