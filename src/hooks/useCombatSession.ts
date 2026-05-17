@@ -125,13 +125,13 @@ function applyEvent(prev: ReplayState, e: BattleEvent): ReplayState {
 interface UseCombatSessionInput {
   events: readonly BattleEvent[]
   initialFighters: readonly FighterMark[]
-  /** 单条事件之间的最小毫秒间隔（1× = 200ms）；速度通过倍率缩短 */
+  /** 单条事件之间的最小毫秒间隔（1× = 600ms 让 AVG 演出和 roll 详情看得清）；倍率缩短 */
   baseTickMs?: number
 }
 
 // 调用方应通过 React 的 key={replay.id} 保证不同战斗用独立 hook 实例。
 export function useCombatSession(input: UseCombatSessionInput): CombatSession {
-  const baseTick = input.baseTickMs ?? 250
+  const baseTick = input.baseTickMs ?? 600
   const [currentIndex, setCurrentIndex] = useState(0)
   const [playing, setPlaying] = useState(true)
   const [speed, setSpeed] = useState(1)
