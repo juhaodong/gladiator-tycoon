@@ -72,6 +72,16 @@ export class SaveService {
     return next
   }
 
+  /** 调试 / 测试用 — 给经理面板加金币。Phase 3 起会通过赛事奖金正式接入。 */
+  async grantGold(save: Save, amount: number): Promise<Save> {
+    const next: Save = {
+      ...save,
+      manager: { ...save.manager, gold: save.manager.gold + amount },
+    }
+    await this.repo.upsert(next)
+    return next
+  }
+
   async removeFighter(save: Save, fighterId: string): Promise<Save> {
     const next: Save = {
       ...save,

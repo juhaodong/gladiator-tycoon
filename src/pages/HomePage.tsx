@@ -1,9 +1,11 @@
+import { Button } from '../components/Button'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
 import { useAuthStore } from '../store/auth'
 
 export function HomePage() {
   const save = useSaveStore((s) => s.save)
+  const grantGold = useSaveStore((s) => s.grantGold)
   const navigate = useUIStore((s) => s.navigate)
   const user = useAuthStore((s) => s.user)
   const signOut = useAuthStore((s) => s.signOut)
@@ -33,7 +35,17 @@ export function HomePage() {
       </header>
 
       <section className="rounded-md border border-stone-700 bg-stone-800/60 p-4">
-        <h2 className="font-serif text-lg text-bronze-400">经理面板</h2>
+        <div className="flex items-baseline justify-between">
+          <h2 className="font-serif text-lg text-bronze-400">经理面板</h2>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] uppercase tracking-wider text-stone-500">
+              测试金主
+            </span>
+            <Button variant="secondary" onClick={() => void grantGold(5000)}>
+              + 5000 g
+            </Button>
+          </div>
+        </div>
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Stat label="姓名" value={manager.name} />
           <Stat label="社会地位" value={`${manager.socialStatus} 级`} />
