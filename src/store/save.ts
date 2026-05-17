@@ -30,15 +30,16 @@ interface SaveState {
   setSettings(patch: Partial<SaveSettings>): Promise<void>
   grantGold(amount: number): Promise<void>
 
-  /** 选 2 个斗士打 1v1（红方为随机生成的 NPC） */
-  start1v1(blueId: string): Promise<void>
+  /** 派多名己方斗士开打，红方按相同人数随机生成 */
+  startMatch(blueIds: readonly string[]): Promise<void>
   clearBattle(): void
 }
 
-function makeNpcRoster(seed: number): Fighter[] {
+function makeNpcRoster(seed: number, count: number): Fighter[] {
   const rng = new Rng(seed)
-  const npc = generateFighter(rng)
-  return [npc]
+  const npcs: Fighter[] = []
+  for (let i = 0; i < count; i++) npcs.push(generateFighter(rng))
+  return npcs
 }
 
 export const useSaveStore = create<SaveState>((set, get) => ({
@@ -92,14 +93,14 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     set({ save: next })
   },
 
-  async start1v1(blueId) {
+  async startMatch(blueIds) {
     const save = get().save
-    if (!save) return
+    if (!save || blueIds.length === 0) return
     const seed = randomSeed()
-    const red = makeNpcRoster(seed)
+    const red = makeNpcRoster(seed, blueIds.length)
     const { save: nextSave, output, replay } = await battleService.start({
       save,
-      blueIds: [blueId],
+      blueIds,
       redRoster: red,
       seed,
     })

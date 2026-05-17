@@ -11,7 +11,7 @@ export function FighterDetailPage() {
   const save = useSaveStore((s) => s.save)
   const setStrategist = useSaveStore((s) => s.setStrategist)
   const setSettings = useSaveStore((s) => s.setSettings)
-  const start1v1 = useSaveStore((s) => s.start1v1)
+  const startMatch = useSaveStore((s) => s.startMatch)
   const selectedId = useUIStore((s) => s.selectedFighterId)
   const navigate = useUIStore((s) => s.navigate)
 
@@ -33,7 +33,7 @@ export function FighterDetailPage() {
 
   async function onBattle() {
     if (!fighter) return
-    await start1v1(fighter.id)
+    await startMatch([fighter.id])
     navigate('battle')
   }
 
