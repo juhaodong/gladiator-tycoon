@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 
+import type { ProficiencyIndex } from '../data/proficiencies'
 import type { RareType } from '../data/rares'
 import type { BattleEvent, Pos } from '../models/Battle'
 
@@ -22,6 +23,16 @@ export interface FighterMark {
   skip: boolean
   alive: boolean
   surrendered: boolean
+
+  // 静态档案 —— 战斗中通常不变，weaponName 切武器时也只换主武器名
+  properties: readonly number[] // 6 项
+  proficiencies: readonly number[] // 7 项
+  preferredWeapon: ProficiencyIndex
+  skills: readonly string[]
+  giftedSkills: readonly string[] // 来自文化的赠送技能（高亮用）
+  secondWeaponName?: string
+  secondWeaponProf?: number
+  mainWeaponProf: number
 }
 
 export interface CombatSession {

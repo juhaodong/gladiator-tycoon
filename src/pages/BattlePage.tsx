@@ -7,6 +7,8 @@ import type { Floater } from '../components/DamageFloater'
 import { FighterStatusCard } from '../components/FighterStatusCard'
 import { ThoughtBubble } from '../components/ThoughtBubble'
 import { GAME_CONSTANTS } from '../data/constants'
+import { getCulture } from '../data/cultures'
+import type { ProficiencyIndex } from '../data/proficiencies'
 import { WEAPONS } from '../data/weapons'
 import { useCombatSession, type FighterMark } from '../hooks/useCombatSession'
 import type { Fighter } from '../models/Fighter'
@@ -289,7 +291,32 @@ function hpOf(f: Fighter): number {
   return Math.round((200 + con * 10) * wilCoef)
 }
 
+function pickSecondaryWeapon(profs: readonly number[], primary: number): number {
+  let bestIdx = primary
+  let bestVal = -1
+  for (let i = 0; i < profs.length; i++) {
+    if (i === primary) continue
+    if (profs[i] > bestVal) {
+      bestVal = profs[i]
+      bestIdx = i
+    }
+  }
+  return bestIdx
+}
+
 function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
+  const culture = (() => {
+    try {
+      return getCulture(f.cultureName)
+    } catch {
+      return null
+    }
+  })()
+  const giftedSkills = culture?.giftedSkills ?? []
+
+  const second = pickSecondaryWeapon(f.proficiencies, f.preferredWeapon) as ProficiencyIndex
+  const hasSecond = second !== f.preferredWeapon
+
   return {
     id: f.id,
     name: `${f.name}·${f.familyName}`,
@@ -305,5 +332,13 @@ function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
     skip: false,
     alive: true,
     surrendered: false,
+    properties: f.properties,
+    proficiencies: f.proficiencies,
+    preferredWeapon: f.preferredWeapon,
+    skills: f.skills,
+    giftedSkills,
+    secondWeaponName: hasSecond ? WEAPONS[second].name : undefined,
+    secondWeaponProf: hasSecond ? f.proficiencies[second] : undefined,
+    mainWeaponProf: f.proficiencies[f.preferredWeapon],
   }
 }
