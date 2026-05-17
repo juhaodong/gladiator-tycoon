@@ -5,18 +5,24 @@ import type { BattleEvent } from '../models/Battle'
 interface Props {
   events: readonly BattleEvent[]
   nameById: Map<string, string>
+  /** bare = 仅内容，无外层边框/底色（用于嵌入合并面板） */
+  bare?: boolean
+  heightClass?: string
 }
 
-export function BattleLog({ events, nameById }: Props) {
+export function BattleLog({ events, nameById, bare = false, heightClass }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (ref.current) ref.current.scrollTop = ref.current.scrollHeight
   }, [events.length])
 
+  const height = heightClass ?? 'h-[460px]'
+  const chrome = bare ? '' : 'rounded-md border border-stone-700 bg-stone-950'
+
   return (
     <div
       ref={ref}
-      className="h-[460px] w-full overflow-y-auto rounded-md border border-stone-700 bg-stone-950 p-3 font-mono text-xs leading-relaxed"
+      className={`${height} w-full overflow-y-auto p-3 font-mono text-xs leading-relaxed ${chrome}`}
     >
       {events.map((e, i) => (
         <LogLine key={i} event={e} nameById={nameById} />

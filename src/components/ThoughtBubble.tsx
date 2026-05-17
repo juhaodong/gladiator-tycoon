@@ -14,6 +14,8 @@ interface Props {
   weaponName: string
   action: GameAction
   reasoning?: string
+  /** bare = 无外层 border/gradient（用于嵌入到合并的日志面板顶部） */
+  bare?: boolean
 }
 
 const ACTION_VERB: Record<GameAction['type'], string> = {
@@ -33,6 +35,7 @@ export function ThoughtBubble({
   weaponName,
   action,
   reasoning,
+  bare = false,
 }: Props) {
   const culture = (() => {
     try {
@@ -62,10 +65,14 @@ export function ThoughtBubble({
   const sideLabel =
     side === 'blue' ? 'bg-blue-700 text-blue-50' : 'bg-blood-700 text-parchment-100'
 
+  const containerClass = bare
+    ? `relative animate-[fade-in_180ms_ease-out] ${
+        side === 'blue' ? 'border-blue-700/80' : 'border-blood-700/80'
+      } border-l-2 pl-3`
+    : `relative rounded-md border bg-gradient-to-br ${sideAccent} px-4 py-3 shadow-lg shadow-black/40 animate-[fade-in_180ms_ease-out]`
+
   return (
-    <div
-      className={`relative rounded-md border bg-gradient-to-br ${sideAccent} px-4 py-3 shadow-lg shadow-black/40 animate-[fade-in_180ms_ease-out]`}
-    >
+    <div className={containerClass}>
       <div className="flex items-baseline gap-2">
         <span className={`shrink-0 rounded-sm px-1.5 py-0.5 text-[10px] ${sideLabel}`}>
           {side === 'blue' ? '蓝' : '红'}

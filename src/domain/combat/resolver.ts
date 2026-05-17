@@ -5,6 +5,7 @@ import { WEAPONS } from '../../data/weapons'
 import type { BattleEvent } from '../../models/Battle'
 import type { Rng } from '../rng'
 import { chebyshev, lineOfSight } from './grid'
+import { adjustStamina } from './stamina'
 import type { FighterBattleState, BattleContext, WeaponState } from './types'
 import { trySkillsAtTiming } from './skills'
 
@@ -66,7 +67,7 @@ export function resolveAttack(input: AttackInput): void {
     weapon: attacker.weapon.name,
   })
 
-  attacker.st = Math.max(-50, attacker.st - GAME_CONSTANTS.STAMINA_COST_ATTACK)
+  adjustStamina(attacker, -GAME_CONSTANTS.STAMINA_COST_ATTACK, ctx.events)
   if (attacker.weapon.ammo !== undefined) {
     attacker.weapon.ammo = Math.max(0, attacker.weapon.ammo - 1)
   }
@@ -152,7 +153,7 @@ export function resolveAttack(input: AttackInput): void {
       damage: damageDetail.total,
     })
     attacker.combo += 1
-    defender.st = Math.max(-50, defender.st - GAME_CONSTANTS.STAMINA_COST_BLOCK)
+    adjustStamina(defender, -GAME_CONSTANTS.STAMINA_COST_BLOCK, ctx.events)
     if (defender.weapon.hp <= 0) {
       autoSwitchToFallback(defender, ctx.events)
     }

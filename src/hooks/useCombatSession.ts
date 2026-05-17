@@ -17,6 +17,8 @@ export interface FighterMark {
   pos: Pos
   hp: number
   maxHp: number
+  st: number
+  maxSt: number
   combo: number
   weaponName: string
   stun: boolean
@@ -124,6 +126,11 @@ function applyEvent(prev: ReplayState, e: BattleEvent): ReplayState {
       }
     case 'weapon-switch':
       return { ...prev, fighters: update(prev.fighters, e.fighterId, { weaponName: e.toWeapon }) }
+    case 'stamina-update':
+      return {
+        ...prev,
+        fighters: update(prev.fighters, e.fighterId, { st: e.current, maxSt: e.max }),
+      }
     case 'death':
       return { ...prev, fighters: update(prev.fighters, e.fighterId, { alive: false }) }
     case 'surrender':

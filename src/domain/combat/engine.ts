@@ -8,6 +8,7 @@ import type { BattleEvent, BattleResult, Side } from '../../models/Battle'
 import { Rng } from '../rng'
 import { chebyshev, occupiedSet, posKey } from './grid'
 import { resolveAttack } from './resolver'
+import { adjustStamina, setStamina } from './stamina'
 import { trySkillsAtTiming } from './skills'
 import { fallbackDecide, isLegalAction, makeRuleBasedStrategist } from './ai'
 import type {
@@ -107,7 +108,7 @@ export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput>
     // 体力 round 回复
     for (const f of fighters) {
       if (f.alive && !f.surrendered) {
-        f.st = Math.min(f.maxSt, f.st + GAME_CONSTANTS.STAMINA_RECOVERY_PER_ROUND)
+        setStamina(f, f.st + GAME_CONSTANTS.STAMINA_RECOVERY_PER_ROUND, ctx.events)
         f.movePointsRemaining = f.movePointsMax
       }
     }
@@ -153,7 +154,7 @@ async function runTurn(
   if (self.stun) {
     self.stun = false
     events(ctx).push({ type: 'state-change', fighterId: self.id, change: 'unstun' })
-    self.st = Math.max(-50, self.st - GAME_CONSTANTS.STAMINA_COST_GETUP)
+    adjustStamina(self, -GAME_CONSTANTS.STAMINA_COST_GETUP, ctx.events)
     events(ctx).push({
       type: 'action-announce',
       fighterId: self.id,
@@ -175,7 +176,7 @@ async function runTurn(
   }
   if (self.st < 0) {
     const gained = Math.floor(self.maxSt * GAME_CONSTANTS.STAMINA_REST_RECOVERY_RATIO)
-    self.st = Math.min(self.maxSt, self.st + gained)
+    setStamina(self, self.st + gained, ctx.events)
     events(ctx).push({ type: 'rest', fighterId: self.id, gained })
     return
   }
@@ -211,7 +212,7 @@ async function runTurn(
   switch (decision.action.type) {
     case 'rest': {
       const gained = Math.floor(self.maxSt * GAME_CONSTANTS.STAMINA_REST_RECOVERY_RATIO)
-      self.st = Math.min(self.maxSt, self.st + gained)
+      setStamina(self, self.st + gained, ctx.events)
       events(ctx).push({ type: 'rest', fighterId: self.id, gained })
       break
     }
@@ -236,7 +237,7 @@ async function runTurn(
       self.movePointsRemaining -= cost
       self.pos = to
       const stCost = Math.floor(cost * GAME_CONSTANTS.STAMINA_COST_MOVE_RATIO)
-      self.st = Math.max(-50, self.st - stCost)
+      adjustStamina(self, -stCost, ctx.events)
       events(ctx).push({ type: 'move', fighterId: self.id, from, to, cost })
       // Moving 技能（灵活脚步 / 跳跃攻击）
       trySkillsAtTiming('Moving', { self, rng, events: events(ctx) })
@@ -254,7 +255,7 @@ async function runTurn(
         const tmp = self.weapon
         self.weapon = self.secondWeapon
         self.secondWeapon = tmp
-        self.st = Math.max(-50, self.st - GAME_CONSTANTS.STAMINA_COST_SWITCH_WEAPON)
+        adjustStamina(self, -GAME_CONSTANTS.STAMINA_COST_SWITCH_WEAPON, ctx.events)
         events(ctx).push({ type: 'weapon-switch', fighterId: self.id, toWeapon: self.weapon.name })
       }
       break

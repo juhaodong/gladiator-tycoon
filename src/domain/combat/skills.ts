@@ -7,6 +7,7 @@ import { getSkill } from '../../data/skills'
 import type { BattleEvent } from '../../models/Battle'
 import type { FighterBattleState, Buff } from './types'
 import type { Rng } from '../rng'
+import { adjustStamina } from './stamina'
 
 export interface SkillContext {
   self: FighterBattleState // 技能持有者
@@ -103,7 +104,7 @@ const mercifulEnd: SkillFn = (ctx) => {
 const mightyForce: SkillFn = (ctx) => {
   const { defender, self } = ctx
   if (!defender) return
-  defender.st = Math.max(-50, defender.st - 40)
+  adjustStamina(defender, -40, ctx.events)
   emit(ctx, self.id, '力大无穷', `${defender.name} 一时喘不过气。`)
 }
 
@@ -182,7 +183,7 @@ const intimidate: SkillFn = (ctx) => {
 const blockCounter: SkillFn = (ctx) => {
   const { attacker, defender, self, resolveAttack } = ctx
   if (!attacker || !defender || !resolveAttack) return
-  defender.st = Math.max(-50, defender.st - 10)
+  adjustStamina(defender, -10, ctx.events)
   emit(ctx, self.id, '格挡反击', `${defender.name} 顺势反击！`)
   resolveAttack(defender, attacker)
 }
@@ -190,7 +191,7 @@ const blockCounter: SkillFn = (ctx) => {
 const desperateHit: SkillFn = (ctx) => {
   const { attacker, defender, self, resolveAttack } = ctx
   if (!attacker || !defender || !resolveAttack) return
-  attacker.st = Math.max(-50, attacker.st - 20)
+  adjustStamina(attacker, -20, ctx.events)
   emit(ctx, self.id, '力竭一击', `${attacker.name} 咬牙再次扑上。`)
   resolveAttack(attacker, defender)
 }

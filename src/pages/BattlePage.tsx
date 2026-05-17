@@ -1,5 +1,6 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 
+import { BattleEndModal } from '../components/BattleEndModal'
 import { BattleGrid } from '../components/BattleGrid'
 import { BattleLog } from '../components/BattleLog'
 import { Button } from '../components/Button'
@@ -23,12 +24,19 @@ export function BattlePage() {
   const clearBattle = useSaveStore((s) => s.clearBattle)
   const navigate = useUIStore((s) => s.navigate)
 
+  const [endModalDismissed, setEndModalDismissed] = useState(false)
+
   const initialFighters = useMemo<FighterMark[]>(() => {
     if (!battle) return []
     const blue = battle.replay.blueRoster.map((f) => initialMark(f, 'blue'))
     const red = battle.replay.redRoster.map((f) => initialMark(f, 'red'))
     return [...blue, ...red]
   }, [battle])
+
+  const initialRedIds = useMemo(
+    () => new Set(initialFighters.filter((f) => f.side === 'red').map((f) => f.id)),
+    [initialFighters],
+  )
 
   const events = battle?.events ?? EMPTY_EVENTS
   const session = useCombatSession({
@@ -49,6 +57,17 @@ export function BattlePage() {
     const e = session.visibleEvents[idx]
     return e.type === 'action-announce' ? { index: idx, event: e } : undefined
   }, [session.visibleEvents])
+
+  // 红方最近一句话 —— 战斗结束弹窗会把它当 NPC 的绝唱
+  const enemyLastLine = useMemo(() => {
+    const idx = session.visibleEvents.findLastIndex(
+      (e) => e.type === 'action-announce' && initialRedIds.has(e.fighterId) && !!e.reasoning,
+    )
+    if (idx < 0) return undefined
+    const e = session.visibleEvents[idx]
+    if (e.type !== 'action-announce' || !e.reasoning) return undefined
+    return { reasoning: e.reasoning, fighterId: e.fighterId }
+  }, [session.visibleEvents, initialRedIds])
 
   // 浮字 + 战场抖动 —— 全部从 currentIndex 派生：每个新 event 触发一个浮字，
   // CSS animation 1.4s 后自然 fade 到 opacity:0。下个 event 到来时 React 用
@@ -203,26 +222,33 @@ export function BattlePage() {
             />
           </div>
 
-          {/* 思考浮窗 — 留固定空间避免布局抖动 */}
-          <div className="min-h-[96px]">
-            {announceFighter && latestAnnounce ? (
-              <ThoughtBubble
-                key={latestAnnounce.index}
-                fighterName={announceFighter.name}
-                cultureName={announceFighter.cultureName}
-                side={announceFighter.side}
-                weaponName={announceFighter.weaponName}
-                action={latestAnnounce.event.action}
-                reasoning={latestAnnounce.event.reasoning}
-              />
-            ) : (
-              <div className="rounded-md border border-dashed border-stone-700/60 px-4 py-6 text-center font-serif text-sm text-stone-600">
-                等待第一次出招……
-              </div>
-            )}
+          {/* 思考独白 + 滚动日志合并在一个面板里 */}
+          <div className="overflow-hidden rounded-md border border-stone-700 bg-stone-950 shadow-md shadow-black/30">
+            <div className="min-h-[110px] border-b border-stone-800 bg-stone-900/40 px-3 py-3">
+              {announceFighter && latestAnnounce ? (
+                <ThoughtBubble
+                  key={latestAnnounce.index}
+                  fighterName={announceFighter.name}
+                  cultureName={announceFighter.cultureName}
+                  side={announceFighter.side}
+                  weaponName={announceFighter.weaponName}
+                  action={latestAnnounce.event.action}
+                  reasoning={latestAnnounce.event.reasoning}
+                  bare
+                />
+              ) : (
+                <div className="py-3 text-center font-serif text-sm text-stone-600">
+                  等待第一次出招……
+                </div>
+              )}
+            </div>
+            <BattleLog
+              events={session.visibleEvents}
+              nameById={nameById}
+              bare
+              heightClass="h-[420px]"
+            />
           </div>
-
-          <BattleLog events={session.visibleEvents} nameById={nameById} />
         </main>
 
         {/* 右：红方面板 */}
@@ -238,41 +264,49 @@ export function BattlePage() {
         </aside>
       </div>
 
-      {ended && (
-        <div className="rounded-md border border-bronze-600 bg-stone-800 p-4">
-          <h2 className="text-center font-serif text-2xl text-bronze-400">
-            {winner === 'draw' ? '和局' : winner === 'blue' ? '你赢了！' : '惜败……'}
-          </h2>
-          <div className="mt-3 grid grid-cols-2 gap-3 text-center text-sm sm:grid-cols-4">
-            <Stat label="总回合" value={session.round || 1} />
-            <Stat label="总 turn" value={battle.result.totalTurns} />
-            <Stat
-              label="阵亡"
-              value={battle.result.deaths.length}
-              highlight={battle.result.deaths.length > 0}
-            />
-            <Stat label="重伤" value={battle.result.injured.length} />
-          </div>
-          {mvpName && (
-            <p className="mt-3 text-center text-sm text-bronze-400">MVP：{mvpName}</p>
-          )}
-          <div className="mt-4 flex justify-center gap-2">
-            <Button
-              onClick={() => {
-                clearBattle()
-                navigate('home')
-              }}
-            >
-              返回主页
-            </Button>
-            <Button variant="secondary" onClick={session.reset}>
-              重看一遍
-            </Button>
-          </div>
-        </div>
-      )}
+      <BattleEndModal
+        open={ended && !endModalDismissed}
+        winner={winner}
+        mvpName={mvpName}
+        blue={blueFighters.map(toSimpleFighter)}
+        red={redFighters.map(toSimpleFighter)}
+        totalRounds={session.round || 1}
+        totalTurns={battle.result.totalTurns}
+        deaths={battle.result.deaths.length}
+        injured={battle.result.injured.length}
+        enemyLastLine={enemyLastLine?.reasoning}
+        enemyLineFighter={
+          enemyLastLine
+            ? toSimpleFighter(
+                redFighters.find((f) => f.id === enemyLastLine.fighterId) ?? redFighters[0],
+              )
+            : undefined
+        }
+        onClose={() => {
+          setEndModalDismissed(true)
+          clearBattle()
+          navigate('home')
+        }}
+        onReplay={() => {
+          setEndModalDismissed(false)
+          session.reset()
+        }}
+      />
     </div>
   )
+}
+
+function toSimpleFighter(f: FighterMark) {
+  return {
+    id: f.id,
+    name: f.name,
+    cultureName: f.cultureName,
+    rare: f.rare,
+    hp: f.hp,
+    maxHp: f.maxHp,
+    alive: f.alive,
+    surrendered: f.surrendered,
+  }
 }
 
 function SidePanelTitle({ side, count }: { side: 'blue' | 'red'; count: number }) {
@@ -288,34 +322,18 @@ function SidePanelTitle({ side, count }: { side: 'blue' | 'red'; count: number }
   )
 }
 
-function Stat({
-  label,
-  value,
-  highlight,
-}: {
-  label: string
-  value: string | number
-  highlight?: boolean
-}) {
-  return (
-    <div>
-      <div className="text-[10px] uppercase tracking-wider text-stone-500">{label}</div>
-      <div
-        className={`font-serif text-xl tabular-nums ${
-          highlight ? 'text-blood-600' : 'text-stone-100'
-        }`}
-      >
-        {value}
-      </div>
-    </div>
-  )
-}
-
 function hpOf(f: Fighter): number {
   const con = f.properties[0]
   const wil = f.properties[5]
   const wilCoef = 1 - (20 - wil) / 100
   return Math.round((200 + con * 10) * wilCoef)
+}
+
+function maxStOf(f: Fighter): number {
+  const con = f.properties[0]
+  const wil = f.properties[5]
+  const wilCoef = 1 - (20 - wil) / 100
+  return Math.round((30 + con * 3) * wilCoef)
 }
 
 function pickSecondaryWeapon(profs: readonly number[], primary: number): number {
@@ -353,6 +371,8 @@ function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
     pos: [0, 0],
     hp: hpOf(f),
     maxHp: hpOf(f),
+    st: maxStOf(f),
+    maxSt: maxStOf(f),
     combo: 0,
     weaponName: WEAPONS[f.preferredWeapon].name,
     stun: false,

@@ -62,6 +62,7 @@ export type BattleEvent =
       change: 'stun' | 'unstun' | 'skip' | 'unskip'
     }
   | { type: 'rest'; fighterId: string; gained: number }
+  | { type: 'stamina-update'; fighterId: string; current: number; max: number }
   | { type: 'weapon-switch'; fighterId: string; toWeapon: string }
   | { type: 'death'; fighterId: string }
   | { type: 'surrender'; fighterId: string }

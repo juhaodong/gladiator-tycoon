@@ -157,7 +157,7 @@ export function FighterStatusCard({ fighter, active }: Props) {
         </div>
 
         {/* HP 条 */}
-        <div>
+        <div className="space-y-1">
           <div className="relative h-5 overflow-hidden rounded-sm border border-stone-700 bg-stone-950">
             <div
               className={`absolute inset-y-0 left-0 transition-all duration-300 ${hpColor}`}
@@ -171,7 +171,27 @@ export function FighterStatusCard({ fighter, active }: Props) {
             </div>
           </div>
 
-          <div className="mt-1 flex justify-between text-[10px] text-stone-500">
+          {/* 体力条 */}
+          <div className="relative h-3 overflow-hidden rounded-sm border border-stone-800 bg-stone-950">
+            <div
+              className="absolute inset-y-0 left-0 bg-gradient-to-r from-emerald-700 to-emerald-500 transition-all duration-300"
+              style={{
+                width: `${
+                  fighter.maxSt > 0
+                    ? Math.max(0, Math.min(1, fighter.st / fighter.maxSt)) * 100
+                    : 0
+                }%`,
+              }}
+            />
+            <div className="relative flex h-full items-center justify-between px-2 text-[9px] font-medium tabular-nums text-parchment-100">
+              <span className="opacity-80 drop-shadow-[0_1px_0_rgba(0,0,0,0.7)]">ST</span>
+              <span className="drop-shadow-[0_1px_0_rgba(0,0,0,0.7)]">
+                {Math.round(fighter.st)} / {fighter.maxSt}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex justify-between text-[10px] text-stone-500">
             <span>
               ▸ ({fighter.pos[0]}, {fighter.pos[1]})
             </span>
