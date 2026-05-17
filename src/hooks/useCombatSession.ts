@@ -1,17 +1,25 @@
 // 战斗回放 hook：从初始状态 + events[] 按节奏推进，给 UI 用。
-// 当前实现走"事件回放"模式：节奏与速度由本 hook 控制，引擎已跑完。
+// 维护扩展的 FighterMark（含 combo / weapon / stun / skip）与当前 active fighter，
+// 供 BattlePage 渲染信息密集的双方状态栏。
 
 import { useEffect, useMemo, useState } from 'react'
 
+import type { RareType } from '../data/rares'
 import type { BattleEvent, Pos } from '../models/Battle'
 
 export interface FighterMark {
   id: string
   name: string
   side: 'blue' | 'red'
+  cultureName: string
+  rare: RareType
   pos: Pos
   hp: number
   maxHp: number
+  combo: number
+  weaponName: string
+  stun: boolean
+  skip: boolean
   alive: boolean
   surrendered: boolean
 }
@@ -24,6 +32,9 @@ export interface CombatSession {
   fighters: FighterMark[]
   visibleEvents: BattleEvent[]
   highlight?: { from: Pos; to: Pos }
+  activeFighterId?: string
+  round: number
+  turn: number
   play(): void
   pause(): void
   setSpeed(s: number): void
@@ -31,28 +42,83 @@ export interface CombatSession {
   reset(): void
 }
 
-function applyEvent(state: FighterMark[], e: BattleEvent): FighterMark[] {
+interface ReplayState {
+  fighters: FighterMark[]
+  activeFighterId?: string
+  round: number
+  turn: number
+  highlight?: { from: Pos; to: Pos }
+}
+
+function update(state: FighterMark[], id: string, patch: Partial<FighterMark>): FighterMark[] {
+  return state.map((f) => (f.id === id ? { ...f, ...patch } : f))
+}
+
+function applyEvent(prev: ReplayState, e: BattleEvent): ReplayState {
   switch (e.type) {
-    case 'battle-begin':
-      return state.map((f) => {
+    case 'battle-begin': {
+      const placed = prev.fighters.map((f) => {
         const b = e.bluePositions.find((p) => p.id === f.id)
         const r = e.redPositions.find((p) => p.id === f.id)
         if (b) return { ...f, pos: b.pos }
         if (r) return { ...f, pos: r.pos }
         return f
       })
+      return { ...prev, fighters: placed }
+    }
+    case 'round-begin':
+      return { ...prev, round: e.round }
+    case 'turn-begin':
+      return {
+        ...prev,
+        activeFighterId: e.fighterId,
+        round: e.round,
+        turn: e.turn,
+        highlight: undefined,
+      }
     case 'move':
-      return state.map((f) => (f.id === e.fighterId ? { ...f, pos: e.to } : f))
-    case 'damage':
-      return state.map((f) =>
-        f.id === e.targetId ? { ...f, hp: Math.max(0, e.remainingHp) } : f,
-      )
+      return { ...prev, fighters: update(prev.fighters, e.fighterId, { pos: e.to }) }
+    case 'damage': {
+      let fs = update(prev.fighters, e.targetId, { hp: Math.max(0, e.remainingHp) })
+      const attacker = fs.find((x) => x.id === e.attackerId)
+      if (attacker) fs = update(fs, e.attackerId, { combo: attacker.combo + 1 })
+      return { ...prev, fighters: fs }
+    }
+    case 'attack-attempt': {
+      const at = prev.fighters.find((f) => f.id === e.attackerId)
+      const tg = prev.fighters.find((f) => f.id === e.targetId)
+      if (at && tg) return { ...prev, highlight: { from: at.pos, to: tg.pos } }
+      return prev
+    }
+    case 'attack-miss':
+    case 'dodge':
+      return { ...prev, fighters: update(prev.fighters, e.attackerId, { combo: 0 }) }
+    case 'block': {
+      const at = prev.fighters.find((x) => x.id === e.attackerId)
+      if (!at) return prev
+      return { ...prev, fighters: update(prev.fighters, e.attackerId, { combo: at.combo + 1 }) }
+    }
+    case 'state-change':
+      switch (e.change) {
+        case 'stun':
+          return { ...prev, fighters: update(prev.fighters, e.fighterId, { stun: true }) }
+        case 'unstun':
+          return { ...prev, fighters: update(prev.fighters, e.fighterId, { stun: false }) }
+        case 'skip':
+          return { ...prev, fighters: update(prev.fighters, e.fighterId, { skip: true }) }
+        case 'unskip':
+          return { ...prev, fighters: update(prev.fighters, e.fighterId, { skip: false }) }
+        default:
+          return prev
+      }
+    case 'weapon-switch':
+      return { ...prev, fighters: update(prev.fighters, e.fighterId, { weaponName: e.toWeapon }) }
     case 'death':
-      return state.map((f) => (f.id === e.fighterId ? { ...f, alive: false } : f))
+      return { ...prev, fighters: update(prev.fighters, e.fighterId, { alive: false }) }
     case 'surrender':
-      return state.map((f) => (f.id === e.fighterId ? { ...f, surrendered: true } : f))
+      return { ...prev, fighters: update(prev.fighters, e.fighterId, { surrendered: true }) }
     default:
-      return state
+      return prev
   }
 }
 
@@ -63,8 +129,7 @@ interface UseCombatSessionInput {
   baseTickMs?: number
 }
 
-// 调用方应当通过 React 的 key={replay.id} 保证不同战斗使用独立的 hook 实例 ——
-// 这样 events / initialFighters 在一个 mount 周期内不变，无需 ref。
+// 调用方应通过 React 的 key={replay.id} 保证不同战斗用独立 hook 实例。
 export function useCombatSession(input: UseCombatSessionInput): CombatSession {
   const baseTick = input.baseTickMs ?? 250
   const [currentIndex, setCurrentIndex] = useState(0)
@@ -75,28 +140,33 @@ export function useCombatSession(input: UseCombatSessionInput): CombatSession {
     if (!playing) return
     if (currentIndex >= input.events.length) return
     const id = window.setTimeout(() => {
-      // 用回调形式避免依赖陈旧的 currentIndex
       setCurrentIndex((i) => Math.min(i + 1, input.events.length))
     }, Math.max(30, baseTick / speed))
     return () => window.clearTimeout(id)
   }, [playing, currentIndex, speed, baseTick, input.events.length])
 
-  const { fighters, highlight, visibleEvents } = useMemo(() => {
-    let state: FighterMark[] = input.initialFighters.slice()
-    let hl: { from: Pos; to: Pos } | undefined
+  const { fighters, highlight, visibleEvents, activeFighterId, round, turn } = useMemo(() => {
+    let state: ReplayState = {
+      fighters: input.initialFighters.slice(),
+      activeFighterId: undefined,
+      round: 0,
+      turn: 0,
+      highlight: undefined,
+    }
     const vis: BattleEvent[] = []
     for (let i = 0; i < currentIndex; i++) {
       const e = input.events[i]
       state = applyEvent(state, e)
       vis.push(e)
-      if (e.type === 'attack-attempt') {
-        const at = state.find((f) => f.id === e.attackerId)
-        const tg = state.find((f) => f.id === e.targetId)
-        if (at && tg) hl = { from: at.pos, to: tg.pos }
-      }
-      if (e.type === 'turn-begin') hl = undefined
     }
-    return { fighters: state, highlight: hl, visibleEvents: vis }
+    return {
+      fighters: state.fighters,
+      highlight: state.highlight,
+      visibleEvents: vis,
+      activeFighterId: state.activeFighterId,
+      round: state.round,
+      turn: state.turn,
+    }
   }, [currentIndex, input.events, input.initialFighters])
 
   return {
@@ -107,6 +177,9 @@ export function useCombatSession(input: UseCombatSessionInput): CombatSession {
     fighters,
     visibleEvents,
     highlight,
+    activeFighterId,
+    round,
+    turn,
     play: () => setPlaying(true),
     pause: () => setPlaying(false),
     setSpeed,

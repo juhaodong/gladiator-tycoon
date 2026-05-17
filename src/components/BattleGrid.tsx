@@ -17,11 +17,12 @@ interface Props {
   fighters: readonly FighterMark[]
   walls?: ReadonlySet<string>
   highlight?: { from: Pos; to: Pos } // 攻击连线
+  activeFighterId?: string
 }
 
 const TILE = 28 // px
 
-export function BattleGrid({ width, height, fighters, walls, highlight }: Props) {
+export function BattleGrid({ width, height, fighters, walls, highlight, activeFighterId }: Props) {
   return (
     <div
       className="relative inline-block rounded-md border border-stone-700 bg-stone-800 p-1"
@@ -30,7 +31,6 @@ export function BattleGrid({ width, height, fighters, walls, highlight }: Props)
         height: height * TILE + 8,
       }}
     >
-      {/* 网格背景 */}
       <svg
         className="absolute top-1 left-1"
         width={width * TILE}
@@ -74,18 +74,38 @@ export function BattleGrid({ width, height, fighters, walls, highlight }: Props)
         )}
       </svg>
 
-      {/* 斗士标记 */}
       {fighters.map((f) => {
-        if (!f.alive) return null
-        const cls = f.side === 'blue' ? 'bg-blue-800 text-blue-50' : 'bg-blood-700 text-parchment-100'
+        if (!f.alive && !f.surrendered) {
+          // dead — show a faded X
+          return (
+            <div
+              key={f.id}
+              title={`${f.name} 阵亡`}
+              className="absolute flex items-center justify-center text-stone-700 text-xs"
+              style={{
+                left: 4 + f.pos[0] * TILE,
+                top: 4 + f.pos[1] * TILE,
+                width: TILE - 2,
+                height: TILE - 2,
+              }}
+            >
+              ☠
+            </div>
+          )
+        }
+        const cls =
+          f.side === 'blue' ? 'bg-blue-800 text-blue-50' : 'bg-blood-700 text-parchment-100'
         const hpRatio = Math.max(0, f.hp / f.maxHp)
+        const active = f.id === activeFighterId
         return (
           <div
             key={f.id}
-            title={`${f.name} ${f.hp}/${f.maxHp}`}
-            className={`absolute flex items-center justify-center rounded-sm border border-stone-900 text-xs font-semibold transition-all duration-300 ${cls} ${
-              f.surrendered ? 'opacity-40' : ''
-            }`}
+            title={`${f.name} ${Math.round(f.hp)}/${f.maxHp}`}
+            className={`absolute flex items-center justify-center rounded-sm border text-xs font-semibold transition-all duration-300 ${cls} ${
+              active
+                ? 'border-bronze-400 ring-2 ring-bronze-400 z-10'
+                : 'border-stone-900'
+            } ${f.surrendered ? 'opacity-40' : ''}`}
             style={{
               left: 4 + f.pos[0] * TILE,
               top: 4 + f.pos[1] * TILE,
@@ -93,7 +113,7 @@ export function BattleGrid({ width, height, fighters, walls, highlight }: Props)
               height: TILE - 2,
             }}
           >
-            {f.side === 'blue' ? 'B' : 'R'}
+            {f.surrendered ? '🏳' : f.side === 'blue' ? 'B' : 'R'}
             <div
               className="absolute -bottom-1 left-0 h-0.5 bg-bronze-400"
               style={{ width: `${hpRatio * 100}%` }}

@@ -16,9 +16,9 @@ export const GAME_CONSTANTS = {
   GRID_SIZE_SMALL: [12, 8],         // 小型（小赛/1v1 快战）
   GRID_SIZE_LARGE: [25, 18],        // 大型（团体赛/锦标）
   STARTING_GAP_TILES: 8,            // 蓝红双方起步最少间隔（格）
-  ROUND_LIMIT_DAILY: 5,             // 小赛单场最多 round 数
-  ROUND_LIMIT_WEEKLY: 8,            // 周赛
-  ROUND_LIMIT_TOURNAMENT: 12,       // 锦标
+  ROUND_LIMIT_DAILY: 60,            // 小赛单场最多 round 数（实测 5 太短导致和局）
+  ROUND_LIMIT_WEEKLY: 80,           // 周赛
+  ROUND_LIMIT_TOURNAMENT: 120,      // 锦标
   // 移动消耗
   MOVE_COST_STRAIGHT: 2,            // 直向移动消耗（点）
   MOVE_COST_DIAGONAL: 3,            // 斜向（octile 整数化）

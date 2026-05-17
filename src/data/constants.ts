@@ -6,9 +6,11 @@ export const GAME_CONSTANTS = {
   GRID_SIZE_SMALL: [12, 8] as const,
   GRID_SIZE_LARGE: [25, 18] as const,
   STARTING_GAP_TILES: 8,
-  ROUND_LIMIT_DAILY: 5,
-  ROUND_LIMIT_WEEKLY: 8,
-  ROUND_LIMIT_TOURNAMENT: 12,
+  // round 上限：原 GDD 是 5/8/12，但实测 1v1 在 5 内常常和局。
+  // 用户调整为 60/80/120 给战斗充分展开空间。详见 docs/99 §2.6。
+  ROUND_LIMIT_DAILY: 60,
+  ROUND_LIMIT_WEEKLY: 80,
+  ROUND_LIMIT_TOURNAMENT: 120,
 
   // 移动消耗（octile）
   MOVE_COST_STRAIGHT: 2,
