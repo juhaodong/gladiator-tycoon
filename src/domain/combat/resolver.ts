@@ -72,8 +72,16 @@ export function resolveAttack(input: AttackInput): void {
   }
 
   // 3. 命中判定
-  const hit = rollHit(attacker, defender, rng)
-  if (!hit) {
+  const hitRoll = rollHit(attacker, defender, rng)
+  ctx.events.push({
+    type: 'attack-roll',
+    attackerId: attacker.id,
+    targetId: defender.id,
+    hitProb: round1(hitRoll.hitProb),
+    dodgeProb: round1(hitRoll.dodgeProb),
+    hit: hitRoll.hit,
+  })
+  if (!hitRoll.hit) {
     ctx.events.push({ type: 'attack-miss', attackerId: attacker.id, targetId: defender.id })
     attacker.combo = 0
     trySkillsAtTiming('NotHitted', {
@@ -96,26 +104,31 @@ export function resolveAttack(input: AttackInput): void {
   }
 
   // 4. 防御检定
-  const damage = computeDamage(attacker, defender, rng)
+  const damageDetail = computeDamage(attacker, defender, rng)
   const hasShield = defender.weapon.type === 'Shield' && (defender.weapon.hp ?? 0) > 0
 
   let absorbed = false
   let dodged = false
+  let dodgeChance = 0
+  let dodgeRoll = 0
   if (hasShield) {
-    // 用攻击者的 hit 反向再滚一次"挡得住吗"
     const blockHit = rollHit(attacker, defender, rng)
-    if (!blockHit) {
-      // 挡下来
-      absorbed = true
-    }
+    if (!blockHit.hit) absorbed = true
   } else {
     const dodgeBoost = consumeBuff(defender, 'EvasionBoost')
-    const dodgeChance = defender.properties[4] * 0.7 + defender.properties[3] * 0.7 + dodgeBoost * 100
-    if (rng.float(0, 100) < dodgeChance) dodged = true
+    dodgeChance = defender.properties[4] * 0.7 + defender.properties[3] * 0.7 + dodgeBoost * 100
+    dodgeRoll = rng.float(0, 100)
+    if (dodgeRoll < dodgeChance) dodged = true
   }
 
   if (dodged) {
-    ctx.events.push({ type: 'dodge', attackerId: attacker.id, targetId: defender.id })
+    ctx.events.push({
+      type: 'dodge',
+      attackerId: attacker.id,
+      targetId: defender.id,
+      dodgeChance: round1(dodgeChance),
+      roll: round1(dodgeRoll),
+    })
     attacker.combo = 0
     trySkillsAtTiming('Dogded', {
       self: defender,
@@ -129,14 +142,14 @@ export function resolveAttack(input: AttackInput): void {
   }
 
   if (absorbed) {
-    const shieldHp = (defender.weapon.hp ?? 0) - damage
+    const shieldHp = (defender.weapon.hp ?? 0) - damageDetail.total
     defender.weapon.hp = Math.max(0, shieldHp)
     ctx.events.push({
       type: 'block',
       attackerId: attacker.id,
       targetId: defender.id,
       shieldHp: defender.weapon.hp,
-      damage,
+      damage: damageDetail.total,
     })
     attacker.combo += 1
     defender.st = Math.max(-50, defender.st - GAME_CONSTANTS.STAMINA_COST_BLOCK)
@@ -162,8 +175,18 @@ export function resolveAttack(input: AttackInput): void {
     return
   }
 
-  // 5. 真伤
-  const dmg = Math.max(1, Math.round(damage))
+  // 5. 真伤 — 先发 damage-roll（透明 roll 详情），再发 damage（实际扣血）
+  ctx.events.push({
+    type: 'damage-roll',
+    attackerId: attacker.id,
+    targetId: defender.id,
+    baseAttack: round1(damageDetail.baseAttack),
+    randomPart: round1(damageDetail.randomPart),
+    weaponPart: round1(damageDetail.weaponPart),
+    buffMult: round1(damageDetail.buffMult),
+    total: round1(damageDetail.total),
+  })
+  const dmg = Math.max(1, Math.round(damageDetail.total))
   defender.hp = Math.max(0, defender.hp - dmg)
   attacker.combo += 1
   consumeBuff(attacker, 'DoubleDamage')
@@ -213,11 +236,17 @@ export function resolveAttack(input: AttackInput): void {
 
 // ---------- 命中 / 伤害公式 ----------
 
+interface HitRoll {
+  hit: boolean
+  hitProb: number
+  dodgeProb: number
+}
+
 function rollHit(
   attacker: FighterBattleState,
   defender: FighterBattleState,
   rng: Rng,
-): boolean {
+): HitRoll {
   const agiA = attacker.properties[1]
   const intA = attacker.properties[4]
   const agiD = defender.properties[1]
@@ -225,49 +254,57 @@ function rollHit(
   const wisD = defender.properties[3]
 
   const hitProb =
-    5 +
-    agiA * 2 +
-    rng.range(-agiA * 1.5 + intA * 0.2, agiA * 1.5 + intA * 0.2)
+    5 + agiA * 2 + rng.range(-agiA * 1.5 + intA * 0.2, agiA * 1.5 + intA * 0.2)
 
   const dodgeProb =
-    agiD +
-    intD * 0.2 +
-    rng.range(-agiD + wisD * 0.1, agiD + wisD * 0.1)
+    agiD + intD * 0.2 + rng.range(-agiD + wisD * 0.1, agiD + wisD * 0.1)
 
-  return hitProb > dodgeProb
+  return { hit: hitProb > dodgeProb, hitProb, dodgeProb }
+}
+
+interface DamageRoll {
+  total: number
+  baseAttack: number
+  randomPart: number
+  weaponPart: number
+  buffMult: number
 }
 
 function computeDamage(
   attacker: FighterBattleState,
   defender: FighterBattleState,
   rng: Rng,
-): number {
+): DamageRoll {
   const con = attacker.properties[0]
   const wis = attacker.properties[3]
   const ba = attacker.baseAttack
   const armourDiff = attacker.weapon.toughness - defender.weapon.toughness
+  const weaponPart = attacker.weapon.damage * (1 + armourDiff * 0.01)
 
-  // 主武器熟练度（从原静态斗士的 proficiencies 算 — 简化：用攻击者 weapon.proficiency 的当前
-  // 熟练度需要外部传入。MVP 我们把它带在 weapon 上以方便。改为直接从 weapon 字段计算：
-  // baseDamage × (1 + armourDiff×0.01) 然后再乘 (1 + (proficiency - 50)×0.02)；
-  // 但 weapon 本身没存 proficiency 等级 — 简化 MVP 用一个 weaponDamage 直接。
-  const weaponDamage = attacker.weapon.damage * (1 + armourDiff * 0.01)
+  const randomPart = rng.range(-con + wis * 0.1, con + wis * 0.4)
+  let total = ba + randomPart + weaponPart
 
-  let dmg = ba + rng.range(-con + wis * 0.1, con + wis * 0.4) + weaponDamage
-
-  // 距离修正（远程）
   if (attacker.weapon.far > 3) {
     const d = chebyshev(attacker.pos, defender.pos)
     const drop = Math.floor(d / 5)
-    dmg *= Math.pow(0.95, drop)
+    total *= Math.pow(0.95, drop)
   }
 
-  // buff 倍率
-  for (const b of attacker.buffs) {
-    dmg *= 1 + b.effect
-  }
+  let buffMult = 1
+  for (const b of attacker.buffs) buffMult *= 1 + b.effect
+  total *= buffMult
 
-  return Math.max(1, dmg)
+  return {
+    total: Math.max(1, total),
+    baseAttack: ba,
+    randomPart,
+    weaponPart,
+    buffMult,
+  }
+}
+
+function round1(n: number): number {
+  return Math.round(n * 10) / 10
 }
 
 // ---------- 工具 ----------
