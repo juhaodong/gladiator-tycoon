@@ -35,6 +35,10 @@ export interface FighterMark {
   secondWeaponName?: string
   secondWeaponProf?: number
   mainWeaponProf: number
+
+  // 主武器消耗 —— 战斗中会变化
+  mainWeaponAmmo?: number // 远程弹药（当前值）
+  mainWeaponShieldHp?: number // 盾耐久（当前值）
 }
 
 export interface CombatSession {
@@ -125,7 +129,20 @@ function applyEvent(prev: ReplayState, e: BattleEvent): ReplayState {
           return prev
       }
     case 'weapon-switch':
-      return { ...prev, fighters: update(prev.fighters, e.fighterId, { weaponName: e.toWeapon }) }
+      return {
+        ...prev,
+        fighters: update(prev.fighters, e.fighterId, {
+          weaponName: e.toWeapon,
+          mainWeaponAmmo: e.ammo,
+          mainWeaponShieldHp: e.shieldHp,
+        }),
+      }
+    case 'weapon-state': {
+      const patch: Partial<FighterMark> = {}
+      if (e.ammo !== undefined) patch.mainWeaponAmmo = e.ammo
+      if (e.shieldHp !== undefined) patch.mainWeaponShieldHp = e.shieldHp
+      return { ...prev, fighters: update(prev.fighters, e.fighterId, patch) }
+    }
     case 'stamina-update':
       return {
         ...prev,

@@ -63,7 +63,14 @@ export type BattleEvent =
     }
   | { type: 'rest'; fighterId: string; gained: number }
   | { type: 'stamina-update'; fighterId: string; current: number; max: number }
-  | { type: 'weapon-switch'; fighterId: string; toWeapon: string }
+  | {
+      type: 'weapon-switch'
+      fighterId: string
+      toWeapon: string
+      ammo?: number
+      shieldHp?: number
+    }
+  | { type: 'weapon-state'; fighterId: string; ammo?: number; shieldHp?: number }
   | { type: 'death'; fighterId: string }
   | { type: 'surrender'; fighterId: string }
   | {

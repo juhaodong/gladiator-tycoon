@@ -256,7 +256,13 @@ async function runTurn(
         self.weapon = self.secondWeapon
         self.secondWeapon = tmp
         adjustStamina(self, -GAME_CONSTANTS.STAMINA_COST_SWITCH_WEAPON, ctx.events)
-        events(ctx).push({ type: 'weapon-switch', fighterId: self.id, toWeapon: self.weapon.name })
+        events(ctx).push({
+          type: 'weapon-switch',
+          fighterId: self.id,
+          toWeapon: self.weapon.name,
+          ammo: self.weapon.ammo,
+          shieldHp: self.weapon.hp,
+        })
       }
       break
     }

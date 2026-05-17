@@ -134,7 +134,13 @@ const disarm: SkillFn = (ctx) => {
   defender.weapon = defender.secondWeapon
   defender.secondWeapon = tmp
   emit(ctx, self.id, '缴械', `${defender.name} 的兵器被打飞，临时换用 ${defender.weapon.name}。`)
-  ctx.events.push({ type: 'weapon-switch', fighterId: defender.id, toWeapon: defender.weapon.name })
+  ctx.events.push({
+    type: 'weapon-switch',
+    fighterId: defender.id,
+    toWeapon: defender.weapon.name,
+    ammo: defender.weapon.ammo,
+    shieldHp: defender.weapon.hp,
+  })
 }
 
 const crippleStrike: SkillFn = (ctx) => {

@@ -70,6 +70,11 @@ export function resolveAttack(input: AttackInput): void {
   adjustStamina(attacker, -GAME_CONSTANTS.STAMINA_COST_ATTACK, ctx.events)
   if (attacker.weapon.ammo !== undefined) {
     attacker.weapon.ammo = Math.max(0, attacker.weapon.ammo - 1)
+    ctx.events.push({
+      type: 'weapon-state',
+      fighterId: attacker.id,
+      ammo: attacker.weapon.ammo,
+    })
   }
 
   // 3. 命中判定
@@ -151,6 +156,11 @@ export function resolveAttack(input: AttackInput): void {
       targetId: defender.id,
       shieldHp: defender.weapon.hp,
       damage: damageDetail.total,
+    })
+    ctx.events.push({
+      type: 'weapon-state',
+      fighterId: defender.id,
+      shieldHp: defender.weapon.hp,
     })
     attacker.combo += 1
     adjustStamina(defender, -GAME_CONSTANTS.STAMINA_COST_BLOCK, ctx.events)
@@ -324,7 +334,6 @@ function autoSwitchToFallback(f: FighterBattleState, events: BattleEvent[]): voi
     const tmp = f.weapon
     f.weapon = f.secondWeapon
     f.secondWeapon = tmp
-    events.push({ type: 'weapon-switch', fighterId: f.id, toWeapon: f.weapon.name })
   } else {
     const bare = WEAPONS[0]
     const bareState: WeaponState = {
@@ -337,8 +346,14 @@ function autoSwitchToFallback(f: FighterBattleState, events: BattleEvent[]): voi
       damage: bare.damage,
     }
     f.weapon = bareState
-    events.push({ type: 'weapon-switch', fighterId: f.id, toWeapon: bare.name })
   }
+  events.push({
+    type: 'weapon-switch',
+    fighterId: f.id,
+    toWeapon: f.weapon.name,
+    ammo: f.weapon.ammo,
+    shieldHp: f.weapon.hp,
+  })
 }
 
 // 与意志相关的投降检定（rule-based）—— 见 docs/02 §9。

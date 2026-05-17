@@ -361,6 +361,7 @@ function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
 
   const second = pickSecondaryWeapon(f.proficiencies, f.preferredWeapon) as ProficiencyIndex
   const hasSecond = second !== f.preferredWeapon
+  const mainWeapon = WEAPONS[f.preferredWeapon]
 
   return {
     id: f.id,
@@ -374,7 +375,7 @@ function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
     st: maxStOf(f),
     maxSt: maxStOf(f),
     combo: 0,
-    weaponName: WEAPONS[f.preferredWeapon].name,
+    weaponName: mainWeapon.name,
     stun: false,
     skip: false,
     alive: true,
@@ -387,5 +388,7 @@ function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
     secondWeaponName: hasSecond ? WEAPONS[second].name : undefined,
     secondWeaponProf: hasSecond ? f.proficiencies[second] : undefined,
     mainWeaponProf: f.proficiencies[f.preferredWeapon],
+    mainWeaponAmmo: mainWeapon.count,
+    mainWeaponShieldHp: mainWeapon.hp,
   }
 }

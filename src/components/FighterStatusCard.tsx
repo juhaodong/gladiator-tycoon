@@ -5,6 +5,7 @@ import { getCulture } from '../data/cultures'
 import { PROPERTY_NAMES } from '../data/properties'
 import { getRare } from '../data/rares'
 import { getSkill, type SkillTiming } from '../data/skills'
+import { WEAPONS } from '../data/weapons'
 import type { FighterMark } from '../hooks/useCombatSession'
 import { SkillBadge } from './SkillBadge'
 
@@ -259,7 +260,13 @@ export function FighterStatusCard({ fighter, active }: Props) {
             装备
           </div>
           <div className="space-y-1">
-            <WeaponLine name={fighter.weaponName} prof={fighter.mainWeaponProf} primary />
+            <WeaponLine
+              name={fighter.weaponName}
+              prof={fighter.mainWeaponProf}
+              primary
+              ammo={fighter.mainWeaponAmmo}
+              shieldHp={fighter.mainWeaponShieldHp}
+            />
             {fighter.secondWeaponName && fighter.secondWeaponProf !== undefined && (
               <WeaponLine
                 name={fighter.secondWeaponName}
@@ -301,37 +308,106 @@ function WeaponLine({
   name,
   prof,
   primary,
+  ammo,
+  shieldHp,
 }: {
   name: string
   prof: number
   primary: boolean
+  ammo?: number
+  shieldHp?: number
 }) {
   const ratio = Math.min(1, prof / PROF_BARS_MAX)
   const accent = primary
     ? 'bg-gradient-to-r from-bronze-600 to-bronze-400'
     : 'bg-stone-500/70'
+
+  const def = WEAPONS.find((w) => w.name === name)
+  const ammoMax = def?.count
+  const shieldHpMax = def?.hp
+  const showAmmo = primary && ammo !== undefined && ammoMax !== undefined
+  const showShieldHp = primary && shieldHp !== undefined && shieldHpMax !== undefined
+
   return (
-    <div className="flex items-center gap-2 text-[11px]">
-      <span
-        className={`flex w-16 shrink-0 items-baseline gap-1 ${
-          primary ? 'text-bronze-400' : 'text-stone-400'
-        }`}
-      >
-        <span className="text-xs">{primary ? '⚔' : '◇'}</span>
-        <span className={`truncate ${primary ? 'font-medium' : ''}`}>{name}</span>
+    <div className="space-y-0.5">
+      <div className="flex items-center gap-2 text-[11px]">
+        <span
+          className={`flex w-16 shrink-0 items-baseline gap-1 ${
+            primary ? 'text-bronze-400' : 'text-stone-400'
+          }`}
+        >
+          <span className="text-xs">{primary ? '⚔' : '◇'}</span>
+          <span className={`truncate ${primary ? 'font-medium' : ''}`}>{name}</span>
+        </span>
+        <div className="relative h-2 flex-1 overflow-hidden rounded-sm bg-stone-900">
+          <div
+            className={`absolute inset-y-0 left-0 ${accent}`}
+            style={{ width: `${ratio * 100}%` }}
+          />
+        </div>
+        <span
+          className={`w-9 shrink-0 text-right text-[10px] tabular-nums ${
+            primary ? 'text-bronze-400' : 'text-stone-400'
+          }`}
+        >
+          熟 {prof}
+        </span>
+      </div>
+
+      {showAmmo && (
+        <ConsumableLine
+          label="弹"
+          current={ammo}
+          max={ammoMax}
+          color="bg-gradient-to-r from-amber-700 to-amber-400"
+          lowColor="bg-blood-600"
+        />
+      )}
+      {showShieldHp && (
+        <ConsumableLine
+          label="盾"
+          current={shieldHp}
+          max={shieldHpMax}
+          color="bg-gradient-to-r from-sky-700 to-sky-400"
+          lowColor="bg-blood-600"
+        />
+      )}
+    </div>
+  )
+}
+
+function ConsumableLine({
+  label,
+  current,
+  max,
+  color,
+  lowColor,
+}: {
+  label: string
+  current: number
+  max: number
+  color: string
+  lowColor: string
+}) {
+  const ratio = max > 0 ? Math.max(0, Math.min(1, current / max)) : 0
+  const critical = ratio <= 0.2
+  return (
+    <div className="flex items-center gap-2 pl-3 text-[10px]">
+      <span className="w-12 shrink-0 text-stone-500">
+        <span className="text-stone-600">↳</span> {label}
       </span>
-      <div className="relative h-2 flex-1 overflow-hidden rounded-sm bg-stone-900">
+      <div className="relative h-1.5 flex-1 overflow-hidden rounded-sm bg-stone-900">
         <div
-          className={`absolute inset-y-0 left-0 ${accent}`}
+          className={`absolute inset-y-0 left-0 ${critical ? lowColor : color}`}
           style={{ width: `${ratio * 100}%` }}
         />
       </div>
       <span
-        className={`w-9 shrink-0 text-right text-[10px] tabular-nums ${
-          primary ? 'text-bronze-400' : 'text-stone-400'
+        className={`w-12 shrink-0 text-right tabular-nums ${
+          critical ? 'text-blood-600 font-medium' : 'text-stone-400'
         }`}
       >
-        熟 {prof}
+        {current} / {max}
       </span>
     </div>
   )
