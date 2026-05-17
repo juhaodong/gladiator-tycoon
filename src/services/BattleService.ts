@@ -44,7 +44,7 @@ export class BattleService {
       seed,
     }
 
-    const strategists = buildStrategists(blueRoster, input.save, cfg)
+    const strategists = buildStrategists(blueRoster, input.redRoster, input.save, cfg)
 
     const output = await runBattle({
       blueRoster,
@@ -92,6 +92,7 @@ export class BattleService {
 
 function buildStrategists(
   blueRoster: readonly Fighter[],
+  redRoster: readonly Fighter[],
   save: Save,
   cfg: { width: number; height: number; roundLimit: number; seed: number },
 ): Map<string, Strategist> {
@@ -101,20 +102,28 @@ function buildStrategists(
     save.settings.deepSeekApiKey?.trim() ||
     (import.meta.env.VITE_DEEPSEEK_API_KEY as string | undefined)?.trim()
 
+  if (!apiKey) return map // 没 key — engine 全员落回 RuleBased
+
+  function wireLLM(f: Fighter) {
+    const client = new DeepSeekClient({ apiKey: apiKey as string })
+    const fallback = makeRuleBasedStrategist(new Rng(randomSeed()))
+    map.set(
+      f.id,
+      new LLMStrategist({
+        client,
+        systemPrompt: buildSystemPrompt(f, cfg),
+        fallback,
+      }),
+    )
+  }
+
+  // 蓝方：玩家显式选 LLM 才用 LLM；默认 rule-based 控制成本
   for (const f of blueRoster) {
-    if (f.strategist === 'llm' && apiKey) {
-      const client = new DeepSeekClient({ apiKey })
-      const fallback = makeRuleBasedStrategist(new Rng(randomSeed()))
-      map.set(
-        f.id,
-        new LLMStrategist({
-          client,
-          systemPrompt: buildSystemPrompt(f, cfg),
-          fallback,
-        }),
-      )
-    }
-    // 'rule-based' 或者 LLM 模式但没 key — engine 会兜底成 RuleBased
+    if (f.strategist === 'llm') wireLLM(f)
+  }
+  // 红方 NPC：有 key 一律 LLM —— 让对手也有"会思考的对手"观感
+  for (const f of redRoster) {
+    wireLLM(f)
   }
   return map
 }

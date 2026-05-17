@@ -60,6 +60,29 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
   // 自己的格子从 occupied 中剔除（自身不挡自己）
   occupied.delete(posKey(self.pos))
 
+  // 0. 武器切换 —— 若副武器对当前距离 / 弹药情况更合适
+  if (self.secondWeapon) {
+    const main = self.weapon
+    const sec = self.secondWeapon
+    const mainInRange = dist >= main.rear && dist <= main.far
+    const secInRange = dist >= sec.rear && dist <= sec.far
+
+    // 当前主武器够不着 / 站不开，但副武器恰好在距离区间内
+    if (!mainInRange && secInRange) {
+      return { action: { type: 'switch_weapon' }, reasoning: '换手以应对当前距离' }
+    }
+
+    // 远程弹药耗尽（≤1）且副武器是近战 —— 提前切到近战避免最后一击空挥
+    if (
+      main.ammo !== undefined &&
+      main.ammo <= 1 &&
+      sec.ammo === undefined &&
+      dist <= 3
+    ) {
+      return { action: { type: 'switch_weapon' }, reasoning: '弓尽刀出' }
+    }
+  }
+
   // 1. 距离 < rear → 后退
   if (dist < self.weapon.rear) {
     const next = stepAway(

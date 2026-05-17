@@ -70,6 +70,11 @@ ${cfg.width}×${cfg.height} 网格。坐标 (0,0) 在左上。蓝方布在左侧
 - 起身：{"type":"getup"}  （仅当你被 stun 时）
 - 稳身：{"type":"reblance"}  （仅当你 skip 时）
 
+【何时切武器】
+- 当前距离不在主武器 [rear, far] 区间内，但副武器的射程能覆盖 — 果断换手
+- 远程主武器弹药将尽（≤1）且副武器是近战 — 提前切，避免最后一击空挥
+- 切换消耗 5 体力且该 turn 不能再做其他事；只在确实有收益时切
+
 请用你的人设说话。${culture.name}人会${culture.flavor.split('、').join('、会')}。不要解释规则，不要复述战况，只给战术意图。`
 }
 
@@ -131,8 +136,12 @@ ${grid}
 你的状态：
 - HP ${Math.round(self.hp)}/${self.maxHp}，体力 ${Math.round(self.st)}/${self.maxSt}
 - 位置 (${self.pos[0]},${self.pos[1]})，combo ${self.combo}
-- 当前武器：${w.name}（射程 [${w.rear},${w.far}]，伤害 ${w.damage}${w.ammo !== undefined ? `，弹药 ${w.ammo}` : ''}）
-- 副武器：${self.secondWeapon ? self.secondWeapon.name : '无'}
+- 当前武器：${w.name}（射程 [${w.rear},${w.far}]，伤害 ${w.damage}${w.ammo !== undefined ? `，弹药 ${w.ammo}` : ''}${w.hp !== undefined ? `，盾耐久 ${w.hp}` : ''}）
+- 副武器：${
+    self.secondWeapon
+      ? `${self.secondWeapon.name}（射程 [${self.secondWeapon.rear},${self.secondWeapon.far}]，伤害 ${self.secondWeapon.damage}${self.secondWeapon.ammo !== undefined ? `，弹药 ${self.secondWeapon.ammo}` : ''}）— 可 switch_weapon 切换（消耗 5 体力且该 turn 不能再做其他动作）`
+      : '无'
+  }
 - 本回合剩余移动力：${self.movePointsRemaining}
 ${buffStr ? '- ' + buffStr : ''}
 ${stateLines.join('\n')}
