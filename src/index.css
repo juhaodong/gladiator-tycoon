@@ -1,0 +1,29 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-parchment-50: #faf6ec;
+  --color-parchment-100: #f1e8c8;
+  --color-parchment-200: #e6d59a;
+  --color-blood-600: #8a1c1c;
+  --color-blood-700: #6e1414;
+  --color-bronze-400: #c08a3e;
+  --color-bronze-600: #8a5a1f;
+}
+
+html,
+body,
+#root {
+  @apply min-h-screen;
+}
+
+body {
+  @apply bg-stone-900 text-stone-100;
+  margin: 0;
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
