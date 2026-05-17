@@ -100,7 +100,9 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
   }
 
   // 4. 否则前进
-  // 优先用 reachableTiles 找一个能让 chebyshev 落入 [rear, far] 的目标
+  // 在可达格里挑两个候选：
+  //   inRange: 一步入射程（chebyshev ∈ [rear, far]）— 最理想
+  //   closest: 不能直接入射程也要尽量逼近 — 把 movePoints 跑满
   const tiles = reachableTiles(
     self.pos,
     context.config.width,
@@ -109,20 +111,32 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
     occupied,
     self.movePointsRemaining,
   )
-  let pick: { pos: typeof self.pos; cost: number; dist: number } | null = null
+  const currentDist = chebyshev(self.pos, target.pos)
+  let inRangeMove: { pos: typeof self.pos; cost: number; dist: number } | null = null
+  let approach: { pos: typeof self.pos; cost: number; dist: number } | null = null
+
   for (const t of tiles) {
     const d = chebyshev(t.pos, target.pos)
     if (d >= self.weapon.rear && d <= self.weapon.far) {
-      if (!pick || t.cost < pick.cost) {
-        pick = { pos: t.pos, cost: t.cost, dist: d }
+      if (!inRangeMove || t.cost < inRangeMove.cost) {
+        inRangeMove = { pos: t.pos, cost: t.cost, dist: d }
+      }
+    }
+    if (d < currentDist) {
+      if (!approach || d < approach.dist || (d === approach.dist && t.cost < approach.cost)) {
+        approach = { pos: t.pos, cost: t.cost, dist: d }
       }
     }
   }
-  if (pick) {
-    return { action: { type: 'move', to: pick.pos }, reasoning: '抢入射程' }
+
+  if (inRangeMove) {
+    return { action: { type: 'move', to: inRangeMove.pos }, reasoning: '抢入射程' }
+  }
+  if (approach) {
+    return { action: { type: 'move', to: approach.pos }, reasoning: '推进' }
   }
 
-  // 找不到能一步入射程的，就单步靠近
+  // 极端兜底：reachableTiles 找不到任何前进格 — 走相邻一格
   const next = stepToward(
     self.pos,
     target.pos,
