@@ -12,6 +12,8 @@ import { SkillBadge } from './SkillBadge'
 interface Props {
   fighter: FighterMark
   active?: boolean
+  expanded?: boolean
+  onToggle?: () => void
 }
 
 const TIMING_ORDER: SkillTiming[] = [
@@ -59,7 +61,7 @@ const TIMING_HUE: Record<SkillTiming, string> = {
 const PROP_BARS_MAX = 40
 const PROF_BARS_MAX = 60
 
-export function FighterStatusCard({ fighter, active }: Props) {
+export function FighterStatusCard({ fighter, active, expanded = true, onToggle }: Props) {
   const rare = getRare(fighter.rare)
   const culture = (() => {
     try {
@@ -128,13 +130,23 @@ export function FighterStatusCard({ fighter, active }: Props) {
       {/* 左侧阵营色条 */}
       <div className={`absolute inset-y-0 left-0 w-1.5 ${sideAccent}`} />
 
-      <div className="space-y-3 py-3 pr-3 pl-4">
-        {/* 头部 */}
-        <div className="flex items-start justify-between gap-2">
+      <div className={`${expanded ? 'space-y-3' : 'space-y-2'} py-3 pr-3 pl-4`}>
+        {/* 头部 — 整块可点击 toggle 展开 */}
+        <button
+          type="button"
+          onClick={onToggle}
+          disabled={!onToggle}
+          className="-mx-1 flex w-[calc(100%+0.5rem)] items-start justify-between gap-2 rounded-sm px-1 text-left transition disabled:cursor-default hover:enabled:bg-stone-800/40"
+        >
           <div className="min-w-0">
-            <h3 className="truncate font-serif text-lg leading-tight font-bold tracking-wide text-stone-100">
-              {fighter.name}
-            </h3>
+            <div className="flex items-center gap-1.5">
+              {onToggle && (
+                <span className="text-stone-500 text-[10px]">{expanded ? '▾' : '▸'}</span>
+              )}
+              <h3 className="truncate font-serif text-lg leading-tight font-bold tracking-wide text-stone-100">
+                {fighter.name}
+              </h3>
+            </div>
             <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
               <span className="text-stone-300">{fighter.cultureName}</span>
               {flavor && (
@@ -155,7 +167,7 @@ export function FighterStatusCard({ fighter, active }: Props) {
               </span>
             ))}
           </div>
-        </div>
+        </button>
 
         {/* HP 条 */}
         <div className="space-y-1">
@@ -202,7 +214,16 @@ export function FighterStatusCard({ fighter, active }: Props) {
           </div>
         </div>
 
+        {/* 折叠模式下显示主武器小标签 */}
+        {!expanded && (
+          <div className="flex items-center justify-between text-[10px]">
+            <span className="text-bronze-400">⚔ {fighter.weaponName}</span>
+            <span className="text-stone-500">熟 {fighter.mainWeaponProf}</span>
+          </div>
+        )}
+
         {/* 属性 6 列柱 */}
+        {expanded && (
         <div>
           <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">
             属性
@@ -253,32 +274,35 @@ export function FighterStatusCard({ fighter, active }: Props) {
             })}
           </div>
         </div>
+        )}
 
         {/* 武器 */}
-        <div>
-          <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">
-            装备
-          </div>
-          <div className="space-y-1">
-            <WeaponLine
-              name={fighter.weaponName}
-              prof={fighter.mainWeaponProf}
-              primary
-              ammo={fighter.mainWeaponAmmo}
-              shieldHp={fighter.mainWeaponShieldHp}
-            />
-            {fighter.secondWeaponName && fighter.secondWeaponProf !== undefined && (
+        {expanded && (
+          <div>
+            <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">
+              装备
+            </div>
+            <div className="space-y-1">
               <WeaponLine
-                name={fighter.secondWeaponName}
-                prof={fighter.secondWeaponProf}
-                primary={false}
+                name={fighter.weaponName}
+                prof={fighter.mainWeaponProf}
+                primary
+                ammo={fighter.mainWeaponAmmo}
+                shieldHp={fighter.mainWeaponShieldHp}
               />
-            )}
+              {fighter.secondWeaponName && fighter.secondWeaponProf !== undefined && (
+                <WeaponLine
+                  name={fighter.secondWeaponName}
+                  prof={fighter.secondWeaponProf}
+                  primary={false}
+                />
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* 技能 by timing */}
-        {fighter.skills.length > 0 && (
+        {expanded && fighter.skills.length > 0 && (
           <div>
             <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">
               技能 · {fighter.skills.length}

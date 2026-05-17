@@ -146,7 +146,13 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
       }
     }
     if (d < currentDist) {
-      if (!approach || d < approach.dist || (d === approach.dist && t.cost < approach.cost)) {
+      // 偏好 d 最小（最逼近 target）；同距时偏好 cost 最大 —— 把 movePoints 跑满，
+      // 不要原地踏步。修复"近战面对弓箭手只挪一格"的体验问题。
+      if (
+        !approach ||
+        d < approach.dist ||
+        (d === approach.dist && t.cost > approach.cost)
+      ) {
         approach = { pos: t.pos, cost: t.cost, dist: d }
       }
     }

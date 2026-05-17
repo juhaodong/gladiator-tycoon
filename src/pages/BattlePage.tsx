@@ -25,6 +25,8 @@ export function BattlePage() {
   const navigate = useUIStore((s) => s.navigate)
 
   const [endModalDismissed, setEndModalDismissed] = useState(false)
+  const [blueExpandedId, setBlueExpandedId] = useState<string | null>(null)
+  const [redExpandedId, setRedExpandedId] = useState<string | null>(null)
 
   const initialFighters = useMemo<FighterMark[]>(() => {
     if (!battle) return []
@@ -150,6 +152,10 @@ export function BattlePage() {
   const blueFighters = session.fighters.filter((f) => f.side === 'blue')
   const redFighters = session.fighters.filter((f) => f.side === 'red')
 
+  // 各方默认展开第一个；玩家点别人切过去，互斥单选
+  const blueExpanded = blueExpandedId ?? blueFighters[0]?.id ?? null
+  const redExpanded = redExpandedId ?? redFighters[0]?.id ?? null
+
   const announceFighter = latestAnnounce
     ? session.fighters.find((f) => f.id === latestAnnounce.event.fighterId)
     : undefined
@@ -218,6 +224,8 @@ export function BattlePage() {
               key={f.id}
               fighter={f}
               active={f.id === session.activeFighterId}
+              expanded={f.id === blueExpanded}
+              onToggle={() => setBlueExpandedId(f.id)}
             />
           ))}
         </aside>
@@ -273,6 +281,8 @@ export function BattlePage() {
               key={f.id}
               fighter={f}
               active={f.id === session.activeFighterId}
+              expanded={f.id === redExpanded}
+              onToggle={() => setRedExpandedId(f.id)}
             />
           ))}
         </aside>
