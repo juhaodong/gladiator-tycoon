@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 
 import type { Fighter, StrategistType } from '../models/Fighter'
-import type { Save } from '../models/Save'
+import type { Save, SaveSettings } from '../models/Save'
 import { battleService, recruitService, saveService } from '../services'
 import type { BattleReplay, BattleEvent, BattleResult } from '../models/Battle'
 import { generateFighter } from '../domain/fighter/generate'
@@ -27,6 +27,7 @@ interface SaveState {
   clearLastRecruit(): void
 
   setStrategist(fighterId: string, type: StrategistType): Promise<void>
+  setSettings(patch: Partial<SaveSettings>): Promise<void>
 
   /** 选 2 个斗士打 1v1（红方为随机生成的 NPC） */
   start1v1(blueId: string): Promise<void>
@@ -72,6 +73,14 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     const save = get().save
     if (!save) return
     const next = await saveService.updateFighter(save, fighterId, { strategist: type })
+    set({ save: next })
+  },
+
+  async setSettings(patch) {
+    const save = get().save
+    if (!save) return
+    const next: Save = { ...save, settings: { ...save.settings, ...patch } }
+    await saveService.save(next)
     set({ save: next })
   },
 

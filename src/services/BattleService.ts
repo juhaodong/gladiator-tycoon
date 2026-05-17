@@ -1,12 +1,18 @@
 // 战斗业务：跑 engine + 处理战后副作用（死亡 = 永久移除）+ 保存回放。
+// 也是 LLMStrategist 实例化的唯一处 —— 把 save.settings.deepSeekApiKey / env key
+// 转成具体的 DeepSeekClient，注入给开了 LLM 模式的斗士。
 
 import { GAME_CONSTANTS } from '../data/constants'
-import { runBattle, type RunBattleOutput } from '../domain/combat'
-import { randomSeed } from '../domain/rng'
+import { makeRuleBasedStrategist, runBattle, type RunBattleOutput } from '../domain/combat'
+import { LLMStrategist } from '../domain/combat/llm'
+import { buildSystemPrompt } from '../domain/combat/llm/prompt'
+import { Rng, randomSeed } from '../domain/rng'
 import type { Fighter } from '../models/Fighter'
 import type { Save } from '../models/Save'
-import type { BattleReplay } from '../models/Battle'
+import type { BattleEvent, BattleReplay } from '../models/Battle'
+import type { Strategist } from '../domain/combat/types'
 import type { ReplayRepository } from '../repositories/ReplayRepository'
+import { DeepSeekClient } from './llm/DeepSeekClient'
 
 import type { SaveService } from './SaveService'
 
@@ -30,13 +36,25 @@ export class BattleService {
     const blueRoster = input.save.fighters.filter((f) => input.blueIds.includes(f.id))
     if (blueRoster.length === 0) throw new Error('请选择至少一个出战斗士')
     const seed = input.seed ?? randomSeed()
+
+    const cfg = {
+      width: GAME_CONSTANTS.GRID_SIZE_DEFAULT[0],
+      height: GAME_CONSTANTS.GRID_SIZE_DEFAULT[1],
+      roundLimit: GAME_CONSTANTS.ROUND_LIMIT_DAILY,
+      seed,
+    }
+
+    const strategists = buildStrategists(blueRoster, input.save, cfg)
+
     const output = await runBattle({
       blueRoster,
       redRoster: input.redRoster,
       seed,
+      config: cfg,
+      strategists,
     })
 
-    // 战后处理：玩家方死亡 → 从存档移除；其余 hp < 30% 标 injured
+    // 战后处理：玩家方死亡 → 从存档移除；hp < 30% 标 injured
     let next = input.save
     for (const f of output.finalStates) {
       if (f.side !== 'blue') continue
@@ -56,7 +74,7 @@ export class BattleService {
       seed,
       blueRoster,
       redRoster: input.redRoster,
-      events: output.events,
+      events: output.events as readonly BattleEvent[],
       result: output.result,
       createdAt: Date.now(),
     }
@@ -70,4 +88,33 @@ export class BattleService {
 
     return { save: next, output, replay }
   }
+}
+
+function buildStrategists(
+  blueRoster: readonly Fighter[],
+  save: Save,
+  cfg: { width: number; height: number; roundLimit: number; seed: number },
+): Map<string, Strategist> {
+  const map = new Map<string, Strategist>()
+
+  const apiKey =
+    save.settings.deepSeekApiKey?.trim() ||
+    (import.meta.env.VITE_DEEPSEEK_API_KEY as string | undefined)?.trim()
+
+  for (const f of blueRoster) {
+    if (f.strategist === 'llm' && apiKey) {
+      const client = new DeepSeekClient({ apiKey })
+      const fallback = makeRuleBasedStrategist(new Rng(randomSeed()))
+      map.set(
+        f.id,
+        new LLMStrategist({
+          client,
+          systemPrompt: buildSystemPrompt(f, cfg),
+          fallback,
+        }),
+      )
+    }
+    // 'rule-based' 或者 LLM 模式但没 key — engine 会兜底成 RuleBased
+  }
+  return map
 }

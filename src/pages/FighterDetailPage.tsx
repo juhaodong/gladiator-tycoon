@@ -1,3 +1,5 @@
+import { useState } from 'react'
+
 import { Button } from '../components/Button'
 import { FighterCard } from '../components/FighterCard'
 import { PROFICIENCY_NAMES } from '../data/proficiencies'
@@ -8,20 +10,40 @@ import { useUIStore } from '../store/ui'
 export function FighterDetailPage() {
   const save = useSaveStore((s) => s.save)
   const setStrategist = useSaveStore((s) => s.setStrategist)
+  const setSettings = useSaveStore((s) => s.setSettings)
   const start1v1 = useSaveStore((s) => s.start1v1)
   const selectedId = useUIStore((s) => s.selectedFighterId)
   const navigate = useUIStore((s) => s.navigate)
 
-  if (!save || !selectedId) return null
-  const fighter = save.fighters.find((f) => f.id === selectedId)
-  if (!fighter) return null
+  const fighter = save?.fighters.find((f) => f.id === selectedId)
+  const savedKey = save?.settings.deepSeekApiKey ?? ''
+  const [keyInput, setKeyInput] = useState(savedKey)
+  const [savingKey, setSavingKey] = useState(false)
+
+  if (!save || !fighter) return null
 
   const canBattle = fighter.status === 'healthy' || fighter.status === 'crippled'
+  const envKey = (import.meta.env.VITE_DEEPSEEK_API_KEY as string | undefined)?.trim()
+  const effectiveKey = (save.settings.deepSeekApiKey?.trim() || envKey || '').trim()
+  const keySource = save.settings.deepSeekApiKey?.trim()
+    ? '玩家覆盖'
+    : envKey
+      ? '.env 默认'
+      : '未配置'
 
   async function onBattle() {
     if (!fighter) return
     await start1v1(fighter.id)
     navigate('battle')
+  }
+
+  async function onSaveKey() {
+    setSavingKey(true)
+    try {
+      await setSettings({ deepSeekApiKey: keyInput.trim() })
+    } finally {
+      setSavingKey(false)
+    }
   }
 
   return (
@@ -76,9 +98,50 @@ export function FighterDetailPage() {
             </div>
             <p className="mt-2 text-xs text-stone-500">
               {fighter.strategist === 'llm'
-                ? 'LLM Strategist 尚在 Phase 2.5 接入；MVP 暂用规则型决策。'
-                : '复刻原型决策树：贴近 / 风筝 / 攻击 / 投降。'}
+                ? 'LLM 模式下 ta 的每个决策由 DeepSeek 实时推理。失败 / 超时 / 非法 → 自动回落规则型。'
+                : '复刻原型决策树：贴近 / 风筝 / 攻击 / 投降。无网络无 key 可用。'}
             </p>
+
+            {fighter.strategist === 'llm' && (
+              <div className="mt-3 rounded-sm border border-stone-700 bg-stone-900/50 p-3">
+                <div className="flex items-baseline justify-between">
+                  <span className="text-xs uppercase tracking-wider text-stone-500">
+                    DeepSeek API Key
+                  </span>
+                  <span
+                    className={`text-xs ${
+                      effectiveKey ? 'text-bronze-400' : 'text-blood-600'
+                    }`}
+                  >
+                    {keySource}
+                  </span>
+                </div>
+                <input
+                  type="password"
+                  value={keyInput}
+                  onChange={(e) => setKeyInput(e.target.value)}
+                  placeholder="sk-..."
+                  className="mt-2 w-full rounded-sm border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-xs text-stone-200"
+                />
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-stone-500">
+                    Key 仅保存在你的 Firestore 存档里。
+                  </span>
+                  <Button
+                    variant="secondary"
+                    onClick={() => void onSaveKey()}
+                    disabled={savingKey || keyInput === savedKey}
+                  >
+                    {savingKey ? '保存中…' : '保存'}
+                  </Button>
+                </div>
+                {!effectiveKey && (
+                  <p className="mt-2 text-[11px] text-blood-600">
+                    未配置 key —— 战斗时 LLM 调用会失败并自动回落到规则型。
+                  </p>
+                )}
+              </div>
+            )}
           </section>
 
           <section className="rounded-md border border-stone-700 bg-stone-800/40 p-4">
