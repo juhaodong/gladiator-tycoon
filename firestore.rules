@@ -1,15 +1,24 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Each save belongs to one signed-in user. ownerId must match auth.uid.
+    // 单文档存档：docId 即 ownerId == auth.uid。
+    // 注意：read 一个不存在的 doc 时 resource.data 是 null —— 必须基于 saveId 判断，
+    // 不能依赖 resource.data.ownerId，否则首次登录拿不到自己的（空）存档。
     match /saves/{saveId} {
-      allow read, update, delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
-      allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid;
+      allow read: if request.auth != null && request.auth.uid == saveId;
+      allow create: if request.auth != null
+                    && request.auth.uid == saveId
+                    && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if request.auth != null
+                    && request.auth.uid == saveId;
     }
-    // Battle replays follow the same ownership rule.
+
+    // 战斗回放：自动生成的 docId，只能靠 resource.data.ownerId 判断。
     match /replays/{replayId} {
-      allow read, update, delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
-      allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid;
+      allow read, update, delete: if request.auth != null
+                    && resource.data.ownerId == request.auth.uid;
+      allow create: if request.auth != null
+                    && request.resource.data.ownerId == request.auth.uid;
     }
   }
 }
