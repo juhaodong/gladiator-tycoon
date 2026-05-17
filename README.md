@@ -1,8 +1,8 @@
 # 竞技场经理 · Gladiator Tycoon
 
-> 单机文字 + 卡片驱动的古罗马角斗士俱乐部经营 + 自动战斗模拟游戏。
+> 2D 网格战术 + AI agent 驱动的古罗马角斗士俱乐部经营游戏。
 
-抽斗士，规划设施，派他们去沙地上拼出名声、金币与影响力 —— 同时随时可能死在场上。
+抽斗士，规划设施，派他们去 2D 沙地竞技场战斗。每个斗士都是独立的 AI agent —— 蛮族真的会冲锋、希腊真的会智斗、东方真的会用诡计 —— 你**不能在战斗中干预**，只能看他们用自己的性格在沙地上拼出名声、金币与影响力，同时随时可能死在场上。
 
 ## 状态
 
@@ -22,16 +22,18 @@
 | [05 · 竞技场经营](docs/05-arena-management.md) | 经理 / 设施 / 经济循环 |
 | [06 · 进阶与赛事](docs/06-progression.md) | 声望 / 影响力 / 观众群 / 赛事赛季 / 死亡伤残 |
 | [07 · 数值索引](docs/07-data-tables.md) | 所有可平衡数值的集中清单 |
+| [08 · LLM Agent 系统](docs/08-llm-agent-system.md) | Strategist 接口 / 提示词 / provider 适配 / 战斗回放 |
 | [99 · 与原型的差异](docs/99-design-deviations.md) | 相对 2018 年原型的 bug 修复 + 设计偏离 + 补全 |
 
 ## 技术栈
 
-- **React 19** · UI
+- **React 19** · UI（含 2D 网格战场渲染）
 - **Vite 8** · 构建与开发服务器
 - **TypeScript** · 严格模式
-- **Tailwind CSS 4** · 样式
-- **Zustand** · 轻量全局状态
+- **Tailwind CSS 4** · 样式（含网格 / 卡片 / 战斗动画）
+- **Zustand** · 轻量全局状态 + `persist` 中间件做 localStorage 存档
 - **Vitest + Testing Library** · 单测
+- **LLM provider 适配器**（BYOK）：DeepSeek（默认）/ Anthropic Claude / OpenAI 兼容端点
 
 ## 命令
 
@@ -67,9 +69,11 @@ gladiator-tycoon/
 
 - **Phase 0 — 仓库脚手架** ✅
 - **Phase 1 — 策划案完整写出** ✅
-- **Phase 2 — 单机 MVP**（抽斗士 / 收藏 / 战斗 / localStorage）⏳ 待开始
-- **Phase 3 — 管理闭环**（时间推进 / 设施 / 赛事 / 声望）
-- **Phase 4+** — 赛季 / 剧情 / 图形化战斗动画
+- **Phase 1.5 — 战斗系统重设计**（2D 网格 + LLM agent + Strategist 接口） ✅
+- **Phase 2 — 单机 MVP**（抽斗士 / 收藏 / 2D 网格战斗 / 规则型 Strategist / localStorage） ⏳ 待开始
+- **Phase 2.5 — LLM Strategist 接入**（DeepSeek + Claude provider 适配 + 战斗回放）
+- **Phase 3 — 管理闭环**（时间推进 / 设施 / 地形 / 赛事 / 声望）
+- **Phase 4+** — 赛季 / 剧情 / 战斗精灵图与动画
 
 ## 历史
 

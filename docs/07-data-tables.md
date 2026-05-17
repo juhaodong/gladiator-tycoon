@@ -11,25 +11,56 @@
 ```ts
 // src/data/constants.ts
 export const GAME_CONSTANTS = {
-  INITIAL_DISTANCE: 200,           // 战斗初始距离
-  TURNS_PER_ROUND: 20,             // 每 round 多少 turn
-  MAX_ROUNDS: 1,                   // 非测试战斗最多 round 数
-  STAMINA_COST_PER_ACTION: 5,      // 每个动作扣除的体力
-  STAMINA_RECOVERY_PER_ROUND: 15,  // 每 round 开始恢复的体力
-  STAMINA_COST_BLOCK: 10,          // 成功 block 额外消耗
-  SURRENDER_HP_THRESHOLD: 0.3,     // hp < maxHp * 0.3 触发投降检定
-  NEAR_DEATH_HP_THRESHOLD: 0.1,    // hp < maxHp * 0.1 触发 NearDeath 技能
-  INJURY_HP_THRESHOLD: 0.3,        // 战斗后 hp < 0.3 进入伤残检定
+  // 战斗骨架
+  GRID_SIZE_DEFAULT: [20, 14],      // 默认战场尺寸（宽 × 高）
+  GRID_SIZE_SMALL: [12, 8],         // 小型（小赛/1v1 快战）
+  GRID_SIZE_LARGE: [25, 18],        // 大型（团体赛/锦标）
+  STARTING_GAP_TILES: 8,            // 蓝红双方起步最少间隔（格）
+  ROUND_LIMIT_DAILY: 5,             // 小赛单场最多 round 数
+  ROUND_LIMIT_WEEKLY: 8,            // 周赛
+  ROUND_LIMIT_TOURNAMENT: 12,       // 锦标
+  // 移动消耗
+  MOVE_COST_STRAIGHT: 2,            // 直向移动消耗（点）
+  MOVE_COST_DIAGONAL: 3,            // 斜向（octile 整数化）
+  MOVE_COST_SAND_MULT: 1.5,         // 沙坑加成
+  MOVE_COST_ELEVATION_BONUS: 1,     // 高台 +1 点
+  // 体力
+  STAMINA_COST_ATTACK: 5,
+  STAMINA_COST_SWITCH_WEAPON: 5,
+  STAMINA_COST_GETUP: 5,
+  STAMINA_COST_MOVE_RATIO: 0.5,     // 移动消耗的 movePoints × 0.5 = 实际 st 消耗
+  STAMINA_RECOVERY_PER_ROUND: 15,
+  STAMINA_COST_BLOCK: 10,
+  STAMINA_REST_RECOVERY_RATIO: 0.3, // rest 回复 maxSt × 0.3
+  // 阈值
+  SURRENDER_HP_THRESHOLD: 0.3,
+  NEAR_DEATH_HP_THRESHOLD: 0.1,
+  INJURY_HP_THRESHOLD: 0.3,
   CRIPPLED_HP_THRESHOLD: 0.1,
-  RECRUIT_COST: 300,               // 抽斗士金币
-  TURN_TICK_MS: 1000,              // 战斗 UI 推进速度
-  INFLUENCE_DAILY_GAIN: 3,         // 影响力日增
-  INFLUENCE_TO_GOLD_RATIO: 3,      // 1 影响力 = 3 gold
-  LIFESTOCK_COST_PER_FIGHTER_DAY: 2, // 每斗士每日消耗 lifestock
+  // 经济
+  RECRUIT_COST: 300,
+  TURN_TICK_MS: 1000,
+  INFLUENCE_DAILY_GAIN: 3,
+  INFLUENCE_TO_GOLD_RATIO: 3,
+  LIFESTOCK_COST_PER_FIGHTER_DAY: 2,
+  // LLM
+  LLM_DEFAULT_PROVIDER: 'deepseek',
+  LLM_DEFAULT_MODEL: 'deepseek-chat',
+  LLM_TIMEOUT_MS: 10000,            // 单 turn LLM 调用超时回退到规则型
+  LLM_MAX_RETRY: 1,
 }
 ```
 
-来源：`[原型 fight.js:2]`（INITIAL_DISTANCE）+ `[原型 fight.js:372]`（TURNS_PER_ROUND）+ `[原型 fight.js:509]`（HP 阈值）+ `[原型 fight.js:615]`（体力消耗）+ `[原型 index.html:212]`（300 gold）+ `[装饰 index.html:102]`（+3/回合影响力）等。
+来源：原型 + 网格化 + LLM 新增。
+
+### `movePoints` 公式
+
+`movePoints = 6 + 敏捷`（每 turn 重置）
+
+- 敏捷 10 → 16 点 → 直走 8 格 / 斜走 5 格
+- 敏捷 20 → 26 点 → 直走 13 格 / 斜走 8 格
+
+来源：`[原型 fight.js:88]` 的 `baseMovement = 30 + 敏捷` → 等比缩小到网格。
 
 ---
 
@@ -63,33 +94,53 @@ export const RARES = [
 | `hp` (maxHp) | `(200 + 体质×10) × (1 - (20-意志)/100)` | `[原型 fight.js:79]` |
 | `st` (maxSt) | `(30 + 体质×3) × (1 - (20-意志)/100)` | `[原型 fight.js:81]` |
 | `baseAttack` | `体质×2 + 敏捷×0.5` | `[原型 fight.js:87]` |
-| `baseMovement` | `30 + 敏捷` | `[原型 fight.js:88]` |
+| `movePoints` | `6 + 敏捷` | `[补全]` 网格化 |
+| `gridDistance` | `max(|x1-x2|, |y1-y2|)` (Chebyshev) | `[补全]` |
+| 移动消耗（直） | 2 点 | `[补全]` |
+| 移动消耗（斜） | 3 点 | `[补全]` octile |
 | `hitProb` | `5 + 敏捷×2 + R(-敏捷×1.5+直觉×0.2, +敏捷×1.5+直觉×0.2)` | `[原型 fight.js:619]` |
+| 高台 hitProb 修正 | +5 | `[补全]` |
+| 沙坑 dodgeProb 修正 | -5 | `[补全]` |
 | `dodgeProb` | `敏捷 + 直觉×0.2 + R(-敏捷+智慧×0.1, +敏捷+智慧×0.1)` | `[原型 fight.js:622]` |
 | `dodgeChance` (无盾) | `直觉×0.7 + 智慧×0.7` | `[原型 fight.js:704]` |
 | `damage` (基础) | `baseAttack + R(-体质+智慧×0.1, +体质+智慧×0.4) + 武器damage×(1+护甲差×0.01)` | `[原型 fight.js:641-686]` |
 | `damage` (熟练度系数) | `× (1 + (主武器熟练度-50) × 0.02)` | `[原型 fight.js:660]` |
 | `damage` (buff 倍率) | 逐 buff `× (1 + buff.effect)` | `[原型 fight.js:652]` |
+| 高台向下伤害 | `× 1.15` | `[补全]` |
+| 远程距离衰减 | 每 +5 格 `× 0.95` | `[补全]` |
 | 投降检定 | `Random(0, 50) > 意志 × 2` | `[原型 fight.js:509]` |
 | `restoreAmount` (Restore 动作恢复) | `maxSt × 0.3` | [推断] |
+| 行动顺序排序键 | `敏捷 + Random(-3, 3)` 降序 | `[补全]` |
 
 `R(a, b)` = `Random(a, b)` 取浮点（不取整）。
 
 ---
 
-## 4. 武器表
+## 4. 武器表（网格化）
 
-| Idx | 名称 | rear | far | toughness | damage | count/hp | type |
+| Idx | 名称 | rear (格) | far (格) | toughness | damage | count/hp | type |
 |---|---|---|---|---|---|---|---|
-| 0 | 徒手 | 0 | 10 | 0 | 8 | — | BareHand |
-| 1 | 短剑 | 0 | 15 | 8 | 12 | — | Single |
-| 2 | 双手剑 | 5 | 25 | 12 | 16 | — | Double |
-| 3 | 弓箭 | 35 | 500 | 24 | 24 | 15 | Arrow |
-| 4 | 长枪 | 5 | 35 | 24 | 12 | — | Long |
-| 5 | 投枪 | 25 | 200 | 18 | 36 | 2 | Spire |
-| 6 | 盾牌 | 0 | 20 | 16 | 10 | hp 400 | Shield |
+| 0 | 徒手 | 0 | 1 | 0 | 8 | — | BareHand |
+| 1 | 短剑 | 0 | 1 | 8 | 12 | — | Single |
+| 2 | 双手剑 | 0 | 2 | 12 | 16 | — | Double |
+| 3 | 弓箭 | 3 | 25 | 24 | 24 | 15 | Arrow |
+| 4 | 长枪 | 1 | 3 | 24 | 12 | — | Long |
+| 5 | 投枪 | 2 | 12 | 18 | 36 | 2 | Spire |
+| 6 | 盾牌 | 0 | 1 | 16 | 10 | hp 400 | Shield |
 
-来源：`[原型 weapon.js:3-58]`。
+来源：原始数值 `[原型 weapon.js:3-58]`；网格化 `[补全]`。
+
+### 网格化映射规则
+
+非线性缩放（保留各武器相对定位）：
+
+| 原型距离 | 网格距离 |
+|---|---|
+| 0-10 | 0-1 |
+| 15-25 | 1-2 |
+| 30-35 | 2-3 |
+| 200 | 12 |
+| 500 | 25 |
 
 ---
 
@@ -234,8 +285,32 @@ export const RARES = [
 - [ ] 战斗胜率：双方完全相同的斗士对打 1000 次，胜率应在 45-55% 区间（先手轻微优势）
 - [ ] 远程 vs 近战：弓箭(熟练度 50) vs 短剑(熟练度 50) 同 baseline 战 1000 次，远程胜率 60-70%
 - [ ] 文化 buff 影响：罗马 vs 不列颠 (同属性)，1000 战，罗马胜率 55-65%（属性占优）
-- [ ] 单场战斗时长：1v1 平均 turn 数 8-15，最大 20（防止超时和局成为常态）
+- [ ] 单场战斗时长：1v1 平均 turn 数 15-30，最大 60（rounds × 行动数）
 - [ ] 技能触发频率：100 场战斗里"碎盾攻击"触发次数 ~ 0.2 × 场数（仅对盾兵触发）
 - [ ] 经济收支：开局 1000 gold，日均结算后第 7 日应有 500-2000 gold（不破产）
+- [ ] 移动消耗：构造各种路径，验证 octile 累加正确（直 2 + 斜 3 + 沙坑 ×1.5）
+- [ ] LoS 算法：构造墙体配置 → Bresenham 直线采样正确性
+- [ ] Strategist 一致性：同 seed + 同 RuleBasedStrategist 跑 100 场，事件流 100% 完全一致
+- [ ] LLM 回放：固定一份决策记录 → 重放产生的事件流与原始战斗一致
+- [ ] LLM 非法动作回退：mock LLM 返回非法 action，引擎应回退到 RuleBasedStrategist 而非崩溃
 
 每条都对应一个 vitest 测试用例，CI 中作为 regression 防护。
+
+---
+
+## 12. LLM 参数表（参考）
+
+| 参数 | DeepSeek | Claude Haiku 4.5 |
+|---|---|---|
+| 模型 ID | `deepseek-chat` | `claude-haiku-4-5-20251001` |
+| Base URL | `https://api.deepseek.com/v1/` | `https://api.anthropic.com/v1/` |
+| Max output tokens | 200 | 200 |
+| Temperature | 0.7 | 0.7 |
+| 单 turn 平均输入 tokens | ~2500（首次）/ ~500（命中缓存后） | 同 |
+| 单 turn 平均输出 tokens | ~100 | ~100 |
+| 单场 1v1 估算成本 | ~$0.012 | ~$0.045 |
+| 单场 1v1 估算时延 | ~30 秒 | ~25 秒 |
+| Prompt caching | 是（context cache） | 是（cache_control: ephemeral） |
+| 超时回退 | 10s 后落回 RuleBasedStrategist | 同 |
+
+实际数字在 Phase 2 接入真实 API 后校准更新。

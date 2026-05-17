@@ -1,51 +1,51 @@
 # 02 · 战斗系统
 
-战斗是**自动模拟**的 —— 玩家选择派谁出战，按下"开战"按钮，引擎逐 turn 推进、产出日志、最终给出胜负。玩家**全程无操作干预**。
+战斗在 **2D 方格竞技场**上进行，**回合制**，每个斗士的决策由其 `Strategist` 决定（默认规则型，可切 LLM agent，详见 `08-llm-agent-system.md`）。
 
-整个引擎是**纯函数 + 事件流**架构：给定相同的初始状态 + 相同的 seed，能 100% 复盘同一场战斗。
+整个引擎是**纯函数 + 异步事件流**：
+- 引擎本身无 DOM 依赖、无 React 依赖
+- 每个 turn 通过 `await strategist.decide(...)` 推进，由 Strategist 自然控制节奏（规则型即时返回，LLM 1-3 秒）
+- 引擎产出 `BattleEvent[]` 事件流，UI 订阅渲染
+- 给定相同 seed + 相同决策记录，能 100% 复盘同一场战斗
 
----
-
-## 1. 战斗骨架
-
-### Turn / Round
-
-- 1 turn = 当前阵营的所有存活斗士各做一个动作
-- 1 round = 20 turn （`turnIndex > 20` 重置为新 round）
-- **非测试战斗**最多打 1 round；超过即和局 —— 但绝大多数战斗在 1 round 内决出胜负
-- **测试战斗**无 round 上限，跑到一方死光为止
-
-来源：`[原型 fight.js:343-377]` —— `turnIndex` / `roundIndex` 双索引。
-
-> [推断] 1 round 上限的设计目的：**避免双方都过于保守互相耗死**。新版保留这个机制但允许在赛事级别配置中调整（小赛 1 round / 锦标赛 2 round）。
-
-### 阵营 (Side)
-
-- `blue` / `red` 两阵营，每阵营 1~N 个斗士
-- Turn 奇偶决定哪个阵营行动：`turnIndex % 2 === 0` → blue 行动，`% 2 === 1` → red 行动
-- 该阵营所有存活斗士**依次行动**（不是同时）
-
-### 距离系统
-
-战斗里**每对**蓝/红斗士各自维护一个距离值（初始 200）。即 1v3 战斗中有 3 组距离对。
-
-```
-       blue1 --── 200 ──── red1
-                 \
-                  ── 200 ──── red2
-                  \
-                   ── 200 ──── red3
-```
-
-`updateDistance(a, b, delta)`：找到包含 `a` 和 `b` 的距离对，加 `delta`，下限 0。
-
-来源：`[原型 fight.js:2, 23-29, 432-452]`。
-
-> [推断] 距离单位是无量纲的"格"。武器射程是从 [0, 500] 的整数。原型没有"地形/障碍物"的概念，距离只是抽象数值。
+> ⚠️ 本篇相比原型有**重大重设计**：抽象一维距离 → 2D 网格 + LoS；硬编码决策树 → Strategist 接口（默认规则、可选 LLM）。详见 `99-design-deviations.md §2.X`。
 
 ---
 
-## 2. 衍生数值 (Derived Stats)
+## 1. 战场骨架
+
+### 1.1 网格
+
+| 参数 | 值 |
+|---|---|
+| 默认网格尺寸 | 20 × 14 |
+| 小赛 / 1v1 快战 | 12 × 8 |
+| 锦标赛 / 团体 | 25 × 18 |
+
+详见 `08-llm-agent-system.md §6`。
+
+### 1.2 Turn / Round
+
+- 1 turn = 一个阵营**内**的一个斗士行动一次（不是全员同时）
+- 1 round = 两阵营各**所有存活斗士**都行动过一次
+- 小赛默认上限 5 round；周赛 8；锦标 12
+- 超过上限未分胜负 → 和局
+
+来源：`[原型 fight.js:343-377]` 的 turn/round 概念保留；上限值从"非测试战斗最多 1 round"扩展为按赛事档次配置（详见 `06-progression.md §3.1`）。
+
+### 1.3 行动顺序
+
+每个 round 开始时，按所有存活斗士的 **`敏捷 + Random(-3, 3)`** 降序排队，依次行动。
+
+> [推断] 原型用 `turnIndex % 2` 简单阵营轮转，但这导致敏捷 30 的斗士和敏捷 5 的斗士行动机会相同。新版按敏捷排序更符合"快斗士先动"的直觉，与属性面板呼应。
+
+### 1.4 阵营 (Side)
+
+`blue` / `red` 两阵营，每阵营 1~N 个斗士。蓝方默认布在网格**左侧 0-4 列**，红方布在**右侧 (width-5)-(width-1) 列**，列内随机分配行。详见 `08-llm-agent-system.md §6.7`。
+
+---
+
+## 2. 衍生数值
 
 战斗开始时为每个斗士计算下列衍生值（基于基础属性）：
 
@@ -54,89 +54,126 @@
 | `hp` (最大生命) | `(200 + 体质 × 10) × (1 - (20 - 意志) / 100)` | `[原型 fight.js:79]` |
 | `st` (最大体力) | `(30 + 体质 × 3) × (1 - (20 - 意志) / 100)` | `[原型 fight.js:81]` |
 | `baseAttack` | `体质 × 2 + 敏捷 × 0.5` | `[原型 fight.js:87]` |
-| `baseMovement` | `30 + 敏捷` | `[原型 fight.js:88]` |
-| `rear` (最近攻击距离) | `主武器.range[0]` | `[原型 fight.js:91]` |
-| `far` (最远攻击距离) | `主武器.range[1]` | `[原型 fight.js:92]` |
-| `combo` | 0（初始） | `[原型]` |
-| `stun` / `dead` / `skip` | false / false / false | 状态标志 |
-| `buff[]` | `[]` | 见 §6 |
+| `movePoints` (每 turn) | `6 + 敏捷` | `[补全]`（替代原型 baseMovement） |
+| `rear` (最近攻击距离, 格) | `主武器.rangeRear` | `[原型] + 网格化` |
+| `far` (最远攻击距离, 格) | `主武器.rangeFar` | `[原型] + 网格化` |
 
-### 关于"意志修正系数"
+### 意志修正系数
 
-`1 - (20 - 意志) / 100` 这个修正项很有意思：
+`1 - (20 - 意志) / 100` 让意志高的斗士 hp/st 更高：
 - 意志 = 0 → 系数 0.8（hp/st × 80%）
 - 意志 = 20 → 系数 1.0（基准）
 - 意志 = 40 → 系数 1.2（hp/st × 120%）
 
-意味着**意志高的人生命与体力都更耐打**。20 是基准锚点。
-
-> [推断] 这个公式只有在意志 ≤ 100 时不会让系数 > 1.8，但实际属性数值不会超过 35 左右，所以没溢出风险。
+20 是基准锚点。
 
 ---
 
-## 3. 行动决策树 (AI)
+## 3. 一个 Turn 的生命周期
 
-每个斗士在自己 turn 内按以下**优先级顺序**选动作（满足第一个条件即停止）：
+每个斗士的 turn 严格按以下步骤推进：
 
 ```
-1.  hp < maxHp × 30%
-    └─ 滚 Random(0, 50) 检定 vs 意志 × 2
-       ├─ 失败 → 投降 (Surround)，斗士永久退出本战
-       └─ 成功 → 继续到下条
-       此外若 hp < maxHp × 10%，触发 NearDeath timing 的技能（绝境之虎/全能之神）
+1. [pre-check] 检查强制状态：
+   - stun → 强制 getup，跳到 6
+   - skip → 强制 reblance，跳到 6
+   - st < 0 → 强制 rest，跳到 6
+   - NearDeath (hp < maxHp × 10%) → 触发 NearDeath timing 技能（绝境之虎/全能之神）
 
-2.  st (体力) < 0
-    └─ 休息 (Restore)，跳过本回合，st += 30%
+2. [available-actions] 引擎枚举本 turn 所有合法动作（见 §4）
 
-3.  stun = true（被技能击晕）
-    └─ 起身 (Getup)，st -5，stun = false，本回合无攻击
+3. [decide] await strategist.decide({ self, allies, enemies, terrain, recentEvents, availableActions, fighter })
 
-4.  skip = true（失去平衡，被偏斜等技能打断）
-    └─ Reblance (寻找平衡)，st -5，skip = false
+4. [validate] 校验返回的 action 在 availableActions 内；非法 → 落回 rule-based 决策
 
-5.  与目标距离 < rear（贴脸了）
-    └─ 后退 (MoveBackward)，st -5
-       距离 += min(baseMovement, far - rear)
+5. [execute] 执行动作（移动 / 攻击 / 切武器 / ...）
+   - 移动：扣 movePoints，更新位置，发 'move' 事件
+   - 攻击：触发 BeforeHit 技能 → 滚命中 → 滚防御 → 算伤害 → 触发 Hitted/Blocked/Dogded 技能 → 发 'damage' 事件
+   - 其他：见各动作小节
 
-6.  当前主武器是远程 (Arrow/Spire) 且有"灵活脚步"技能 且距离 ≤ far
-    └─ 风筝后退 (MoveBackward)，保持远程射程内的最远距离
+6. [post] 检查 hp ≤ 0：是 → 标记死亡 + 发 'death' 事件 + 从行动序列移除
 
-7.  距离 > far（够不着）
-    └─ 前进 (MoveForward)，st -5
-       距离 -= min(baseMovement, 距离 - rear)
-
-8.  距离 ∈ [rear, far]（射程内）
-    └─ 攻击 (Attack)，详见 §4
+7. 等待下一斗士的 turn（实时 1s 节拍 / 玩家加速）
 ```
-
-来源：`[原型 fight.js:499-539]`。
-
-### 没列出的细节
-
-- **目标选择**：每个斗士在 round 开始时**随机**选一个对方阵营存活斗士作为持续目标（target）。该目标在死亡前一直锁定；目标死亡后下次行动时再随机选一个新目标。来源：`[原型 fight.js:421-429]`。
-- **目标距离**：上面所有"距离"指的是 `当前斗士 ↔ 当前 target` 这一对的距离。
 
 ---
 
-## 4. 攻击解算
+## 4. 动作空间
 
-攻击是战斗最复杂的部分。流程：
+每 turn 引擎预计算的合法动作（`availableActions`）由 Strategist 选择：
+
+```ts
+type GameAction =
+  | { type: 'move'; to: [x, y]; pathPreview: [x, y][]; cost: number }
+  | { type: 'attack'; target: FighterId }
+  | { type: 'switch_weapon' }
+  | { type: 'rest' }
+  | { type: 'getup' }
+  | { type: 'reblance' }
+  | { type: 'surrender' }
+```
+
+### 4.1 移动 (move)
+
+- 终点必须：在网格内 + 非墙 + 非他人占用
+- 路径用 A* 或 BFS 找出，消耗按 octile（直 = 2, 斜 = 3, 沙坑 ×1.5, 高台 +1）累加
+- 必须 `cost ≤ movePoints`
+- 沿路径每经过 1 格更新位置（动画用）
+
+合法动作枚举时，引擎给出**至多 50 个**可达格子（按距目标优先），避免 LLM 输入爆炸。
+
+### 4.2 攻击 (attack)
+
+- 目标存活
+- 网格距离 ∈ `[主武器.rear, 主武器.far]`
+- 远程：弹药 > 0 + LoS 通畅（`08-llm-agent-system.md §6.4`）
+- 攻击不消耗 movePoints，但消耗 5 体力
+
+### 4.3 切换武器 (switch_weapon)
+
+- 有副武器
+- 当前主/副互换，`rear`/`far` 自动更新
+- 消耗 5 体力，**该 turn 不能再攻击**（换刀冷却）
+
+### 4.4 休息 (rest)
+
+- 体力 +30% maxSt
+- 跳过本 turn 攻击与移动
+- 给在场所有人发 'rest' 事件（红方知道你在休息，会乘机靠近）
+
+### 4.5 起身 / 寻找平衡 (getup / reblance)
+
+- 由 stun/skip 状态强制触发
+- 消耗 5 体力，状态清除，跳过本 turn 其他动作
+
+### 4.6 投降 (surrender)
+
+- 任何时候合法（rule-based 在 hp < 30% 时检定，LLM 自主决定）
+- 永久退出本战，但**不死**
+- 战后：-10 声望、进入 `injured` 状态（详见 `01-fighter-system.md §10`）
+
+---
+
+## 5. 攻击解算
+
+攻击是战斗最复杂的部分，流程：
 
 ```
-1. 触发 BeforeHit timing 技能（如"碎盾攻击"在出手前检定）
-2. 检查弹药（远程武器）：count > 0 才能放
-3. 滚 hitProb vs dodgeProb 判定是否命中
-   ├─ 未命中 → 触发 NotHitted + Dogded timing 技能 → combo 归 0
+1. 触发 BeforeHit timing 技能
+2. 检查弹药（远程武器）：count > 0 才能放，放完 -1
+3. 检查 line of sight（远程）：被墙挡 → 攻击失败（事件 'attack-blocked-los'）
+4. 滚 hitProb vs dodgeProb 判命中
+   ├─ 未命中 → 触发 NotHitted + Dogded timing → attacker.combo = 0
    └─ 命中 → 继续
-4. 防御方有盾 → 检定 block；无盾 → 检定 dodge
-   ├─ block 成功 → 伤害打到盾 hp 上 → 触发 GetBlocked + Blocked 技能 → combo +1
-   ├─ dodge 成功 → 伤害免疫 → 触发 Dogded 技能 → combo +1（修复：原型这里有 bug）
-   └─ 都失败 → 伤害打到斗士 hp 上 → 触发 Hitted timing 技能 → combo +1
-5. 应用 buff 倍率
-6. 检查 hp ≤ 0：是 → dead = true，本战死亡
+5. 防御方有盾 → 检定 block；无盾 → 检定 dodge
+   ├─ block 成功 → 伤害打盾 hp → GetBlocked + Blocked 技能 → combo += 1
+   ├─ dodge 成功 → 伤害免疫 → Dogded 技能 → combo = 0
+   └─ 都失败 → 伤害打斗士 hp → Hitted 技能 → combo += 1
+6. 应用所有 buff 倍率
+7. 检查 hp ≤ 0：是 → dead = true
 ```
 
-### 4.1 命中检定
+### 5.1 命中检定
 
 ```
 hitProb   = 5 + 敏捷 × 2 + Random(-敏捷 × 1.5 + 直觉 × 0.2, 敏捷 × 1.5 + 直觉 × 0.2)
@@ -146,167 +183,167 @@ dodgeProb = 敏捷 + 直觉 × 0.2 + Random(-敏捷 + 智慧 × 0.1, 敏捷 + �
 
 来源：`[原型 fight.js:618-625]`。
 
-**说人话**：
-- `hitProb` 主要靠攻击方的**敏捷**驱动（系数 2），直觉只是微调
-- `dodgeProb` 主要靠防御方的**敏捷 + 直觉**
-- 双方敏捷差 1 → 攻击方命中率约提升 5-10pp
-- 攻击方有 +5 的"先动加成"（公式里那个 +5 常量）
+**额外网格修正 [补全]**：
+- 攻击者站高台 → hitProb +5
+- 攻击者从背后（敌人未察觉方向） → hitProb +3
+- 防御者站沙坑 → dodgeProb -5（站不稳）
 
-### 4.2 伤害公式
+### 5.2 伤害公式
 
 ```
 amourDiff = 主武器.toughness - 防御方主武器.toughness
-damage    = baseAttack 
-          + Random(-体质 + 智慧 × 0.1, 体质 + 智慧 × 0.4)
-          + 主武器.damage × (1 + amourDiff × 0.01)
-damage   *= 1 + (主武器对应熟练度 - 50) × 0.02
-对每个 buff:
-  damage *= 1 + buff.effect
+damage = baseAttack 
+       + Random(-体质 + 智慧 × 0.1, 体质 + 智慧 × 0.4)
+       + 主武器.damage × (1 + amourDiff × 0.01)
+damage *= 1 + (主武器对应熟练度 - 50) × 0.02
+对每个 buff: damage *= 1 + buff.effect
 ```
 
 来源：`[原型 fight.js:641-686]`。
 
-**举例**：体质 12、敏捷 8、智慧 10、用单手武器熟练度 60、装短剑（damage 12, toughness 8）打一个装徒手（toughness 0）的人：
-- baseAttack = 12 × 2 + 8 × 0.5 = 28
-- Random(-12 + 1, 12 + 4) = Random(-11, 16) → 平均 +2.5
-- 武器项 = 12 × (1 + 8 × 0.01) = 12.96
-- 小计 ≈ 43.5
-- 熟练度修正 × 1.2 → ≈ 52
-- 无 buff → 最终 52 点
+**额外网格修正 [补全]**：
+- 高台向下攻击 → damage × 1.15
+- 远程攻击距离每 +5 格 → damage × 0.95（射程惩罚，但保留远程射程优势）
 
-### 4.3 防御检定
+### 5.3 防御检定
 
-**有盾**：滚 hitCalculate（攻击方→盾持有者）模拟"挡得住吗" —— 等价于复用命中算法，相当于一个反向命中检定。挡下后 **伤害进盾 hp** 而不是斗士 hp。盾 hp 归零自动切副武器。
+**有盾**：滚 hitCalculate（攻击方 → 盾持有者）模拟"挡得住吗"。挡下后**伤害打盾 hp**。盾 hp ≤ 0 自动切副武器。
+来源：`[原型 fight.js:695-712]`。
 
 **无盾**：
 ```
 dodgeChance = 直觉 × 0.7 + 智慧 × 0.7
 闪避成功 = Random(0, 100) < dodgeChance
 ```
-来源：`[原型 fight.js:695-712]`。
 
 **消耗**：成功 block 消耗 10 st；普通 dodge 无消耗。
 
-### 4.4 Combo
+### 5.4 Combo
 
-- 命中 / block 成功都让攻击方 `combo += 1`
-- 未命中（Dogded 或纯 miss）让 `combo = 0`
-- 部分技能（如"幽灵连击"）在 `combo ≥ 7` 时触发额外效果
-
-来源：`[原型 fight.js:754, 761, 781]` 及 `[原型 Skills.js]`。
+- 命中 / block 成功 → `attacker.combo += 1`
+- 未命中（dodge 或纯 miss）→ `combo = 0`
+- 部分技能（如幽灵连击）在 `combo ≥ 7` 时触发
 
 ---
 
-## 5. 体力 (Stamina) 系统
+## 6. 体力 (Stamina)
 
 | 事件 | st 变化 |
 |---|---|
-| 每动作（前进/后退/攻击/切武器/起身/休息检定等） | -5 |
-| 回合开始（每过 20 turn） | +15 |
+| 移动（任意距离） | -3 ~ -10（按移动力消耗的 50%）[补全] |
+| 攻击 | -5 |
+| 切武器 | -5 |
+| 起身 / 寻找平衡 | -5 |
+| Rest 动作 | + maxSt × 30% |
 | 成功 block | -10 |
-| Restore 动作 | +30%（约 +9 ~ +30 视上限） |
-| 部分技能（如"力大无穷"） | 让对手 -40 |
+| 每个 round 开始 | +15 |
+| 部分技能影响 | 见 `03-skills-catalogue.md` |
 
-来源：`[原型 fight.js:257-263, 615, 758]`。
+来源：`[原型 fight.js:257-263, 615, 758]` + `[补全]` 移动按消耗扣体力的细化。
 
-体力一旦掉到 < 0，下一 turn 强制 Restore。
+体力 < 0 强制下回合 rest。
 
 ---
 
-## 6. Buff / Debuff
+## 7. Buff / Debuff
 
-Buff 是一个对象 `{ effect: number, duration: number, count: 0 }`：
-- `effect` 是伤害倍率附加项（0.4 = +40%，1 = +100%）
-- 每次它生效（即下次攻击应用倍率）后 `count++`
-- 当 `count ≥ duration` 时，从斗士的 `buff[]` 移除
+Buff = `{ effect, duration, count }`，每次生效后 count++，count ≥ duration 时移除。
 
-来源：`[原型 const.js:221-238]` + `[原型 fight.js:652-659]`。
-
-### 常用 Buff 模板
-
-| 名 | effect | duration | 用途 |
+| 名 | effect | duration | 来源 |
 |---|---|---|---|
-| BuffOrigin | function | 3 | 通用模板 |
-| BuffDamageUp | 0.4 | 1 | "下一击伤害 +40%" |
-| DoubleDamage | 1.0 | 1 | "下一击伤害 ×2" |
+| BuffDamageUp | 0.4 | 1 | 碎盾攻击触发 |
+| DoubleDamage | 1.0 | 1 | 幽灵连击 / 毁灭化身 |
+| Bleed [补全] | -5 hp/turn | 3 | 部分技能 |
+| Stagger [补全] | 命中率 -10pp | 2 | 部分技能 |
+| Inspired [补全] | 所有判定 +5 | 5 | 战吼技能 |
 
-新增 [补全]：
-- `Bleed`（流血）：每 turn -5 hp，duration 3
-- `Stagger`（虚弱）：命中率 -10pp，duration 2
-- `Inspired`（士气高昂）：所有判定 +5，duration 5
+来源：`[原型 const.js:221-238]` + `[补全]` 新增 buff。
 
 ---
 
-## 7. 武器切换 (Weapon Switching)
+## 8. 武器切换 (战斗中自动)
 
-斗士战斗中可能切换武器，触发条件：
-1. **远程弹药耗尽**：弓 count=0 / 投枪 count=0 → 切到 secondWeapon；若无副武器则切徒手
-2. **盾被打碎**：盾 hp ≤ 0 → 切到 secondWeapon
-
-切换后 `rear`/`far` 自动更新为新武器的射程。
+- **远程弹药耗尽**：弓 count=0 / 投枪 count=0 → 自动切副武器；无副 → 切徒手
+- **盾破**：盾 hp ≤ 0 → 自动切副武器
+- 切换后 `rear`/`far` 更新
 
 来源：`[原型 fight.js:457-495]`。
 
-新版 [补全]：玩家在战前可以为斗士手动指定 **副武器**（默认随机一把）；持盾斗士的副武器在解算伤害时使用（盾本身不伤人，副武器才是攻击武器）。
-
 ---
 
-## 8. 投降 / 死亡 / 伤残
+## 9. 投降 / 死亡 / 伤残
 
 | 结局 | 触发 | 后果 |
 |---|---|---|
-| 投降 (Surround) | hp < 30% 且 `Random(0, 50) > 意志 × 2` | 永久退出本战，但不死。**新版 [补全]**：投降后会损失 10 声望 + 战后进入 `injured` 状态 |
-| 死亡 (Dead) | hp ≤ 0 | 永久死亡，从存档移除。**新版 [补全]**：玩家会收到一封信件，里面是该斗士的完整生平摘要 + 阵亡描述 |
-| 伤残 [补全] | 战后 hp < 30% 滚 30% 概率进入 injured | 见 `01-fighter-system.md §10` |
+| 投降 (Surround) | Strategist 选择 surrender，或 rule-based 在 hp < 30% 滚 `Random(0, 50) > 意志 × 2` | 永久退出本战，-10 声望，战后进入 injured |
+| 死亡 (Dead) | hp ≤ 0 | 永久死亡；玩家收到信件含完整生平摘要 |
+| 伤残 [补全] | 战后 hp < 30% 滚 30% 概率进入 injured；再次 injured 滚 30% 转 crippled | 详见 `01-fighter-system.md §10` |
 
 ---
 
-## 9. 战斗结束条件
+## 10. 战斗结束条件
 
-- 一方全员 `dead = true || 投降` → 另一方胜
-- 1 round（20 turn）打完仍未决出胜负 → 和局 [推断]：和局不分胜负、不掉声望、双方按"未受伤"结算
+- 一方全员死亡 / 投降 → 另一方胜
+- round 数达到赛事上限仍未决出 → 和局
+- 所有斗士主动 retreat 到边界（[补全]，赛事特殊规则） → 按击杀数判胜
 
-来源：`[原型 fight.js:343-377, 775]`。
+来源：`[原型 fight.js:343-377, 775]` + `[补全]` 边界撤退。
 
 ---
 
-## 10. 战斗日志 (Combat Log)
+## 11. 战斗日志 (Combat Log)
 
-日志是玩家看战斗的**唯一窗口**（MVP 阶段）。每条日志记录一个事件：
+日志是玩家**观看战斗的核心媒介**。除了网格视图，右侧还有滚动日志栏。
+
+事件流类型见 `08-llm-agent-system.md §7`。
+
+### 11.1 日志渲染示例
 
 ```
-[Turn 3] BLUE 黑铁·克拉玛尔 持单手武器 向 RED Antonio·Robinson 接近。
-[Turn 3] BLUE 黑铁·克拉玛尔 短剑挥击，命中。对手胸口中剑，渗血 (-12 hp)。
-[Turn 3] BLUE 黑铁·克拉玛尔 触发 [致命攻击]：额外造成 22 点伤害。
-[Turn 4] RED Antonio·Robinson 试图后退，但已贴近，转为格挡。
+[Turn 3 · BLUE] 黑铁·克拉玛尔 → 移动到 (5, 4)
+                  「我要绕到弓箭手侧后方」  -- LLM
+[Turn 3 · BLUE] 黑铁·克拉玛尔 → 攻击 Antonio·Robinson
+                  短剑挥击命中，胸口渗血 (-14 HP)
+                  Antonio·Robinson 剩余 38/60 HP
+[Turn 4 · RED]  Antonio·Robinson → 后退至 (12, 5)
+                  「危险，必须拉开距离重新瞄准」  -- LLM
+[Turn 4 · RED]  Antonio·Robinson → 攻击 黑铁·克拉玛尔
+                  弓箭射出，被盾牌挡下 (-18 盾 HP, 盾剩余 382)
 ```
 
-日志事件类型 [补全]：
-- `turn-begin`（turn 开始） / `round-begin`
-- `action-announce`（行动声明）
-- `attack-attempt` / `hit` / `miss` / `block` / `dodge`
-- `damage`（伤害 + 数值）
-- `skill-trigger`（技能触发）
-- `state-change`（眩晕/解除眩晕/伤残）
-- `surrender` / `death`
-- `combat-end`
+LLM 决策的 `reasoning` **始终显示**（每条 30 字内），让玩家"看到斗士在想什么"。
 
-UI 层订阅事件流、渲染成滚动列表。原型用 `setInterval(1000)` 一秒一 turn，给玩家**阅读节奏**。新版保留这个节奏（默认 1 秒/turn，玩家可选 2× / 4× / 即时跳到结果）。
+### 11.2 速度控制
+
+- 1× 默认（每步 1 秒 + LLM 思考时间）
+- 2× / 4× 倍速
+- 跳到结束（不渲染中间过程，直接给结果）
+- 单步（玩家手动按 next，方便调试 / 观赏）
 
 ---
 
-## 11. 战斗结算
+## 12. 战斗结算
 
-战斗结束时给出：
+战斗结束输出：
 
 | 字段 | 用途 |
 |---|---|
 | `winner` | "blue" / "red" / "draw" |
 | `loserDeaths` | 阵亡名单 |
 | `losersInjured` | 重伤名单 |
-| `mvp` | 输出最高/最致命的一个斗士 [补全] |
-| `goldEarned` | 玩家方赢得的金币（按赛事档次） [补全] |
-| `prestigeEarned` | 玩家方赢得的声望 [补全] |
-| `logUrl` / `replayId` | 该场日志的存档 ID（用于回看） [补全] |
+| `mvp` | 输出最高 / 最致命的一个斗士 |
+| `goldEarned` / `prestigeEarned` | 玩家方收益（按赛事档次） |
+| `replayId` | 该场战斗的 replay 存档 ID |
+| `llmTokensUsed` / `llmCostEstimate` | （仅 LLM 模式）token 消耗与估算成本 |
 
 详见 `06-progression.md`。
+
+---
+
+## 13. 单测覆盖要点
+
+- 移动消耗：octile 距离计算正确性
+- LoS 计算：Bresenham 直线在各种墙体配置下的正确性
+- 同一 seed 下规则型 Strategist 100 场战斗 100% 完全一致
+- 攻击解算公式：构造极端属性差，验证胜率符合预期
+- LLM Strategist mock：用 fake LLM 验证决策记录与回放的一致性
