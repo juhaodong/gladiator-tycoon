@@ -1,16 +1,68 @@
+import { useEffect } from 'react'
+
+import { BattlePage } from './pages/BattlePage'
+import { BattleSetupPage } from './pages/BattleSetupPage'
+import { CollectionPage } from './pages/CollectionPage'
+import { FighterDetailPage } from './pages/FighterDetailPage'
+import { HomePage } from './pages/HomePage'
+import { RecruitPage } from './pages/RecruitPage'
+import { SignInPage } from './pages/SignInPage'
+import { useAuthStore } from './store/auth'
+import { useSaveStore } from './store/save'
+import { useUIStore } from './store/ui'
+
 export default function App() {
-  return (
-    <main className="mx-auto flex min-h-screen max-w-4xl flex-col items-center justify-center px-6 py-12 text-center">
-      <h1 className="text-bronze-400 mb-4 text-5xl font-bold tracking-wide">
-        竞技场经理
-      </h1>
-      <p className="text-stone-400 mb-8 text-lg">
-        Gladiator Tycoon —— 角斗士斗蛐蛐 · 单机 Web 版
-      </p>
-      <p className="text-parchment-200 max-w-xl text-sm leading-relaxed">
-        Phase 0 脚手架已就绪。下一步：阅读 <code>docs/</code> 目录下的策划案，
-        review 通过后进入 Phase 2 实现。
-      </p>
-    </main>
-  )
+  const user = useAuthStore((s) => s.user)
+  const authLoading = useAuthStore((s) => s.loading)
+  const initAuth = useAuthStore((s) => s.init)
+  const loadFor = useSaveStore((s) => s.loadFor)
+  const save = useSaveStore((s) => s.save)
+  const saveLoading = useSaveStore((s) => s.loading)
+  const page = useUIStore((s) => s.page)
+
+  useEffect(() => {
+    return initAuth()
+  }, [initAuth])
+
+  useEffect(() => {
+    if (user && !save && !saveLoading) {
+      const managerName = user.displayName ?? user.email ?? '匿名经理'
+      void loadFor(user.uid, managerName)
+    }
+  }, [user, save, saveLoading, loadFor])
+
+  if (authLoading) {
+    return (
+      <main className="flex min-h-screen items-center justify-center text-stone-400">
+        加载中……
+      </main>
+    )
+  }
+
+  if (!user) return <SignInPage />
+
+  if (!save) {
+    return (
+      <main className="flex min-h-screen items-center justify-center text-stone-400">
+        正在拉取存档……
+      </main>
+    )
+  }
+
+  switch (page) {
+    case 'home':
+      return <HomePage />
+    case 'recruit':
+      return <RecruitPage />
+    case 'collection':
+      return <CollectionPage />
+    case 'fighter-detail':
+      return <FighterDetailPage />
+    case 'battle-setup':
+      return <BattleSetupPage />
+    case 'battle':
+      return <BattlePage />
+    default:
+      return <HomePage />
+  }
 }

@@ -1,0 +1,98 @@
+import { create } from 'zustand'
+
+import type { Fighter, StrategistType } from '../models/Fighter'
+import type { Save } from '../models/Save'
+import { battleService, recruitService, saveService } from '../services'
+import type { BattleReplay, BattleEvent, BattleResult } from '../models/Battle'
+import { generateFighter } from '../domain/fighter/generate'
+import { Rng, randomSeed } from '../domain/rng'
+
+interface BattleSession {
+  events: readonly BattleEvent[]
+  result: BattleResult
+  replay: BattleReplay
+}
+
+interface SaveState {
+  save: Save | null
+  loading: boolean
+  error?: string
+  /** 最近一只抽到的斗士（招募页用） */
+  lastRecruit?: Fighter
+  /** 当前战斗会话（战斗页用） */
+  battleSession?: BattleSession
+
+  loadFor(ownerId: string, managerName: string): Promise<void>
+  recruit(): Promise<void>
+  clearLastRecruit(): void
+
+  setStrategist(fighterId: string, type: StrategistType): Promise<void>
+
+  /** 选 2 个斗士打 1v1（红方为随机生成的 NPC） */
+  start1v1(blueId: string): Promise<void>
+  clearBattle(): void
+}
+
+function makeNpcRoster(seed: number): Fighter[] {
+  const rng = new Rng(seed)
+  const npc = generateFighter(rng)
+  return [npc]
+}
+
+export const useSaveStore = create<SaveState>((set, get) => ({
+  save: null,
+  loading: false,
+
+  async loadFor(ownerId, managerName) {
+    set({ loading: true, error: undefined })
+    try {
+      const save = await saveService.loadOrCreate(ownerId, managerName)
+      set({ save, loading: false })
+    } catch (e) {
+      set({ loading: false, error: (e as Error).message })
+    }
+  },
+
+  async recruit() {
+    const save = get().save
+    if (!save) return
+    try {
+      const { save: next, fighter } = await recruitService.recruit(save)
+      set({ save: next, lastRecruit: fighter })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  clearLastRecruit() {
+    set({ lastRecruit: undefined })
+  },
+
+  async setStrategist(fighterId, type) {
+    const save = get().save
+    if (!save) return
+    const next = await saveService.updateFighter(save, fighterId, { strategist: type })
+    set({ save: next })
+  },
+
+  async start1v1(blueId) {
+    const save = get().save
+    if (!save) return
+    const seed = randomSeed()
+    const red = makeNpcRoster(seed)
+    const { save: nextSave, output, replay } = await battleService.start({
+      save,
+      blueIds: [blueId],
+      redRoster: red,
+      seed,
+    })
+    set({
+      save: nextSave,
+      battleSession: { events: output.events, result: output.result, replay },
+    })
+  },
+
+  clearBattle() {
+    set({ battleSession: undefined })
+  },
+}))

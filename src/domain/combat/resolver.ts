@@ -1,0 +1,311 @@
+// 攻击解算。详见 docs/02-combat-system.md §5 / docs/07-data-tables.md §3。
+
+import { GAME_CONSTANTS } from '../../data/constants'
+import { WEAPONS } from '../../data/weapons'
+import type { BattleEvent } from '../../models/Battle'
+import type { Rng } from '../rng'
+import { chebyshev, lineOfSight } from './grid'
+import type { FighterBattleState, BattleContext, WeaponState } from './types'
+import { trySkillsAtTiming } from './skills'
+
+// ---------- 公开 ----------
+
+export interface AttackInput {
+  attacker: FighterBattleState
+  defender: FighterBattleState
+  rng: Rng
+  ctx: BattleContext
+}
+
+export function inRange(attacker: FighterBattleState, defender: FighterBattleState): boolean {
+  const d = chebyshev(attacker.pos, defender.pos)
+  return d >= attacker.weapon.rear && d <= attacker.weapon.far
+}
+
+export function losClear(
+  attacker: FighterBattleState,
+  defender: FighterBattleState,
+  walls: ReadonlySet<string>,
+): boolean {
+  if (attacker.weapon.far <= 1) return true // 近战不查 LoS
+  return lineOfSight(attacker.pos, defender.pos, walls)
+}
+
+// 入口：一次完整攻击解算（含技能链 + buff 消耗 + 死亡判定）。
+export function resolveAttack(input: AttackInput): void {
+  const { attacker, defender, rng, ctx } = input
+  if (!attacker.alive || attacker.surrendered) return
+  if (!defender.alive || defender.surrendered) return
+
+  // 1. BeforeHit 技能
+  trySkillsAtTiming('BeforeHit', {
+    self: attacker,
+    attacker,
+    defender,
+    rng,
+    events: ctx.events,
+    resolveAttack: (a, d) => resolveAttack({ attacker: a, defender: d, rng, ctx }),
+  })
+
+  // 2. 弹药 / LoS / 体力
+  const w = attacker.weapon
+  if (w.ammo !== undefined) {
+    if (w.ammo <= 0) {
+      autoSwitchToFallback(attacker, ctx.events)
+    }
+  }
+  if (!losClear(attacker, defender, ctx.wallSet)) {
+    ctx.events.push({ type: 'attack-blocked-los', attackerId: attacker.id, targetId: defender.id })
+    return
+  }
+
+  ctx.events.push({
+    type: 'attack-attempt',
+    attackerId: attacker.id,
+    targetId: defender.id,
+    weapon: attacker.weapon.name,
+  })
+
+  attacker.st = Math.max(-50, attacker.st - GAME_CONSTANTS.STAMINA_COST_ATTACK)
+  if (attacker.weapon.ammo !== undefined) {
+    attacker.weapon.ammo = Math.max(0, attacker.weapon.ammo - 1)
+  }
+
+  // 3. 命中判定
+  const hit = rollHit(attacker, defender, rng)
+  if (!hit) {
+    ctx.events.push({ type: 'attack-miss', attackerId: attacker.id, targetId: defender.id })
+    attacker.combo = 0
+    trySkillsAtTiming('NotHitted', {
+      self: attacker,
+      attacker,
+      defender,
+      rng,
+      events: ctx.events,
+      resolveAttack: (a, d) => resolveAttack({ attacker: a, defender: d, rng, ctx }),
+    })
+    trySkillsAtTiming('Dogded', {
+      self: defender,
+      attacker,
+      defender,
+      rng,
+      events: ctx.events,
+      resolveAttack: (a, d) => resolveAttack({ attacker: a, defender: d, rng, ctx }),
+    })
+    return
+  }
+
+  // 4. 防御检定
+  const damage = computeDamage(attacker, defender, rng)
+  const hasShield = defender.weapon.type === 'Shield' && (defender.weapon.hp ?? 0) > 0
+
+  let absorbed = false
+  let dodged = false
+  if (hasShield) {
+    // 用攻击者的 hit 反向再滚一次"挡得住吗"
+    const blockHit = rollHit(attacker, defender, rng)
+    if (!blockHit) {
+      // 挡下来
+      absorbed = true
+    }
+  } else {
+    const dodgeBoost = consumeBuff(defender, 'EvasionBoost')
+    const dodgeChance = defender.properties[4] * 0.7 + defender.properties[3] * 0.7 + dodgeBoost * 100
+    if (rng.float(0, 100) < dodgeChance) dodged = true
+  }
+
+  if (dodged) {
+    ctx.events.push({ type: 'dodge', attackerId: attacker.id, targetId: defender.id })
+    attacker.combo = 0
+    trySkillsAtTiming('Dogded', {
+      self: defender,
+      attacker,
+      defender,
+      rng,
+      events: ctx.events,
+      resolveAttack: (a, d) => resolveAttack({ attacker: a, defender: d, rng, ctx }),
+    })
+    return
+  }
+
+  if (absorbed) {
+    const shieldHp = (defender.weapon.hp ?? 0) - damage
+    defender.weapon.hp = Math.max(0, shieldHp)
+    ctx.events.push({
+      type: 'block',
+      attackerId: attacker.id,
+      targetId: defender.id,
+      shieldHp: defender.weapon.hp,
+      damage,
+    })
+    attacker.combo += 1
+    defender.st = Math.max(-50, defender.st - GAME_CONSTANTS.STAMINA_COST_BLOCK)
+    if (defender.weapon.hp <= 0) {
+      autoSwitchToFallback(defender, ctx.events)
+    }
+    trySkillsAtTiming('Blocked', {
+      self: defender,
+      attacker,
+      defender,
+      rng,
+      events: ctx.events,
+      resolveAttack: (a, d) => resolveAttack({ attacker: a, defender: d, rng, ctx }),
+    })
+    trySkillsAtTiming('GetBlocked', {
+      self: attacker,
+      attacker,
+      defender,
+      rng,
+      events: ctx.events,
+      resolveAttack: (a, d) => resolveAttack({ attacker: a, defender: d, rng, ctx }),
+    })
+    return
+  }
+
+  // 5. 真伤
+  const dmg = Math.max(1, Math.round(damage))
+  defender.hp = Math.max(0, defender.hp - dmg)
+  attacker.combo += 1
+  consumeBuff(attacker, 'DoubleDamage')
+  consumeBuff(attacker, 'BuffDamageUp')
+
+  ctx.events.push({
+    type: 'damage',
+    attackerId: attacker.id,
+    targetId: defender.id,
+    amount: dmg,
+    remainingHp: defender.hp,
+  })
+
+  // 6. Hitted 技能（攻击者视角）+ GetHitted（防御者视角）
+  trySkillsAtTiming('Hitted', {
+    self: attacker,
+    attacker,
+    defender,
+    rng,
+    events: ctx.events,
+    resolveAttack: (a, d) => resolveAttack({ attacker: a, defender: d, rng, ctx }),
+  })
+  trySkillsAtTiming('GetHitted', {
+    self: defender,
+    attacker,
+    defender,
+    rng,
+    events: ctx.events,
+    resolveAttack: (a, d) => resolveAttack({ attacker: a, defender: d, rng, ctx }),
+  })
+
+  // 7. 濒死 / 死亡
+  if (defender.hp <= 0) {
+    defender.alive = false
+    ctx.events.push({ type: 'death', fighterId: defender.id })
+  } else if (defender.hp < defender.maxHp * GAME_CONSTANTS.NEAR_DEATH_HP_THRESHOLD) {
+    trySkillsAtTiming('NearDeath', {
+      self: defender,
+      attacker,
+      defender,
+      rng,
+      events: ctx.events,
+      resolveAttack: (a, d) => resolveAttack({ attacker: a, defender: d, rng, ctx }),
+    })
+  }
+}
+
+// ---------- 命中 / 伤害公式 ----------
+
+function rollHit(
+  attacker: FighterBattleState,
+  defender: FighterBattleState,
+  rng: Rng,
+): boolean {
+  const agiA = attacker.properties[1]
+  const intA = attacker.properties[4]
+  const agiD = defender.properties[1]
+  const intD = defender.properties[4]
+  const wisD = defender.properties[3]
+
+  const hitProb =
+    5 +
+    agiA * 2 +
+    rng.range(-agiA * 1.5 + intA * 0.2, agiA * 1.5 + intA * 0.2)
+
+  const dodgeProb =
+    agiD +
+    intD * 0.2 +
+    rng.range(-agiD + wisD * 0.1, agiD + wisD * 0.1)
+
+  return hitProb > dodgeProb
+}
+
+function computeDamage(
+  attacker: FighterBattleState,
+  defender: FighterBattleState,
+  rng: Rng,
+): number {
+  const con = attacker.properties[0]
+  const wis = attacker.properties[3]
+  const ba = attacker.baseAttack
+  const armourDiff = attacker.weapon.toughness - defender.weapon.toughness
+
+  // 主武器熟练度（从原静态斗士的 proficiencies 算 — 简化：用攻击者 weapon.proficiency 的当前
+  // 熟练度需要外部传入。MVP 我们把它带在 weapon 上以方便。改为直接从 weapon 字段计算：
+  // baseDamage × (1 + armourDiff×0.01) 然后再乘 (1 + (proficiency - 50)×0.02)；
+  // 但 weapon 本身没存 proficiency 等级 — 简化 MVP 用一个 weaponDamage 直接。
+  const weaponDamage = attacker.weapon.damage * (1 + armourDiff * 0.01)
+
+  let dmg = ba + rng.range(-con + wis * 0.1, con + wis * 0.4) + weaponDamage
+
+  // 距离修正（远程）
+  if (attacker.weapon.far > 3) {
+    const d = chebyshev(attacker.pos, defender.pos)
+    const drop = Math.floor(d / 5)
+    dmg *= Math.pow(0.95, drop)
+  }
+
+  // buff 倍率
+  for (const b of attacker.buffs) {
+    dmg *= 1 + b.effect
+  }
+
+  return Math.max(1, dmg)
+}
+
+// ---------- 工具 ----------
+
+function consumeBuff(f: FighterBattleState, name: string): number {
+  const i = f.buffs.findIndex((b) => b.name === name)
+  if (i < 0) return 0
+  const b = f.buffs[i]
+  const effect = b.effect
+  f.buffs.splice(i, 1)
+  return effect
+}
+
+function autoSwitchToFallback(f: FighterBattleState, events: BattleEvent[]): void {
+  if (f.secondWeapon) {
+    const tmp = f.weapon
+    f.weapon = f.secondWeapon
+    f.secondWeapon = tmp
+    events.push({ type: 'weapon-switch', fighterId: f.id, toWeapon: f.weapon.name })
+  } else {
+    const bare = WEAPONS[0]
+    const bareState: WeaponState = {
+      proficiency: bare.proficiency,
+      name: bare.name,
+      type: bare.type,
+      rear: bare.rear,
+      far: bare.far,
+      toughness: bare.toughness,
+      damage: bare.damage,
+    }
+    f.weapon = bareState
+    events.push({ type: 'weapon-switch', fighterId: f.id, toWeapon: bare.name })
+  }
+}
+
+// 与意志相关的投降检定（rule-based）—— 见 docs/02 §9。
+export function shouldSurrender(f: FighterBattleState, rng: Rng): boolean {
+  if (f.hp >= f.maxHp * GAME_CONSTANTS.SURRENDER_HP_THRESHOLD) return false
+  // 原型: Random(0, 50) > 意志 × 2
+  return rng.float(0, 50) > f.properties[5] * 2
+}

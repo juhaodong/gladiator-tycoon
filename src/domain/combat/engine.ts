@@ -1,0 +1,422 @@
+// 战斗主循环。详见 docs/02-combat-system.md §3。
+// 引擎纯函数 + 异步 — 给定相同 seed + 规则型 Strategist 100% 复盘。
+
+import { GAME_CONSTANTS } from '../../data/constants'
+import { WEAPONS } from '../../data/weapons'
+import type { Fighter } from '../../models/Fighter'
+import type { BattleEvent, BattleResult, Side } from '../../models/Battle'
+import { Rng } from '../rng'
+import { chebyshev, occupiedSet, posKey } from './grid'
+import { resolveAttack } from './resolver'
+import { trySkillsAtTiming } from './skills'
+import { fallbackDecide, isLegalAction, makeRuleBasedStrategist } from './ai'
+import type {
+  BattleConfig,
+  BattleContext,
+  FighterBattleState,
+  Strategist,
+  WeaponState,
+} from './types'
+
+// ============ 公开接口 ============
+
+export interface RunBattleInput {
+  blueRoster: readonly Fighter[]
+  redRoster: readonly Fighter[]
+  seed: number
+  config?: Partial<BattleConfig>
+  /** Strategist 注入；缺省 = 全员规则型 */
+  strategists?: Map<string, Strategist>
+}
+
+export interface RunBattleOutput {
+  events: BattleEvent[]
+  result: BattleResult
+  finalStates: FighterBattleState[]
+}
+
+export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput> {
+  const cfg: BattleConfig = {
+    width: input.config?.width ?? GAME_CONSTANTS.GRID_SIZE_DEFAULT[0],
+    height: input.config?.height ?? GAME_CONSTANTS.GRID_SIZE_DEFAULT[1],
+    roundLimit: input.config?.roundLimit ?? GAME_CONSTANTS.ROUND_LIMIT_DAILY,
+    seed: input.seed,
+    walls: input.config?.walls ?? [],
+  }
+
+  const rng = new Rng(input.seed)
+  const wallSet = new Set<string>((cfg.walls ?? []).map((w) => posKey(w)))
+
+  const blue = input.blueRoster.map((f) => initFighterState(f, 'blue'))
+  const red = input.redRoster.map((f) => initFighterState(f, 'red'))
+  placeFighters(blue, red, cfg, rng)
+
+  const fighters = [...blue, ...red]
+  const events: BattleEvent[] = []
+  const ctx: BattleContext = {
+    config: cfg,
+    fighters,
+    events,
+    round: 0,
+    turnCount: 0,
+    wallSet,
+  }
+  events.push({
+    type: 'battle-begin',
+    width: cfg.width,
+    height: cfg.height,
+    bluePositions: blue.map((f) => ({ id: f.id, pos: f.pos })),
+    redPositions: red.map((f) => ({ id: f.id, pos: f.pos })),
+  })
+
+  // 默认全员规则型
+  const strategists = new Map<string, Strategist>()
+  for (const f of fighters) {
+    strategists.set(f.id, input.strategists?.get(f.id) ?? makeRuleBasedStrategist(rng))
+  }
+
+  // Initial 技能
+  for (const f of fighters) {
+    trySkillsAtTiming('Initial', { self: f, rng, events })
+  }
+
+  // 主循环
+  while (ctx.round < cfg.roundLimit && !isOver(fighters)) {
+    ctx.round += 1
+    events.push({ type: 'round-begin', round: ctx.round })
+
+    // 行动顺序：敏捷 + Random(-3, 3) 降序
+    const order = fighters
+      .filter((f) => f.alive && !f.surrendered)
+      .map((f) => ({ f, key: f.properties[1] + rng.int(-3, 3) }))
+      .sort((a, b) => b.key - a.key)
+      .map((x) => x.f)
+
+    // Rest 技能在 round 开始
+    for (const f of order) {
+      // 嗜血渴望（self）/ 震慑（对每个敌方触发）
+      trySkillsAtTiming('Rest', { self: f, rng, events })
+      const enemies = fighters.filter((e) => e.side !== f.side && e.alive && !e.surrendered)
+      for (const enemy of enemies) {
+        if (f.skills.includes('震慑')) {
+          trySkillsAtTiming('Rest', { self: f, defender: enemy, rng, events })
+        }
+      }
+    }
+
+    // 体力 round 回复
+    for (const f of fighters) {
+      if (f.alive && !f.surrendered) {
+        f.st = Math.min(f.maxSt, f.st + GAME_CONSTANTS.STAMINA_RECOVERY_PER_ROUND)
+        f.movePointsRemaining = f.movePointsMax
+      }
+    }
+
+    for (const f of order) {
+      if (!f.alive || f.surrendered) continue
+      if (isOver(fighters)) break
+      await runTurn(f, fighters, ctx, strategists, rng)
+    }
+  }
+
+  const result = computeResult(fighters, ctx.turnCount)
+  events.push({
+    type: 'battle-end',
+    winner: result.winner,
+    mvpId: result.mvpId,
+    deaths: result.deaths,
+    injured: result.injured,
+  })
+
+  return { events, result, finalStates: fighters }
+}
+
+// ============ Per-turn 推进 ============
+
+async function runTurn(
+  self: FighterBattleState,
+  fighters: FighterBattleState[],
+  ctx: BattleContext,
+  strategists: Map<string, Strategist>,
+  rng: Rng,
+): Promise<void> {
+  ctx.turnCount += 1
+  events(ctx).push({
+    type: 'turn-begin',
+    turn: ctx.turnCount,
+    round: ctx.round,
+    fighterId: self.id,
+    side: self.side,
+  })
+
+  // 1. 强制状态
+  if (self.stun) {
+    self.stun = false
+    events(ctx).push({ type: 'state-change', fighterId: self.id, change: 'unstun' })
+    self.st = Math.max(-50, self.st - GAME_CONSTANTS.STAMINA_COST_GETUP)
+    events(ctx).push({
+      type: 'action-announce',
+      fighterId: self.id,
+      action: { type: 'getup' },
+      reasoning: '挣扎着起身',
+    })
+    return
+  }
+  if (self.skip) {
+    self.skip = false
+    events(ctx).push({ type: 'state-change', fighterId: self.id, change: 'unskip' })
+    events(ctx).push({
+      type: 'action-announce',
+      fighterId: self.id,
+      action: { type: 'reblance' },
+      reasoning: '稳住身形',
+    })
+    return
+  }
+  if (self.st < 0) {
+    const gained = Math.floor(self.maxSt * GAME_CONSTANTS.STAMINA_REST_RECOVERY_RATIO)
+    self.st = Math.min(self.maxSt, self.st + gained)
+    events(ctx).push({ type: 'rest', fighterId: self.id, gained })
+    return
+  }
+
+  // 2. 决策
+  const allies = fighters.filter((x) => x.side === self.side && x.id !== self.id)
+  const enemies = fighters.filter((x) => x.side !== self.side)
+  const strat = strategists.get(self.id)
+  if (!strat) return
+
+  const input = {
+    self,
+    allies,
+    enemies,
+    context: ctx,
+    availableActions: [], // MVP: 不预计算完整列表；LLM Strategist 后续接入
+  }
+  let decision = await strat.decide(input)
+
+  // 3. 校验
+  if (!isLegalAction(decision.action, self, enemies, self.movePointsRemaining)) {
+    decision = fallbackDecide(input, rng)
+  }
+
+  events(ctx).push({
+    type: 'action-announce',
+    fighterId: self.id,
+    action: decision.action,
+    reasoning: decision.reasoning,
+  })
+
+  // 4. 执行
+  switch (decision.action.type) {
+    case 'rest': {
+      const gained = Math.floor(self.maxSt * GAME_CONSTANTS.STAMINA_REST_RECOVERY_RATIO)
+      self.st = Math.min(self.maxSt, self.st + gained)
+      events(ctx).push({ type: 'rest', fighterId: self.id, gained })
+      break
+    }
+    case 'surrender': {
+      self.surrendered = true
+      events(ctx).push({ type: 'surrender', fighterId: self.id })
+      break
+    }
+    case 'move': {
+      const to = decision.action.to
+      const from = self.pos
+      // 距离消耗：用 chebyshev 近似 octile（直 2 / 斜 3），简化 MVP
+      const dx = Math.abs(to[0] - from[0])
+      const dy = Math.abs(to[1] - from[1])
+      const straight = Math.abs(dx - dy)
+      const diag = Math.min(dx, dy)
+      const cost = straight * GAME_CONSTANTS.MOVE_COST_STRAIGHT + diag * GAME_CONSTANTS.MOVE_COST_DIAGONAL
+      if (cost > self.movePointsRemaining) {
+        // 决策非法（理论上规则型不会，但兜底）
+        break
+      }
+      self.movePointsRemaining -= cost
+      self.pos = to
+      const stCost = Math.floor(cost * GAME_CONSTANTS.STAMINA_COST_MOVE_RATIO)
+      self.st = Math.max(-50, self.st - stCost)
+      events(ctx).push({ type: 'move', fighterId: self.id, from, to, cost })
+      // Moving 技能（灵活脚步 / 跳跃攻击）
+      trySkillsAtTiming('Moving', { self, rng, events: events(ctx) })
+      break
+    }
+    case 'attack': {
+      const targetId = decision.action.targetId
+      const target = enemies.find((e) => e.id === targetId)
+      if (!target) break
+      resolveAttack({ attacker: self, defender: target, rng, ctx })
+      break
+    }
+    case 'switch_weapon': {
+      if (self.secondWeapon) {
+        const tmp = self.weapon
+        self.weapon = self.secondWeapon
+        self.secondWeapon = tmp
+        self.st = Math.max(-50, self.st - GAME_CONSTANTS.STAMINA_COST_SWITCH_WEAPON)
+        events(ctx).push({ type: 'weapon-switch', fighterId: self.id, toWeapon: self.weapon.name })
+      }
+      break
+    }
+    case 'getup':
+    case 'reblance':
+      // 已在 §1 强制状态处理；走到这一支是 LLM 误触发，忽略
+      break
+  }
+}
+
+function events(ctx: BattleContext): BattleEvent[] {
+  return ctx.events
+}
+
+// ============ 初始化 / 结束 ============
+
+function initFighterState(f: Fighter, side: Side): FighterBattleState {
+  const con = f.properties[0]
+  const wil = f.properties[5]
+  const agi = f.properties[1]
+  const wilCoef = 1 - (20 - wil) / 100
+  const maxHp = Math.round((200 + con * 10) * wilCoef)
+  const maxSt = Math.round((30 + con * 3) * wilCoef)
+  const baseAttack = con * 2 + agi * 0.5
+  const movePoints = 6 + agi
+
+  const wDef = WEAPONS[f.preferredWeapon]
+  const weapon: WeaponState = {
+    proficiency: wDef.proficiency,
+    name: wDef.name,
+    type: wDef.type,
+    rear: wDef.rear,
+    far: wDef.far,
+    toughness: wDef.toughness,
+    damage: wDef.damage,
+    ammo: wDef.count,
+    hp: wDef.hp,
+  }
+
+  // 副武器 = proficiencies 第二高的类别（避开主类）
+  const second = pickSecondaryWeapon(f.proficiencies, f.preferredWeapon)
+  const sw = WEAPONS[second]
+  const secondWeapon: WeaponState | undefined =
+    second === f.preferredWeapon
+      ? undefined
+      : {
+          proficiency: sw.proficiency,
+          name: sw.name,
+          type: sw.type,
+          rear: sw.rear,
+          far: sw.far,
+          toughness: sw.toughness,
+          damage: sw.damage,
+          ammo: sw.count,
+          hp: sw.hp,
+        }
+
+  return {
+    id: f.id,
+    side,
+    pos: [0, 0],
+    name: f.name,
+    familyName: f.familyName,
+    cultureName: f.cultureName,
+    skills: f.skills,
+    properties: [...f.properties],
+    hp: maxHp,
+    maxHp,
+    st: maxSt,
+    maxSt,
+    baseAttack,
+    movePointsMax: movePoints,
+    movePointsRemaining: movePoints,
+    weapon,
+    secondWeapon,
+    buffs: [],
+    combo: 0,
+    stun: false,
+    skip: false,
+    alive: true,
+    surrendered: false,
+    usedSkillFlags: {},
+  }
+}
+
+function pickSecondaryWeapon(profs: readonly number[], primary: number): number {
+  let bestIdx = primary
+  let bestVal = -1
+  for (let i = 0; i < profs.length; i++) {
+    if (i === primary) continue
+    if (profs[i] > bestVal) {
+      bestVal = profs[i]
+      bestIdx = i
+    }
+  }
+  return bestIdx
+}
+
+function placeFighters(
+  blue: FighterBattleState[],
+  red: FighterBattleState[],
+  cfg: BattleConfig,
+  rng: Rng,
+): void {
+  const used = new Set<string>()
+  const blueCols = [0, 1, 2, 3, 4]
+  const redCols = [cfg.width - 5, cfg.width - 4, cfg.width - 3, cfg.width - 2, cfg.width - 1]
+
+  function place(team: FighterBattleState[], cols: number[]) {
+    for (const f of team) {
+      for (let tries = 0; tries < 200; tries++) {
+        const c = cols[rng.int(0, cols.length - 1)]
+        const r = rng.int(0, cfg.height - 1)
+        const k = `${c},${r}`
+        if (!used.has(k)) {
+          used.add(k)
+          f.pos = [c, r]
+          break
+        }
+      }
+    }
+  }
+
+  place(blue, blueCols)
+  place(red, redCols)
+}
+
+function isOver(fighters: readonly FighterBattleState[]): boolean {
+  const blueAlive = fighters.some((f) => f.side === 'blue' && f.alive && !f.surrendered)
+  const redAlive = fighters.some((f) => f.side === 'red' && f.alive && !f.surrendered)
+  return !blueAlive || !redAlive
+}
+
+function computeResult(fighters: readonly FighterBattleState[], turns: number): BattleResult {
+  const blueAlive = fighters.some((f) => f.side === 'blue' && f.alive && !f.surrendered)
+  const redAlive = fighters.some((f) => f.side === 'red' && f.alive && !f.surrendered)
+  let winner: BattleResult['winner']
+  if (blueAlive && !redAlive) winner = 'blue'
+  else if (redAlive && !blueAlive) winner = 'red'
+  else winner = 'draw'
+
+  const deaths = fighters.filter((f) => !f.alive).map((f) => f.id)
+  const injured = fighters
+    .filter((f) => f.alive && f.hp < f.maxHp * GAME_CONSTANTS.INJURY_HP_THRESHOLD)
+    .map((f) => f.id)
+
+  // MVP MVP 推断：剩余 hp 最高的胜方斗士
+  let mvpId: string | undefined
+  let bestHp = -1
+  for (const f of fighters) {
+    if (f.side !== winner) continue
+    if (!f.alive) continue
+    if (f.hp > bestHp) {
+      bestHp = f.hp
+      mvpId = f.id
+    }
+  }
+
+  return { winner, deaths, injured, mvpId, totalTurns: turns }
+}
+
+// 占用以避免 occupiedSet/chebyshev 未使用警告（实际由 ai/resolver 间接使用）
+void occupiedSet
+void chebyshev

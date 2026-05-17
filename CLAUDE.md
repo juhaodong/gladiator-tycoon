@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The codebase is a from-scratch rewrite of a 2018 prototype (`juhaodong/combatWinner`); none of the old PHP/jQuery code was migrated, only the design intent.
 
-Current state: **Phase 1 (design doc) is complete, including a major Phase 1.5 redesign that swapped the prototype's 1D abstract-distance combat for a 2D grid + LLM Strategist architecture. Phase 2 (MVP implementation) has not started.** The scaffold runs (`npm run dev` shows a placeholder welcome page) but no game logic exists in `src/`.
+Current state: **Phase 2 MVP is implemented.** Sign in with Google → empty save bootstraps in Firestore → recruit fighters (300g each) → view collection → pick one and fight a randomly-generated NPC on a 2D grid → watch the replay (RuleBased Strategist; LLM Strategist is a toggle but not yet wired). Death is permanent. Save persists to Firestore (`saves/{ownerId}` doc) with the SDK's built-in IndexedDB offline cache covering disconnects.
 
 ## Source of truth: read [docs/](docs/) first
 
@@ -41,47 +41,57 @@ npm run format     # Prettier — formats src/, tests/, AND docs/
 
 `tsc -b` runs before `vite build`, so a typecheck error breaks the build. Strict mode is on.
 
-## Architecture (planned, not yet built)
+## Architecture
 
-The repo layout is set up but most folders are empty. The intended split is:
+Strict layering — each layer only depends on the ones above it.
 
 ```
 src/
-├── data/           # Pure typed const tables — single source of truth for game numbers
-│                   # Every magic number lives here, never inline in domain/ or pages/
-├── domain/         # Pure logic, NO React imports. Fully unit-testable.
-│   ├── rng.ts      # Seedable RNG (mulberry32) — needed for deterministic replay
+├── data/           # Pure typed const tables — single source of truth for game numbers.
+│                   # Every magic number lives here, never inline in domain/ or pages/.
+├── models/         # Plain TS interfaces for *persisted* shapes (Fighter, Manager,
+│                   # Save, BattleReplay, BattleEvent). No behaviour, no imports
+│                   # beyond data/ types. The schema that goes into Firestore.
+├── domain/         # Pure logic. NO React, NO Firebase, NO store. Fully unit-testable.
+│   ├── rng.ts      # Seedable RNG (mulberry32) — deterministic replay.
 │   ├── fighter/    # generate() — see docs/01
-│   ├── combat/
-│   │   ├── engine.ts          # Turn loop, emits structured events
-│   │   ├── resolver.ts        # Hit/damage/dodge formulas — see docs/02 §5
-│   │   ├── grid.ts            # 2D grid utils: Chebyshev distance, octile movement, Bresenham LoS
-│   │   ├── strategist.ts      # Strategist interface
-│   │   ├── rule-based.ts      # Default RuleBasedStrategist
-│   │   ├── llm/               # LLMStrategist + provider adapters
-│   │   │   ├── strategist.ts
-│   │   │   ├── prompt.ts      # System + user prompt templates
-│   │   │   ├── deepseek.ts    # DeepSeek adapter (default)
-│   │   │   ├── anthropic.ts   # Claude Haiku adapter
-│   │   │   └── openai-compat.ts
-│   │   └── skills.ts          # Skill effect registry keyed by name
-│   ├── economy/    # Gold/lifestock/influence accounting
-│   └── facility/   # Facility tree (Phase 3+)
-├── store/          # Zustand stores with persist middleware (localStorage)
-│   ├── save.ts     # Game save state + battle replays
-│   ├── settings.ts # LLM API keys (NEVER sent anywhere except the chosen LLM provider)
-│   └── ui.ts       # Current page, modals, combat session
-├── pages/          # Top-level routes — Home, Recruit, Collection, Battle, Settings
-├── components/     # FighterCard, StatBar, SkillBadge, LogPane, BattleGrid, ...
-└── hooks/          # Business hooks like useCombatSession
+│   └── combat/
+│       ├── engine.ts      # Turn loop, emits BattleEvent[]
+│       ├── resolver.ts    # Hit/damage/dodge formulas — see docs/02 §5
+│       ├── grid.ts        # Chebyshev distance, octile pathfinding, Bresenham LoS
+│       ├── ai.ts          # RuleBasedStrategist
+│       ├── skills.ts      # Skill effect registry keyed by name
+│       └── types.ts       # Runtime types (FighterBattleState, Strategist, ...)
+├── lib/            # Cross-cutting infra. Currently just firebase.ts (initializeApp,
+│                   # initializeFirestore with persistentLocalCache, initializeAuth).
+├── repositories/   # Data-access layer. ONE interface per aggregate root + ONE impl.
+│   ├── SaveRepository.ts            # interface
+│   ├── FirebaseSaveRepository.ts    # Firestore impl
+│   └── ReplayRepository.ts          # interface + FirebaseReplayRepository
+├── services/       # Business logic. Orchestrate domain + repos. UI never reaches
+│                   # past services into domain/repositories directly.
+│   ├── AuthService.ts      # Google sign-in / signOut / onAuthChange
+│   ├── SaveService.ts      # loadOrCreate, addFighter, updateFighter, removeFighter
+│   ├── RecruitService.ts   # canAfford + recruit (uses domain/fighter/generate)
+│   ├── BattleService.ts    # start (runs engine, mutates save, persists replay)
+│   └── index.ts            # Singleton container; only place that wires repos to services
+├── store/          # Zustand. Reads/writes happen via services; store never touches Firebase.
+│   ├── auth.ts     # current Firebase user + sign in/out
+│   ├── save.ts     # loaded Save + battleSession + lastRecruit (for UI flash)
+│   └── ui.ts       # Current page + selected fighter id
+├── hooks/          # useCombatSession (event-stream replay timing)
+├── components/     # FighterCard, BattleGrid, BattleLog, StatBar, SkillBadge, Button
+└── pages/          # SignIn, Home, Recruit, Collection, FighterDetail, BattleSetup, Battle
 ```
 
-Four architectural rules to preserve:
+Architectural rules to preserve:
 
-1. **`domain/` must not import from `store/`, `pages/`, `components/`, `hooks/`, or `react`.** It's a pure library. This lets us unit-test the combat engine with `vitest run` without a DOM and makes replay/RNG-seeding straightforward.
+1. **`domain/` must not import from `store/`, `pages/`, `components/`, `hooks/`, `react`, `firebase/*`, `repositories/`, `services/`, or `lib/`.** It's a pure library. Type-only imports from `models/` and `data/` are fine. This is what lets the combat engine run under vitest with no DOM and makes replay/RNG-seeding straightforward.
 2. **All game numbers come from `src/data/`.** No magic numbers in domain code. When the user asks "tune X", change `data/` first; the rest follows.
-3. **Combat engine emits structured events**, doesn't manipulate DOM. UI subscribes via `useCombatSession` and renders. The combat engine is also async: each turn does `await strategist.decide(input)`.
-4. **Strategist interface is the only seam between engine and AI**. Engine doesn't `if (llm) ... else ...`. It just calls `strategist.decide(...)` and gets back a `TurnDecision`. RuleBasedStrategist and LLMStrategist both implement the same interface. Adding a new LLM provider = adding one adapter under `domain/combat/llm/`, never touching engine.
+3. **`repositories/` is the only place that touches Firestore APIs.** `services/` depend on the repository interface, not the Firebase impl. Swap to a mock or a different backend by editing `services/index.ts` alone.
+4. **`services/` is the only layer the store talks to.** Stores never `import firestore from '../lib/firebase'` or call `domain/fighter/generate` directly — they go through a service.
+5. **Combat engine emits structured events**, doesn't manipulate the DOM. UI subscribes via `useCombatSession` and renders. The engine is async: each turn does `await strategist.decide(input)`.
+6. **Strategist interface is the only seam between engine and AI.** Engine never branches on rule-based vs. LLM. `RuleBasedStrategist` is the default; an `LLMStrategist` will land in `domain/combat/llm/` later.
 
 ## Editorial conventions
 
@@ -97,7 +107,9 @@ Four architectural rules to preserve:
 - ❌ Don't introduce a UI component library (shadcn etc.) without asking — keep hand-rolled Tailwind for now to maintain the prototype's "羊皮纸 + 青铜 + 血红" aesthetic without library style noise.
 - ❌ Don't migrate any code from the old `combatWinner` repo. The design lives in `docs/`; the implementation must be fresh.
 - ❌ Don't re-introduce the `chance` field as if it were a probability — it's a threshold in the prototype, the new version uses real probability tables. See `docs/99-design-deviations.md §1.4`.
-- ❌ Don't add PHP/server features — this is a single-player offline game. All persistence is localStorage via Zustand's `persist` middleware. LLM API keys are stored in the browser only and called directly from there (BYOK).
+- ❌ Don't add a backend server. Persistence is Firestore (project `gladiator-tycoon-jhd`) with Google Sign-In and the SDK's IndexedDB offline cache. Firestore rules enforce `ownerId == auth.uid`. LLM API keys still live in the browser (in the `settings` field of the Save doc, or `import.meta.env.VITE_DEEPSEEK_API_KEY`) and are sent only to the chosen LLM provider.
+- ❌ Don't put Firestore calls in stores/components/pages. They go through `services/` → `repositories/`. If you need a new query, add a method to the repository interface first.
+- ❌ Don't put `import.meta.env.VITE_FIREBASE_*` reads anywhere except `lib/firebase.ts`. The rest of the code uses the exported `firestore` / `auth` singletons.
 - ❌ Don't make engine code depend on LLM. The engine sees only `Strategist`. LLM is a Strategist *implementation* — adding/removing/swapping providers must not require touching `engine.ts`.
 - ❌ Don't reintroduce the 1D abstract distance from the prototype. Combat is 2D grid with Chebyshev distance for range and octile (2/3) for movement. See `docs/02-combat-system.md` and `docs/99-design-deviations.md §2.X`.
 - ❌ Don't log or send API keys anywhere. Keys live in `localStorage` under `settings.llm.*Key` and are only used as the Authorization header to the chosen provider's API. No analytics, no telemetry, no logging.

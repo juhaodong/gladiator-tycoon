@@ -1,0 +1,75 @@
+// 战斗运行时与回放的持久化结构。详见 docs/02-combat-system.md / docs/08-llm-agent-system.md §7-8。
+
+import type { Fighter } from './Fighter'
+
+export type Side = 'blue' | 'red'
+export type Pos = readonly [number, number]
+
+export type GameAction =
+  | { type: 'move'; to: Pos }
+  | { type: 'attack'; targetId: string }
+  | { type: 'switch_weapon' }
+  | { type: 'rest' }
+  | { type: 'getup' }
+  | { type: 'reblance' }
+  | { type: 'surrender' }
+
+export interface TurnDecision {
+  action: GameAction
+  reasoning?: string
+}
+
+export type BattleEvent =
+  | {
+      type: 'battle-begin'
+      width: number
+      height: number
+      bluePositions: { id: string; pos: Pos }[]
+      redPositions: { id: string; pos: Pos }[]
+    }
+  | { type: 'round-begin'; round: number }
+  | { type: 'turn-begin'; turn: number; round: number; fighterId: string; side: Side }
+  | { type: 'action-announce'; fighterId: string; action: GameAction; reasoning?: string }
+  | { type: 'move'; fighterId: string; from: Pos; to: Pos; cost: number }
+  | { type: 'attack-attempt'; attackerId: string; targetId: string; weapon: string }
+  | { type: 'attack-miss'; attackerId: string; targetId: string }
+  | { type: 'attack-blocked-los'; attackerId: string; targetId: string }
+  | { type: 'block'; attackerId: string; targetId: string; shieldHp: number; damage: number }
+  | { type: 'dodge'; attackerId: string; targetId: string }
+  | { type: 'damage'; attackerId: string; targetId: string; amount: number; remainingHp: number }
+  | { type: 'skill-trigger'; fighterId: string; skillName: string; text: string }
+  | {
+      type: 'state-change'
+      fighterId: string
+      change: 'stun' | 'unstun' | 'skip' | 'unskip'
+    }
+  | { type: 'rest'; fighterId: string; gained: number }
+  | { type: 'weapon-switch'; fighterId: string; toWeapon: string }
+  | { type: 'death'; fighterId: string }
+  | { type: 'surrender'; fighterId: string }
+  | {
+      type: 'battle-end'
+      winner: Side | 'draw'
+      mvpId?: string
+      deaths: string[]
+      injured: string[]
+    }
+
+export interface BattleResult {
+  winner: Side | 'draw'
+  deaths: string[]
+  injured: string[]
+  mvpId?: string
+  totalTurns: number
+}
+
+export interface BattleReplay {
+  id: string
+  ownerId: string
+  seed: number
+  blueRoster: readonly Fighter[]
+  redRoster: readonly Fighter[]
+  events: readonly BattleEvent[]
+  result: BattleResult
+  createdAt: number
+}

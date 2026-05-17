@@ -245,6 +245,17 @@
 
 ---
 
+## 4.X 持久化：Firestore + Google Auth（取代 localStorage）
+
+- **原版（原始策划）**：单机离线游戏；所有存档放 `localStorage` 经由 Zustand `persist`；无账号
+- **新版（Phase 2 MVP）**：玩家用 Google 一键登录；存档为 Firestore `saves/{ownerId}` 单文档；Firestore SDK 自带 IndexedDB offline persistence，断网时仍可读写、联网后自动同步
+- **理由**：用户在 Phase 2 启动前要求"防止本地存档丢失"。仍保留"单机感"：没有联机对战、没有排行榜、玩家间互不可见、规则与战斗依然纯本地
+- **架构**：domain 仍是纯函数（无 Firebase 依赖）；新增 `models/` 持久化形状层，`repositories/`（仓储接口 + Firebase 实现）数据访问层，`services/` 业务编排层；store 经由 service 调 repo，绝不直接接触 Firestore
+- **隐私**：Firestore 规则严格 — 每条 `saves/{ownerId}` 必须 `ownerId == request.auth.uid` 才可读写；用户只能看到自己的存档
+- **离线设计目标不变**：联网仅用来同步存档与（可选）调 LLM；战斗引擎、抽卡、所有计算全部本地完成
+
+---
+
 ## 5. 已永久遗弃的原型部分
 
 - **PHP 后端**（DBDriver.php / DBQuery.php / CustomMail.php）：全部不迁移，单机版无需服务器
