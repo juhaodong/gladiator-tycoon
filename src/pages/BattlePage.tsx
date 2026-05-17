@@ -3,7 +3,9 @@ import { useMemo } from 'react'
 import { BattleGrid } from '../components/BattleGrid'
 import { BattleLog } from '../components/BattleLog'
 import { Button } from '../components/Button'
+import type { Floater } from '../components/DamageFloater'
 import { FighterStatusCard } from '../components/FighterStatusCard'
+import { ThoughtBubble } from '../components/ThoughtBubble'
 import { GAME_CONSTANTS } from '../data/constants'
 import { WEAPONS } from '../data/weapons'
 import { useCombatSession, type FighterMark } from '../hooks/useCombatSession'
@@ -19,7 +21,6 @@ export function BattlePage() {
   const clearBattle = useSaveStore((s) => s.clearBattle)
   const navigate = useUIStore((s) => s.navigate)
 
-  // 所有 hooks 必须在条件 return 之前
   const initialFighters = useMemo<FighterMark[]>(() => {
     if (!battle) return []
     const blue = battle.replay.blueRoster.map((f) => initialMark(f, 'blue'))
@@ -32,11 +33,67 @@ export function BattlePage() {
     events,
     initialFighters: battle ? initialFighters : EMPTY_FIGHTERS,
   })
+
   const nameById = useMemo(() => {
     const m = new Map<string, string>()
     for (const f of initialFighters) m.set(f.id, f.name)
     return m
   }, [initialFighters])
+
+  // 最近一个 action-announce 用作 AVG 思考气泡
+  const latestAnnounce = useMemo(() => {
+    const idx = session.visibleEvents.findLastIndex((e) => e.type === 'action-announce')
+    if (idx < 0) return undefined
+    const e = session.visibleEvents[idx]
+    return e.type === 'action-announce' ? { index: idx, event: e } : undefined
+  }, [session.visibleEvents])
+
+  // 浮字 + 战场抖动 —— 全部从 currentIndex 派生：每个新 event 触发一个浮字，
+  // CSS animation 1.4s 后自然 fade 到 opacity:0。下个 event 到来时 React 用
+  // floater.id 的新值 unmount 旧浮字、mount 新的。无需 effect 维护数组。
+  const currentFloater = useMemo<Floater | null>(() => {
+    if (session.currentIndex <= 0) return null
+    const last = session.visibleEvents[session.currentIndex - 1]
+    if (!last) return null
+    const findPos = (id: string) => session.fighters.find((f) => f.id === id)?.pos
+    const key = `f_${session.currentIndex}`
+    switch (last.type) {
+      case 'damage': {
+        const pos = findPos(last.targetId)
+        return pos
+          ? { id: key, pos, text: `−${Math.round(last.amount)}`, kind: 'damage' }
+          : null
+      }
+      case 'attack-miss': {
+        const pos = findPos(last.targetId)
+        return pos ? { id: key, pos, text: 'MISS', kind: 'miss' } : null
+      }
+      case 'dodge': {
+        const pos = findPos(last.targetId)
+        return pos ? { id: key, pos, text: 'DODGE', kind: 'dodge' } : null
+      }
+      case 'block': {
+        const pos = findPos(last.targetId)
+        return pos ? { id: key, pos, text: 'BLOCK', kind: 'block' } : null
+      }
+      case 'skill-trigger': {
+        const pos = findPos(last.fighterId)
+        return pos ? { id: key, pos, text: `✦ ${last.skillName}`, kind: 'skill' } : null
+      }
+      default:
+        return null
+    }
+  }, [session.currentIndex, session.visibleEvents, session.fighters])
+
+  // shakeKey 在重击 / 死亡时变化，触发 BattleGrid 重 mount + CSS shake 动画。
+  const shakeKey = useMemo(() => {
+    if (session.currentIndex <= 0) return 0
+    const last = session.visibleEvents[session.currentIndex - 1]
+    if (!last) return 0
+    if (last.type === 'damage' && last.amount > 20) return session.currentIndex
+    if (last.type === 'death') return session.currentIndex
+    return 0
+  }, [session.currentIndex, session.visibleEvents])
 
   if (!battle) {
     return (
@@ -66,6 +123,10 @@ export function BattlePage() {
 
   const blueFighters = session.fighters.filter((f) => f.side === 'blue')
   const redFighters = session.fighters.filter((f) => f.side === 'red')
+
+  const announceFighter = latestAnnounce
+    ? session.fighters.find((f) => f.id === latestAnnounce.event.fighterId)
+    : undefined
 
   return (
     <div className="mx-auto max-w-7xl space-y-3 px-6 py-5">
@@ -111,7 +172,7 @@ export function BattlePage() {
           <span className="text-stone-300">Turn {session.turn}</span>
         </div>
         <div className="text-xs text-stone-500">
-          B = 蓝方 · R = 红方 · ☠ = 阵亡 · 🏳 = 投降 · 金边 = 行动中
+          B = 蓝 · R = 红 · ☠ = 阵亡 · 🏳 = 投降 · 金边 = 行动中
         </div>
       </div>
 
@@ -136,6 +197,18 @@ export function BattlePage() {
         </div>
       </div>
 
+      {announceFighter && latestAnnounce && (
+        <ThoughtBubble
+          key={latestAnnounce.index}
+          fighterName={announceFighter.name}
+          cultureName={announceFighter.cultureName}
+          side={announceFighter.side}
+          weaponName={announceFighter.weaponName}
+          action={latestAnnounce.event.action}
+          reasoning={latestAnnounce.event.reasoning}
+        />
+      )}
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[auto_1fr]">
         <BattleGrid
           width={w}
@@ -143,6 +216,8 @@ export function BattlePage() {
           fighters={session.fighters}
           highlight={session.highlight}
           activeFighterId={session.activeFighterId}
+          floaters={currentFloater ? [currentFloater] : []}
+          shakeKey={shakeKey}
         />
         <BattleLog events={session.visibleEvents} nameById={nameById} />
       </div>
@@ -155,13 +230,15 @@ export function BattlePage() {
           <div className="mt-3 grid grid-cols-2 gap-3 text-center text-sm sm:grid-cols-4">
             <Stat label="总回合" value={session.round || 1} />
             <Stat label="总 turn" value={battle.result.totalTurns} />
-            <Stat label="阵亡" value={battle.result.deaths.length} highlight={battle.result.deaths.length > 0} />
+            <Stat
+              label="阵亡"
+              value={battle.result.deaths.length}
+              highlight={battle.result.deaths.length > 0}
+            />
             <Stat label="重伤" value={battle.result.injured.length} />
           </div>
           {mvpName && (
-            <p className="mt-3 text-center text-sm text-bronze-400">
-              MVP：{mvpName}
-            </p>
+            <p className="mt-3 text-center text-sm text-bronze-400">MVP：{mvpName}</p>
           )}
           <div className="mt-4 flex justify-center gap-2">
             <Button

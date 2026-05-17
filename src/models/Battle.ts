@@ -32,10 +32,28 @@ export type BattleEvent =
   | { type: 'action-announce'; fighterId: string; action: GameAction; reasoning?: string }
   | { type: 'move'; fighterId: string; from: Pos; to: Pos; cost: number }
   | { type: 'attack-attempt'; attackerId: string; targetId: string; weapon: string }
+  | {
+      type: 'attack-roll'
+      attackerId: string
+      targetId: string
+      hitProb: number
+      dodgeProb: number
+      hit: boolean
+    }
   | { type: 'attack-miss'; attackerId: string; targetId: string }
   | { type: 'attack-blocked-los'; attackerId: string; targetId: string }
   | { type: 'block'; attackerId: string; targetId: string; shieldHp: number; damage: number }
-  | { type: 'dodge'; attackerId: string; targetId: string }
+  | { type: 'dodge'; attackerId: string; targetId: string; dodgeChance: number; roll: number }
+  | {
+      type: 'damage-roll'
+      attackerId: string
+      targetId: string
+      baseAttack: number
+      randomPart: number
+      weaponPart: number
+      buffMult: number
+      total: number
+    }
   | { type: 'damage'; attackerId: string; targetId: string; amount: number; remainingHp: number }
   | { type: 'skill-trigger'; fighterId: string; skillName: string; text: string }
   | {

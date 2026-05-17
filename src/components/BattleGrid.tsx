@@ -1,4 +1,5 @@
 import type { Pos } from '../models/Battle'
+import { DamageFloaterLayer, type Floater } from './DamageFloater'
 
 interface FighterMark {
   id: string
@@ -18,14 +19,27 @@ interface Props {
   walls?: ReadonlySet<string>
   highlight?: { from: Pos; to: Pos } // 攻击连线
   activeFighterId?: string
+  floaters?: readonly Floater[]
+  /** 当前最新 damage / death 事件用于战场抖动 */
+  shakeKey?: number
 }
 
 const TILE = 28 // px
 
-export function BattleGrid({ width, height, fighters, walls, highlight, activeFighterId }: Props) {
+export function BattleGrid({
+  width,
+  height,
+  fighters,
+  walls,
+  highlight,
+  activeFighterId,
+  floaters,
+  shakeKey,
+}: Props) {
   return (
     <div
-      className="relative inline-block rounded-md border border-stone-700 bg-stone-800 p-1"
+      key={shakeKey ?? 0}
+      className="relative inline-block rounded-md border border-stone-700 bg-stone-800 p-1 will-change-transform animate-[screen-shake_200ms_ease-out]"
       style={{
         width: width * TILE + 8,
         height: height * TILE + 8,
@@ -121,6 +135,7 @@ export function BattleGrid({ width, height, fighters, walls, highlight, activeFi
           </div>
         )
       })}
+      {floaters && floaters.length > 0 && <DamageFloaterLayer floaters={floaters} />}
     </div>
   )
 }

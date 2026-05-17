@@ -16,7 +16,7 @@ export function BattleLog({ events, nameById }: Props) {
   return (
     <div
       ref={ref}
-      className="h-[420px] w-full overflow-y-auto rounded-md border border-stone-700 bg-stone-950 p-3 font-mono text-xs"
+      className="h-[460px] w-full overflow-y-auto rounded-md border border-stone-700 bg-stone-950 p-3 font-mono text-xs leading-relaxed"
     >
       {events.map((e, i) => (
         <LogLine key={i} event={e} nameById={nameById} />
@@ -30,6 +30,14 @@ function nameOf(id: string, nameById: Map<string, string>): string {
   return nameById.get(id) ?? id.slice(0, 6)
 }
 
+function ActionLabel({ kind }: { kind: string }) {
+  return (
+    <span className="mr-1 inline-block min-w-[3.5em] rounded-sm bg-stone-800 px-1 text-[10px] tracking-wider text-stone-400">
+      {kind}
+    </span>
+  )
+}
+
 function LogLine({
   event,
   nameById,
@@ -41,16 +49,24 @@ function LogLine({
   switch (e.type) {
     case 'battle-begin':
       return (
-        <div className="text-bronze-400">
-          ⚔ 战斗开始 ({e.width}×{e.height})
+        <div className="my-1 text-bronze-400">
+          ▼ 战场展开 · {e.width}×{e.height}
         </div>
       )
     case 'round-begin':
-      return <div className="mt-2 text-bronze-400">—— 第 {e.round} 回合 ——</div>
+      return (
+        <div className="my-2 border-t border-bronze-600/30 pt-1 text-bronze-400">
+          ── 第 {e.round} 回合 ──
+        </div>
+      )
     case 'turn-begin':
       return (
-        <div className="mt-1 text-stone-400">
-          T{e.turn} · {e.side === 'blue' ? '蓝' : '红'}·{nameOf(e.fighterId, nameById)}
+        <div className="mt-1.5 text-stone-500">
+          <span className={e.side === 'blue' ? 'text-blue-300' : 'text-blood-600'}>
+            ◆ T{e.turn}
+          </span>
+          {'  '}
+          {e.side === 'blue' ? '蓝' : '红'}·{nameOf(e.fighterId, nameById)}
         </div>
       )
     case 'action-announce': {
@@ -70,91 +86,141 @@ function LogLine({
                     : '稳身'
       return (
         <div className="pl-3 text-stone-300">
-          {tag}
-          {e.action.type === 'move' && ` → (${e.action.to[0]},${e.action.to[1]})`}
-          {e.action.type === 'attack' && ` → ${nameOf(e.action.targetId, nameById)}`}
-          {e.reasoning && <span className="ml-2 italic text-stone-500">「{e.reasoning}」</span>}
+          <ActionLabel kind={tag} />
+          {e.action.type === 'move' && (
+            <span className="text-stone-400">
+              → ({e.action.to[0]},{e.action.to[1]})
+            </span>
+          )}
+          {e.action.type === 'attack' && (
+            <span className="text-stone-400">→ {nameOf(e.action.targetId, nameById)}</span>
+          )}
+          {e.reasoning && (
+            <span className="ml-2 italic text-bronze-400/90">「{e.reasoning}」</span>
+          )}
         </div>
       )
     }
-    case 'move':
-      return null // action-announce 已展示
     case 'attack-attempt':
-      return null // 太啰嗦，靠 damage/miss/dodge 体现
+      return null
+    case 'attack-roll': {
+      const verdict = e.hit ? '✓ 命中' : '✗ 失手'
+      return (
+        <div className="pl-6 text-[10px] text-stone-500">
+          🎲 命中检定：{e.hitProb} <span className="text-stone-600">vs</span> 闪避{' '}
+          {e.dodgeProb}{' '}
+          <span className={e.hit ? 'text-bronze-400' : 'text-stone-400'}>{verdict}</span>
+        </div>
+      )
+    }
+    case 'damage-roll':
+      return (
+        <div className="pl-6 text-[10px] text-stone-500">
+          🎲 伤害：基础 {e.baseAttack} + 浮动 {e.randomPart} + 武器 {e.weaponPart}
+          {e.buffMult !== 1 && (
+            <span className="text-bronze-400"> · buff×{e.buffMult}</span>
+          )}
+          {' = '}
+          <span className="text-blood-600">{e.total}</span>
+        </div>
+      )
     case 'attack-miss':
       return (
         <div className="pl-6 text-stone-400">
-          挥空：{nameOf(e.attackerId, nameById)} 未能命中 {nameOf(e.targetId, nameById)}
+          <span className="font-semibold">挥空。</span>{' '}
+          {nameOf(e.attackerId, nameById)} 没能碰到 {nameOf(e.targetId, nameById)}
         </div>
       )
     case 'attack-blocked-los':
       return (
-        <div className="pl-6 text-stone-500">视线被阻挡，攻击未能落下。</div>
+        <div className="pl-6 text-stone-500">视线被阻挡，箭矢失却目标。</div>
       )
     case 'dodge':
       return (
         <div className="pl-6 text-indigo-300">
-          {nameOf(e.targetId, nameById)} 闪过！
+          <span className="font-semibold">闪过！</span>{' '}
+          {nameOf(e.targetId, nameById)} 侧身让开
+          <span className="ml-2 text-[10px] text-stone-500">
+            （roll {e.roll} &lt; chance {e.dodgeChance}）
+          </span>
         </div>
       )
     case 'block':
       return (
-        <div className="pl-6 text-stone-300">
-          盾挡下了攻击（盾剩 {e.shieldHp} / 伤害 {Math.round(e.damage)}）
+        <div className="pl-6 text-bronze-400">
+          <span className="font-semibold">盾挡！</span>{' '}
+          {nameOf(e.targetId, nameById)} 的盾承下了一击（盾余 {e.shieldHp} ·
+          吃伤 {Math.round(e.damage)}）
         </div>
       )
     case 'damage':
       return (
         <div className="pl-6">
-          <span className="text-blood-600">-{Math.round(e.amount)} HP</span>{' '}
+          <span className="font-semibold text-blood-600">
+            −{Math.round(e.amount)} HP
+          </span>
           <span className="text-stone-400">
-            → {nameOf(e.targetId, nameById)} 剩 {Math.max(0, Math.round(e.remainingHp))} HP
+            {' → '}
+            {nameOf(e.targetId, nameById)} 剩 {Math.max(0, Math.round(e.remainingHp))}{' '}
+            HP
           </span>
         </div>
       )
     case 'skill-trigger':
       return (
-        <div className="pl-6 text-bronze-400">
-          ✦ [{e.skillName}] {e.text}
+        <div className="my-0.5 pl-3 text-bronze-400">
+          <span className="mr-1 inline-block rounded-sm bg-bronze-600 px-1 text-[10px] text-parchment-50">
+            技
+          </span>
+          <span className="font-semibold">{e.skillName}</span>
+          <span className="ml-2 italic text-bronze-400/80">— {e.text}</span>
         </div>
       )
     case 'state-change':
       return (
-        <div className="pl-6 text-stone-500">
-          {nameOf(e.fighterId, nameById)} 进入 {e.change} 状态
+        <div className="pl-6 text-[10px] text-stone-500">
+          状态：{nameOf(e.fighterId, nameById)} →{' '}
+          {e.change === 'stun'
+            ? '击倒'
+            : e.change === 'unstun'
+              ? '起身'
+              : e.change === 'skip'
+                ? '失衡'
+                : '稳身'}
         </div>
       )
     case 'rest':
       return (
         <div className="pl-6 text-stone-400">
-          {nameOf(e.fighterId, nameById)} 调匀气息，回 {e.gained} 体力
+          {nameOf(e.fighterId, nameById)} 调匀气息（+{e.gained} 体力）
         </div>
       )
     case 'weapon-switch':
       return (
         <div className="pl-6 text-stone-300">
-          {nameOf(e.fighterId, nameById)} 换用 {e.toWeapon}
+          <span className="mr-1 text-[10px] text-stone-500">换刀</span>
+          {nameOf(e.fighterId, nameById)} 拔出 {e.toWeapon}
         </div>
       )
     case 'death':
       return (
-        <div className="pl-3 text-blood-600">
-          ☠ {nameOf(e.fighterId, nameById)} 倒下了
+        <div className="my-1 pl-3 font-semibold text-blood-600">
+          ☠ {nameOf(e.fighterId, nameById)} 倒在沙地上
         </div>
       )
     case 'surrender':
       return (
-        <div className="pl-3 text-stone-400">
-          🏳 {nameOf(e.fighterId, nameById)} 高举双手，投降
+        <div className="my-1 pl-3 text-stone-400">
+          🏳 {nameOf(e.fighterId, nameById)} 抛剑伏地
         </div>
       )
     case 'battle-end':
       return (
-        <div className="mt-2 text-bronze-400">
-          ⚔ 战斗结束 ——{' '}
+        <div className="mt-2 border-t border-bronze-600/30 pt-1 text-bronze-400">
+          ▲ 战斗结束 ——{' '}
           {e.winner === 'draw' ? '和局' : e.winner === 'blue' ? '蓝方胜' : '红方胜'}
           {e.mvpId && (
-            <span className="ml-2 text-bronze-400">MVP: {nameOf(e.mvpId, nameById)}</span>
+            <span className="ml-2 text-bronze-400">MVP {nameOf(e.mvpId, nameById)}</span>
           )}
         </div>
       )
