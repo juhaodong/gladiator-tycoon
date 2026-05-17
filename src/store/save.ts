@@ -9,8 +9,15 @@ import { Rng, randomSeed } from '../domain/rng'
 
 interface BattleSession {
   events: readonly BattleEvent[]
-  result: BattleResult
-  replay: BattleReplay
+  /** 战斗仍在跑时是 undefined；UI 用它判断是否显示结算 modal */
+  result?: BattleResult
+  /** 完成后才 set */
+  replay?: BattleReplay
+  /** 蓝/红方原始 roster — 用于 BattlePage 即使战斗未结束也能渲染初始状态 */
+  blueRoster: readonly Fighter[]
+  redRoster: readonly Fighter[]
+  /** 战斗是否仍在引擎里跑 */
+  running: boolean
 }
 
 interface SaveState {
@@ -98,16 +105,62 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     if (!save || blueIds.length === 0) return
     const seed = randomSeed()
     const red = makeNpcRoster(seed, blueIds.length)
-    const { save: nextSave, output, replay } = await battleService.start({
-      save,
-      blueIds,
-      redRoster: red,
-      seed,
-    })
+    const blueRoster = save.fighters.filter((f) => blueIds.includes(f.id))
+
+    // 立即 set 一个空 session — UI 切到 battle 页就能看见双方上场动画 + 等待提示
     set({
-      save: nextSave,
-      battleSession: { events: output.events, result: output.result, replay },
+      battleSession: {
+        events: [],
+        blueRoster,
+        redRoster: red,
+        running: true,
+      },
     })
+
+    // 流式收集 events —— 每个 event 来都 set 新 array 引用让 useCombatSession 重 compute
+    let accumulated: BattleEvent[] = []
+    const onEvent = (e: BattleEvent) => {
+      accumulated = [...accumulated, e]
+      const cur = get().battleSession
+      if (!cur || !cur.running) return // 战斗已被替换，丢弃
+      set({ battleSession: { ...cur, events: accumulated } })
+    }
+
+    try {
+      const { save: nextSave, output, replay } = await battleService.start({
+        save,
+        blueIds,
+        redRoster: red,
+        seed,
+        onEvent,
+      })
+      const cur = get().battleSession
+      // 只在当前 session 还是这场战斗时 finalize（避免 race）
+      if (cur && cur.running) {
+        set({
+          save: nextSave,
+          battleSession: {
+            ...cur,
+            events: output.events,
+            result: output.result,
+            replay,
+            running: false,
+          },
+        })
+      } else {
+        set({ save: nextSave })
+      }
+    } catch (e) {
+      const cur = get().battleSession
+      if (cur && cur.running) {
+        set({
+          battleSession: { ...cur, running: false },
+          error: (e as Error).message,
+        })
+      } else {
+        set({ error: (e as Error).message })
+      }
+    }
   },
 
   clearBattle() {

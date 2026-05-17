@@ -28,6 +28,9 @@ export interface RunBattleInput {
   config?: Partial<BattleConfig>
   /** Strategist 注入；缺省 = 全员规则型 */
   strategists?: Map<string, Strategist>
+  /** 流式：每产生一个 event 都触发一次（在 push 完成后调）。
+   *  用于让 UI 边跑边渲染，避免长时间 LLM 等待时玩家看不到反馈。 */
+  onEvent?: (event: BattleEvent) => void
 }
 
 export interface RunBattleOutput {
@@ -54,6 +57,16 @@ export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput>
 
   const fighters = [...blue, ...red]
   const events: BattleEvent[] = []
+  if (input.onEvent) {
+    const cb = input.onEvent
+    const origPush = events.push.bind(events)
+    // monkey-patch push so every event is forwarded as it's produced
+    events.push = (...items: BattleEvent[]) => {
+      const result = origPush(...items)
+      for (const e of items) cb(e)
+      return result
+    }
+  }
   const ctx: BattleContext = {
     config: cfg,
     fighters,

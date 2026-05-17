@@ -28,8 +28,11 @@ export function BattlePage() {
 
   const initialFighters = useMemo<FighterMark[]>(() => {
     if (!battle) return []
-    const blue = battle.replay.blueRoster.map((f) => initialMark(f, 'blue'))
-    const red = battle.replay.redRoster.map((f) => initialMark(f, 'red'))
+    // 战斗运行中 battle.blueRoster / redRoster 已经存在；结束后 replay.* 也能取
+    const blueRoster = battle.blueRoster ?? battle.replay?.blueRoster ?? []
+    const redRoster = battle.redRoster ?? battle.replay?.redRoster ?? []
+    const blue = blueRoster.map((f) => initialMark(f, 'blue'))
+    const red = redRoster.map((f) => initialMark(f, 'red'))
     return [...blue, ...red]
   }, [battle])
 
@@ -138,9 +141,11 @@ export function BattlePage() {
       : GAME_CONSTANTS.GRID_SIZE_DEFAULT[1]
   const roundLimit = GAME_CONSTANTS.ROUND_LIMIT_DAILY
 
-  const ended = session.currentIndex >= session.total
-  const winner = battle.result.winner
-  const mvpName = battle.result.mvpId ? nameById.get(battle.result.mvpId) : undefined
+  const result = battle.result
+  // 战斗结束 = events 不再增长（!battle.running）+ replay 已经追到末尾
+  const ended = !battle.running && !!result && session.currentIndex >= session.total
+  const winner = result?.winner
+  const mvpName = result?.mvpId ? nameById.get(result.mvpId) : undefined
 
   const blueFighters = session.fighters.filter((f) => f.side === 'blue')
   const redFighters = session.fighters.filter((f) => f.side === 'red')
@@ -165,8 +170,17 @@ export function BattlePage() {
           </div>
         </div>
         <div className="flex items-center gap-2 text-sm">
-          <span className="text-stone-400 tabular-nums">
+          <span className="flex items-center gap-1.5 text-stone-400 tabular-nums">
+            {battle.running && (
+              <span
+                className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-bronze-400"
+                title="LLM 仍在思考中"
+              />
+            )}
             {session.currentIndex} / {session.total}
+            {battle.running && (
+              <span className="text-[10px] text-bronze-400/80">· 直播中</span>
+            )}
           </span>
           {session.playing ? (
             <Button variant="secondary" onClick={session.pause}>
@@ -264,34 +278,37 @@ export function BattlePage() {
         </aside>
       </div>
 
-      <BattleEndModal
-        open={ended && !endModalDismissed}
-        winner={winner}
-        mvpName={mvpName}
-        blue={blueFighters.map(toSimpleFighter)}
-        red={redFighters.map(toSimpleFighter)}
-        totalRounds={session.round || 1}
-        totalTurns={battle.result.totalTurns}
-        deaths={battle.result.deaths.length}
-        injured={battle.result.injured.length}
-        enemyLastLine={enemyLastLine?.reasoning}
-        enemyLineFighter={
-          enemyLastLine
-            ? toSimpleFighter(
-                redFighters.find((f) => f.id === enemyLastLine.fighterId) ?? redFighters[0],
-              )
-            : undefined
-        }
-        onClose={() => {
-          setEndModalDismissed(true)
-          clearBattle()
-          navigate('home')
-        }}
-        onReplay={() => {
-          setEndModalDismissed(false)
-          session.reset()
-        }}
-      />
+      {ended && result && (
+        <BattleEndModal
+          open={!endModalDismissed}
+          winner={winner ?? 'draw'}
+          mvpName={mvpName}
+          blue={blueFighters.map(toSimpleFighter)}
+          red={redFighters.map(toSimpleFighter)}
+          totalRounds={session.round || 1}
+          totalTurns={result.totalTurns}
+          deaths={result.deaths.length}
+          injured={result.injured.length}
+          enemyLastLine={enemyLastLine?.reasoning}
+          enemyLineFighter={
+            enemyLastLine
+              ? toSimpleFighter(
+                  redFighters.find((f) => f.id === enemyLastLine.fighterId) ??
+                    redFighters[0],
+                )
+              : undefined
+          }
+          onClose={() => {
+            setEndModalDismissed(true)
+            clearBattle()
+            navigate('home')
+          }}
+          onReplay={() => {
+            setEndModalDismissed(false)
+            session.reset()
+          }}
+        />
+      )}
     </div>
   )
 }

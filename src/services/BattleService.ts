@@ -21,6 +21,8 @@ export interface StartBattleInput {
   blueIds: readonly string[]
   redRoster: readonly Fighter[] // 客队（来自 NPC 生成）
   seed?: number
+  /** 流式回调：runBattle 每 emit 一个 event 就调一次（store 用它做实时 UI） */
+  onEvent?: (event: BattleEvent) => void
 }
 
 export class BattleService {
@@ -52,6 +54,7 @@ export class BattleService {
       seed,
       config: cfg,
       strategists,
+      onEvent: input.onEvent,
     })
 
     // 战后处理：玩家方死亡 → 从存档移除；hp < 30% 标 injured

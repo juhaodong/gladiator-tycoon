@@ -34,15 +34,12 @@ export function BattleSetupPage() {
     })
   }
 
-  async function onStart() {
+  function onStart() {
     if (!size || picked.length !== size || starting) return
     setStarting(true)
-    try {
-      await startMatch(picked)
-      navigate('battle')
-    } finally {
-      setStarting(false)
-    }
+    // 立即跳到 battle 页 — runBattle 在后台跑，events 通过 store 流式更新到 UI
+    navigate('battle')
+    void startMatch(picked)
   }
 
   function chooseSize(next: 1 | 3 | 5) {
@@ -61,11 +58,11 @@ export function BattleSetupPage() {
         </button>
         <h1 className="font-serif text-2xl text-bronze-400">安排出战</h1>
         <Button
-          onClick={() => void onStart()}
+          onClick={onStart}
           disabled={!size || picked.length !== size || starting}
         >
           {starting
-            ? '准备中……'
+            ? '开战中……'
             : size
               ? `开战！（${picked.length}/${size}）`
               : '请先选阵容'}
