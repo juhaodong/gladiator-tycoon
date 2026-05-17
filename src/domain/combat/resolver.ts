@@ -38,6 +38,21 @@ export function resolveAttack(input: AttackInput): void {
   if (!attacker.alive || attacker.surrendered) return
   if (!defender.alive || defender.surrendered) return
 
+  // 0. 距离检查 —— 防御方反击 / 连击 / 跳跃攻击 也走这里。
+  // 远程攻击不应让近战防御方"凭空反击"过去。够不着直接 abort，不浪费技能 trigger。
+  if (!inRange(attacker, defender)) {
+    const d = chebyshev(attacker.pos, defender.pos)
+    ctx.events.push({
+      type: 'attack-out-of-range',
+      attackerId: attacker.id,
+      targetId: defender.id,
+      distance: d,
+      weaponRear: attacker.weapon.rear,
+      weaponFar: attacker.weapon.far,
+    })
+    return
+  }
+
   // 1. BeforeHit 技能
   trySkillsAtTiming('BeforeHit', {
     self: attacker,
