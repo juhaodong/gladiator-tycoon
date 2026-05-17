@@ -1,16 +1,13 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app'
 import {
   GoogleAuthProvider,
+  browserLocalPersistence,
   browserPopupRedirectResolver,
+  indexedDBLocalPersistence,
   initializeAuth,
   type Auth,
 } from 'firebase/auth'
-import {
-  initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
-  type Firestore,
-} from 'firebase/firestore'
+import { initializeFirestore, type Firestore } from 'firebase/firestore'
 
 const config = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -23,11 +20,15 @@ const config = {
 
 export const firebaseApp: FirebaseApp = initializeApp(config)
 
-export const firestore: Firestore = initializeFirestore(firebaseApp, {
-  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
-})
+// 用 SDK 默认 in-memory cache —— 之前用 persistentMultipleTabManager 会让
+// SDK 等 IndexedDB leader 协商，OAuth popup 回流时容易死锁。
+// Phase 2.5 再加回 persistentLocalCache（不带 multi-tab manager）。
+export const firestore: Firestore = initializeFirestore(firebaseApp, {})
 
+// 显式 auth persistence：indexedDB 优先，落回 localStorage。
+// 不传 persistence 字段时，initializeAuth 默认 in-memory —— 刷新就丢登录。
 export const auth: Auth = initializeAuth(firebaseApp, {
+  persistence: [indexedDBLocalPersistence, browserLocalPersistence],
   popupRedirectResolver: browserPopupRedirectResolver,
 })
 

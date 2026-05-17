@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 
+import { Button } from './components/Button'
 import { BattlePage } from './pages/BattlePage'
 import { BattleSetupPage } from './pages/BattleSetupPage'
 import { CollectionPage } from './pages/CollectionPage'
@@ -18,6 +19,7 @@ export default function App() {
   const loadFor = useSaveStore((s) => s.loadFor)
   const save = useSaveStore((s) => s.save)
   const saveLoading = useSaveStore((s) => s.loading)
+  const saveError = useSaveStore((s) => s.error)
   const page = useUIStore((s) => s.page)
 
   useEffect(() => {
@@ -25,11 +27,11 @@ export default function App() {
   }, [initAuth])
 
   useEffect(() => {
-    if (user && !save && !saveLoading) {
+    if (user && !save && !saveLoading && !saveError) {
       const managerName = user.displayName ?? user.email ?? '匿名经理'
       void loadFor(user.uid, managerName)
     }
-  }, [user, save, saveLoading, loadFor])
+  }, [user, save, saveLoading, saveError, loadFor])
 
   if (authLoading) {
     return (
@@ -40,6 +42,23 @@ export default function App() {
   }
 
   if (!user) return <SignInPage />
+
+  if (saveError && !save) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-6 text-center">
+        <p className="mb-2 text-blood-600">存档拉取失败</p>
+        <p className="mb-4 font-mono text-xs text-stone-400">{saveError}</p>
+        <Button
+          onClick={() => {
+            const managerName = user.displayName ?? user.email ?? '匿名经理'
+            void loadFor(user.uid, managerName)
+          }}
+        >
+          重试
+        </Button>
+      </main>
+    )
+  }
 
   if (!save) {
     return (
