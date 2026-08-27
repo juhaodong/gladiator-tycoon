@@ -1,0 +1,195 @@
+// 名册容量与斗士出手的纯逻辑。数值在 data/roster.ts。
+//
+// 三条出路，各占一个角：
+//   中介   —— 当日、必成、55% 价
+//   挂市场 —— 要等、可能卖不掉、80~150% 价（自己定）
+//   退役   —— 一分钱不给，但立刻腾床，也不用背卖人的心理负担
+//
+// 挂着的斗士**仍然占床、仍然吃饭、但不能出战** —— 那正是挂高价的代价。
+
+import {
+  ASK_TIERS,
+  BARRACKS_TIERS,
+  BROKER_RATE,
+  LISTING_DAYS,
+  type AskKey,
+} from '../../data/roster'
+import type { Fighter } from '../../models/Fighter'
+import type { Rng } from '../rng'
+
+/** 挂在市场上的一条牌。存在 Save 里。 */
+export interface FighterListing {
+  fighterId: string
+  askKey: AskKey
+  askPrice: number
+  /** 还能挂几天，归零撤牌 */
+  daysLeft: number
+}
+
+// ── 床位 ──────────────────────────────────────────────────────
+
+/** 第 n 档宿舍有多少床。越界回落到最高档。 */
+export function bedsAt(tier: number): number {
+  const t = BARRACKS_TIERS[Math.max(0, Math.min(tier, BARRACKS_TIERS.length - 1))]
+  return t.beds
+}
+
+/** 占床的人：在册的都算，挂在市场上的也算 —— 人还没走。 */
+export function occupiedBeds(fighters: readonly Fighter[]): number {
+  return fighters.filter((f) => f.status !== 'dead' && f.status !== 'retired').length
+}
+
+export interface BarracksState {
+  beds: number
+  used: number
+  free: number
+  full: boolean
+  /** 超编 —— 老存档人比床多时会出现。不强制赶人，只是招不了新的。 */
+  over: boolean
+  nextTier?: { tier: number; beds: number; cost: number; label: string }
+}
+
+export function barracksState(tier: number, fighters: readonly Fighter[]): BarracksState {
+  const beds = bedsAt(tier)
+  const used = occupiedBeds(fighters)
+  const next = BARRACKS_TIERS[tier + 1]
+  return {
+    beds,
+    used,
+    free: Math.max(0, beds - used),
+    full: used >= beds,
+    over: used > beds,
+    nextTier: next
+      ? { tier: tier + 1, beds: next.beds, cost: next.cost, label: next.label }
+      : undefined,
+  }
+}
+
+export interface RecruitCheck {
+  ok: boolean
+  reasons: readonly string[]
+}
+
+/** 能不能再招一个。床位与钱一起看。 */
+export function canTakeAnother(
+  tier: number,
+  fighters: readonly Fighter[],
+  gold: number,
+  cost: number,
+): RecruitCheck {
+  const st = barracksState(tier, fighters)
+  const reasons: string[] = []
+  if (st.full) {
+    reasons.push(
+      st.over
+        ? `宿舍超编（${st.used} 人挤 ${st.beds} 张床）—— 先卖掉或退役几个`
+        : `宿舍住满了（${st.used} / ${st.beds}）—— 先腾一张床`,
+    )
+  }
+  if (gold < cost) reasons.push(`需要 ${cost} 金币（现有 ${gold}）`)
+  return { ok: reasons.length === 0, reasons }
+}
+
+// ── 出手 ──────────────────────────────────────────────────────
+
+/** 中介出的价。当日成交，不用等。 */
+export function brokerPrice(f: Fighter): number {
+  return Math.max(1, Math.round(f.value * BROKER_RATE))
+}
+
+export interface AskOption {
+  key: AskKey
+  label: string
+  price: number
+  dailyChance: number
+  hint: string
+  /** 挂满 LISTING_DAYS 天能卖掉的总概率，给玩家一个直观预期 */
+  chanceWithin: number
+}
+
+/** 三档要价各是多少钱、多大把握。 */
+export function askOptions(f: Fighter): AskOption[] {
+  return ASK_TIERS.map((t) => ({
+    key: t.key,
+    label: t.label,
+    price: Math.max(1, Math.round(f.value * t.rate)),
+    dailyChance: t.dailyChance,
+    hint: t.hint,
+    chanceWithin: 1 - Math.pow(1 - t.dailyChance, LISTING_DAYS),
+  }))
+}
+
+/** 挂牌。调用方负责把它塞进 Save.listings。 */
+export function makeListing(f: Fighter, askKey: AskKey): FighterListing {
+  const opt = askOptions(f).find((o) => o.key === askKey)
+  if (!opt) throw new Error(`不认识的要价档位 ${askKey}`)
+  return { fighterId: f.id, askKey, askPrice: opt.price, daysLeft: LISTING_DAYS }
+}
+
+export interface ListingOutcome {
+  /** 卖掉了的，连人带钱 */
+  sold: readonly { fighterId: string; name: string; price: number }[]
+  /** 挂满没人要、撤牌回来的 */
+  expired: readonly { fighterId: string; name: string }[]
+  /** 还挂着的 */
+  remaining: readonly FighterListing[]
+  /** 卖出所得合计 */
+  gold: number
+}
+
+/**
+ * 每日结算挂牌。
+ *
+ * 顺序是先掷成交、没成交才扣天数 —— 否则最后一天会既掷不中又立刻过期，
+ * 相当于白白少一次机会。
+ */
+export function resolveListings(
+  listings: readonly FighterListing[],
+  fighters: readonly Fighter[],
+  rng: Rng,
+): ListingOutcome {
+  const sold: { fighterId: string; name: string; price: number }[] = []
+  const expired: { fighterId: string; name: string }[] = []
+  const remaining: FighterListing[] = []
+  let gold = 0
+
+  const nameOf = (id: string) => fighters.find((f) => f.id === id)?.name ?? '某人'
+
+  for (const l of listings) {
+    // 人已经不在了（战死之类）—— 牌子跟着作废
+    if (!fighters.some((f) => f.id === l.fighterId)) continue
+
+    const tier = ASK_TIERS.find((t) => t.key === l.askKey)
+    const chance = tier?.dailyChance ?? 0.3
+
+    if (rng.next() < chance) {
+      sold.push({ fighterId: l.fighterId, name: nameOf(l.fighterId), price: l.askPrice })
+      gold += l.askPrice
+      continue
+    }
+
+    const left = l.daysLeft - 1
+    if (left <= 0) {
+      expired.push({ fighterId: l.fighterId, name: nameOf(l.fighterId) })
+    } else {
+      remaining.push({ ...l, daysLeft: left })
+    }
+  }
+
+  return { sold, expired, remaining, gold }
+}
+
+/** 挂着的人不能出战。BattleSetup 与报名门槛都要问这个。 */
+export function isListed(listings: readonly FighterListing[] | undefined, id: string): boolean {
+  return !!listings?.some((l) => l.fighterId === id)
+}
+
+/** 可出战的斗士：健康或残疾、且没挂在市场上。 */
+export function deployable(
+  fighters: readonly Fighter[],
+  listings: readonly FighterListing[] | undefined,
+): Fighter[] {
+  return fighters.filter(
+    (f) => (f.status === 'healthy' || f.status === 'crippled') && !isListed(listings, f.id),
+  )
+}
