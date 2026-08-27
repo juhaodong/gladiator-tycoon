@@ -12,6 +12,8 @@ Current state: **Phase 2 MVP is complete; Phase 3's economy + calendar slice has
 
 A season is 30 days (`SEASON_DAYS`); 周赛 every 7th day, 月度锦标 on day 15, 跨城邀请赛 on day 25, 终局赛 on day 30. High tiers are balanced by entry gates (influence / prestige / socialStatus), not by squad size — **never raise a tier's payout without checking its gate.**
 
+Lifestock is a second currency that converts to gold at a punitive 5:1 (emergency purchase), so a facility's listed `-N lifestock` costs 5N gold — its real daily cost is 2-5x the gold figure printed beside it. It has exactly two sources: the 庄园 (capital) and 远征 (fighter-time). See docs/99 §7.18 before touching either.
+
 The game has exactly one lose condition: the loan. `Save.debt` is set the first day the purse can't cover food; `Save.bankruptAt` ends the save. `LOAN.graceDays` is counted from the _first_ borrow and is deliberately not reset by re-borrowing — see docs/99 §7.16 before touching it.
 
 Where the code deliberately narrows what `docs/` specifies (injury recovery is day-counted rather than hp-based, `crippled` is unreachable, audience only moves on funerals, bankruptcy is inert, NPC strength doesn't scale), each narrowing is recorded with its unblocking condition in [docs/99-design-deviations.md](docs/99-design-deviations.md) §7. **Read §7 before extending the economy or the event system** — it says what is deliberately missing versus simply not written yet.
@@ -58,7 +60,8 @@ src/
 │                   # Every magic number lives here, never inline in domain/ or pages/.
 │                   # tournaments.ts = tiers + schedule; events.ts = random events;
 │                   # combatNarration.ts = all battle-log prose templates;
-│                   # market.ts = slave-market stock weights + prices; debt.ts = the loan.
+│                   # market.ts = slave-market stock weights + prices; debt.ts = the loan;
+│                   # estate.ts / expeditions.ts = the two lifestock faucets.
 ├── models/         # Plain TS interfaces for *persisted* shapes (Fighter, Manager,
 │                   # Save, BattleReplay, BattleEvent). No behaviour, no imports
 │                   # beyond data/ types. The schema that goes into Firestore.
@@ -84,6 +87,9 @@ src/
 │       ├── roster.ts      # barracks beds, broker sale, market listings
 │       ├── events.ts      # rollDailyEvent — the 8 random events of docs/06 §5
 │       ├── market.ts      # marketStock — the day's 4 named fighters, derived not stored
+│       ├── estate.ts      # 庄园 tiers — the only *source* of lifestock
+│       ├── expedition.ts  # send a squad away for N days; they return with supplies
+│       ├── ledger.ts      # buildLedger — where the money goes, how long it lasts
 │       ├── schedule.ts    # generateDaySchedule / upcomingCalendar / checkEligibility
 │       └── status.ts      # prestige → socialStatus tier lookup
 ├── lib/            # Cross-cutting infra. Currently just firebase.ts (initializeApp,

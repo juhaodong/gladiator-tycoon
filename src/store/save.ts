@@ -12,6 +12,7 @@ import type {
   ScheduledMatch,
 } from '../domain/progression'
 import type { AskKey } from '../data/roster'
+import type { ExpeditionKind } from '../data/expeditions'
 import type { FacilityKey } from '../data/facilities'
 import { Rng, randomSeed } from '../domain/rng'
 
@@ -71,6 +72,10 @@ interface SaveState {
 
   /** 扩建宿舍 */
   expandBarracks(): Promise<void>
+  /** 扩建庄园 */
+  expandEstate(): Promise<void>
+  /** 派一支队伍出远门 */
+  sendExpedition(kind: ExpeditionKind, fighterIds: readonly string[]): Promise<void>
   /** 建 / 升一处设施 */
   upgradeFacility(key: FacilityKey): Promise<void>
   /** 卖给中介：当日成交，价低 */
@@ -205,6 +210,26 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     if (!save) return
     try {
       set({ save: await saveService.expandBarracks(save) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async expandEstate() {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.expandEstate(save) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async sendExpedition(kind, fighterIds) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.sendExpedition(save, kind, fighterIds) })
     } catch (e) {
       set({ error: (e as Error).message })
     }

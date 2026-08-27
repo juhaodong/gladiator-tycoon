@@ -1,6 +1,7 @@
 // 存档的根文档结构。一个 owner 一个存档（MVP），文档 ID 即 ownerId。
 
 import type { Debt } from '../domain/progression/debt'
+import type { ActiveExpedition } from '../domain/progression/expedition'
 import type { FacilityLevels } from '../domain/progression/facilities'
 import type { FighterListing } from '../domain/progression/roster'
 import type { Manager } from './Manager'
@@ -28,6 +29,11 @@ export interface Save {
    * 每日收工时结算：掷成交，没成交就少一天，归零撤牌。
    */
   listings?: FighterListing[]
+  /**
+   * 派出去还没回来的队伍。**这是唯一跨天的玩家承诺**，所以必须落库 ——
+   * 赛程和市场存货都能由 dayIndex 推导，这个不能。
+   */
+  expeditions?: ActiveExpedition[]
   /**
    * 欠放贷人的钱。没借过就没有这个字段。
    * 每日收工时先滚利息、再买粮、最后不够才借新债 —— 见 domain/progression/debt.ts。

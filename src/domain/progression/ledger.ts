@@ -13,6 +13,7 @@ import type { Fighter } from '../../models/Fighter'
 import type { Manager } from '../../models/Manager'
 
 import type { Debt } from './debt'
+import { estateState } from './estate'
 import { dailyUpkeep, kitchenDiscount, type FacilityLevels } from './facilities'
 import type { ScheduledMatch } from './schedule'
 
@@ -84,13 +85,15 @@ export function buildLedger(input: LedgerInput): Ledger {
   const roster = fighters.filter(isOnRoster)
 
   const upkeep = dailyUpkeep(facilities)
+  const estate = estateState(manager.estateTier)
 
   // 口粮。和 daily.ts 一样算：人头 × 单价，再按厨房等级打折。
   const rawFood = roster.length * GAME_CONSTANTS.LIFESTOCK_COST_PER_FIGHTER_DAY
   const foodLifestock = Math.round(rawFood * (1 - kitchenDiscount(facilities)))
 
-  // 生活用品的净变化：斗士吃掉的，加上设施那一份（多半也是负的）
-  const lifestockPerDay = foodLifestock - upkeep.lifestock
+  // 生活用品的净变化：斗士吃掉的 + 设施吃掉的 − 庄园产的。
+  // 正数 = 每天在减少。庄园够大的话它会变成负数，那就是净盈余。
+  const lifestockPerDay = foodLifestock - upkeep.lifestock - estate.lifestock
   const lifestockDaysLeft =
     lifestockPerDay <= 0
       ? Infinity
@@ -98,6 +101,15 @@ export function buildLedger(input: LedgerInput): Ledger {
   const foodGoldPerDay = Math.max(0, lifestockPerDay) * LIFESTOCK_PRICE
 
   const lines: LedgerLine[] = []
+
+  if (estate.def.lifestock > 0) {
+    lines.push({
+      key: 'estate',
+      label: estate.def.name,
+      gold: estate.gold,
+      note: `每日出产 ${estate.lifestock} 生活用品（合 ${estate.goldPerUnit.toFixed(1)} 金币/份，应急采购要 ${LIFESTOCK_PRICE}）`,
+    })
+  }
 
   // 设施逐条列出来 —— 「维护费 −60」不告诉玩家该拆哪一间
   for (const l of upkeep.lines) {

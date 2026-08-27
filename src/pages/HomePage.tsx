@@ -13,6 +13,8 @@ import { BankruptScreen } from '../components/BankruptScreen'
 import { Button } from '../components/Button'
 import { CalendarStamp } from '../components/CalendarStamp'
 import { DebtTablet } from '../components/DebtTablet'
+import { EstateDialog } from '../components/EstateDialog'
+import { ExpeditionDialog } from '../components/ExpeditionDialog'
 import { FacilityDialog } from '../components/FacilityDialog'
 import { LedgerDialog } from '../components/LedgerDialog'
 import { LudusPlan, type PlotInfo } from '../components/LudusPlan'
@@ -24,7 +26,9 @@ import { FACILITIES, FACILITY_ORDER, type FacilityKey } from '../data/facilities
 import { RARES } from '../data/rares'
 import { SEASON_DAYS } from '../data/tournaments'
 import {
+  awayFighterIds,
   buildLedger,
+  estateState,
   generateDaySchedule,
   levelOf,
   marketStock,
@@ -63,6 +67,8 @@ export function HomePage() {
   const expandBarracks = useSaveStore((s) => s.expandBarracks)
   const upgradeFacility = useSaveStore((s) => s.upgradeFacility)
   const repayDebt = useSaveStore((s) => s.repayDebt)
+  const expandEstate = useSaveStore((s) => s.expandEstate)
+  const sendExpedition = useSaveStore((s) => s.sendExpedition)
   const restart = useSaveStore((s) => s.restart)
   const startMatch = useSaveStore((s) => s.startMatch)
   const navigate = useUIStore((s) => s.navigate)
@@ -73,6 +79,8 @@ export function HomePage() {
   const [openMatch, setOpenMatch] = useState<ScheduledMatch | null>(null)
   const [showSchedule, setShowSchedule] = useState(true)
   const [showLedger, setShowLedger] = useState(false)
+  const [showEstate, setShowEstate] = useState(false)
+  const [showExpedition, setShowExpedition] = useState(false)
 
   const alive = useMemo(
     () => save?.fighters.filter((f) => f.status !== 'dead' && f.status !== 'retired') ?? [],
@@ -121,6 +129,14 @@ export function HomePage() {
   const listedCount = save.listings?.length ?? 0
   // 门牌上只报「今天摊上最好的是什么」—— 那是玩家决定去不去的唯一依据。
   // 报「4 人待售」等于没报：数字每天都一样。
+  const estate = estateState(manager.estateTier)
+  const away = awayFighterIds(save.expeditions)
+  const awayCount = away.size
+  const outCount = save.expeditions?.length ?? 0
+  const nextReturn =
+    outCount > 0
+      ? Math.max(0, Math.min(...save.expeditions!.map((e) => e.returnsDay - manager.dayIndex)))
+      : null
   const bought = save.boughtMarketIds ?? []
   const onOffer = stock.filter((s) => !bought.includes(s.id))
   const best = onOffer.reduce<(typeof onOffer)[number] | undefined>(
@@ -196,7 +212,22 @@ export function HomePage() {
           label="名册"
           hint={`${alive.length} 人${injured.length ? ` · ${injured.length} 卧床` : ''}${
             listedCount ? ` · ${listedCount} 待售` : ''
-          }`}
+          }${awayCount ? ` · ${awayCount} 在外` : ''}`}
+        />
+        <Stud
+          onClick={() => setShowEstate(true)}
+          label="庄园"
+          hint={estate.lifestock > 0 ? `每日 +${estate.lifestock} 用品` : '还没有地 · 粮全靠买'}
+          warn={estate.lifestock === 0}
+        />
+        <Stud
+          onClick={() => setShowExpedition(true)}
+          label="远征"
+          hint={
+            outCount > 0
+              ? `${outCount} 队在外${nextReturn !== null ? ` · ${nextReturn} 天后归` : ''}`
+              : '派人出去驮粮'
+          }
         />
       </div>
 
@@ -251,6 +282,26 @@ export function HomePage() {
           金主 +5000
         </button>
       </div>
+
+      {showEstate && (
+        <EstateDialog
+          tier={manager.estateTier}
+          gold={manager.gold}
+          onUpgrade={() => void expandEstate()}
+          onClose={() => setShowEstate(false)}
+        />
+      )}
+
+      {showExpedition && (
+        <ExpeditionDialog
+          save={save}
+          onClose={() => setShowExpedition(false)}
+          onSend={(kind, ids) => {
+            setShowExpedition(false)
+            void sendExpedition(kind, ids)
+          }}
+        />
+      )}
 
       {showLedger && (
         <LedgerDialog
@@ -343,6 +394,15 @@ export function HomePage() {
                     <span className="text-blood-700">仓里已经空了，得去补货。</span>
                   )}
                 </li>
+                {dailyReport.estate.lifestock > 0 && (
+                  <li>
+                    {dailyReport.estate.name}送来生活用品 {dailyReport.estate.lifestock}
+                    <span className="text-ink-500">
+                      （雇工开销 {dailyReport.estate.gold} 金币）
+                    </span>
+                    。
+                  </li>
+                )}
                 {dailyReport.recovered.length > 0 && (
                   <li>{dailyReport.recovered.join('、')} 伤愈归队。</li>
                 )}
@@ -381,6 +441,40 @@ export function HomePage() {
                     </li>
                   </ul>
                 </div>
+              )}
+
+              {dailyReport.expeditions.length > 0 && (
+                <div className="mt-3 border-t border-ink-900/15 pt-2">
+                  <div className="text-[10px] tracking-widest text-ink-500">远征归来</div>
+                  {dailyReport.expeditions.map((e, i) => (
+                    <div key={i} className="mt-1 font-serif text-sm leading-6 text-ink-700">
+                      <div>
+                        <span className="text-ink-900">{e.label}</span> · {e.names.join('、')}{' '}
+                        回来了。
+                      </div>
+                      <div className="tabular-nums">
+                        带回生活用品 <span className="text-ink-900">+{e.lifestock}</span>
+                        {e.gold > 0 && <>、金币 +{e.gold}</>}
+                        {e.influence > 0 && <>、影响力 +{e.influence}</>}
+                        {e.prestige > 0 && <>、声望 +{e.prestige}</>}。
+                      </div>
+                      {e.injured.length > 0 && (
+                        <div className="text-blood-700">{e.injured.join('、')} 带着伤回来。</div>
+                      )}
+                      {e.died.length > 0 && (
+                        <div className="font-serif text-blood-700">
+                          {e.died.join('、')} 没有回来。
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {dailyReport.awayCount > 0 && (
+                <p className="mt-2 font-serif text-sm text-ink-500">
+                  还有 {dailyReport.awayCount} 人在外面 —— 他们不吃院里的存货。
+                </p>
               )}
 
               {(dailyReport.finance.bought > 0 ||

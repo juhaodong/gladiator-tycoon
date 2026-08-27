@@ -7,7 +7,12 @@ import { useEffect, useState } from 'react'
 
 import { PROFICIENCY_NAMES } from '../data/proficiencies'
 import { PROPERTY_NAMES } from '../data/properties'
-import { checkEligibility, deployable, type ScheduledMatch } from '../domain/progression'
+import {
+  checkEligibility,
+  deployable,
+  type ScheduledMatch,
+  awayFighterIds,
+} from '../domain/progression'
 import type { Fighter } from '../models/Fighter'
 import type { Save } from '../models/Save'
 import { Button } from './Button'
@@ -39,13 +44,14 @@ export function MatchDialog({ match, save, onStart, onClose }: Props) {
   }, [onClose])
 
   const size = match.def.squadSize
-  const roster = deployable(save.fighters, save.listings)
+  const roster = deployable(save.fighters, save.listings, awayFighterIds(save.expeditions))
   const el = checkEligibility(
     match,
     save.manager,
     save.fighters,
     save.playedMatchIds ?? [],
     save.listings,
+    awayFighterIds(save.expeditions),
   )
 
   const toggle = (id: string) =>

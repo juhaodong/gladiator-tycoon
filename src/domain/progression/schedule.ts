@@ -101,6 +101,8 @@ export function checkEligibility(
   playedIds: readonly string[],
   /** 挂在市场上待售的人不能出战 */
   listings?: readonly FighterListing[],
+  /** 正在远征的人也不能出战 —— 人不在城里 */
+  away?: ReadonlySet<string>,
 ): MatchEligibility {
   const reasons: string[] = []
   const r = match.def.requires
@@ -116,7 +118,7 @@ export function checkEligibility(
     reasons.push(`社会地位需 ${r.socialStatus} 级（现为 ${manager.socialStatus} 级）`)
   }
 
-  const available = deployable(roster, listings)
+  const available = deployable(roster, listings, away)
   if (available.length < match.def.squadSize) {
     reasons.push(`需派 ${match.def.squadSize} 人出战（可用 ${available.length} 人）`)
   }

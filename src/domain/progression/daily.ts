@@ -9,6 +9,13 @@ import type { Manager } from '../../models/Manager'
 import type { Rng } from '../rng'
 
 import { settleFinances, type Debt, type FinanceReport } from './debt'
+import { estateState } from './estate'
+import {
+  awayFighterIds,
+  resolveExpeditions,
+  type ActiveExpedition,
+  type ExpeditionOutcome,
+} from './expedition'
 import { rollDailyEvent, type DailyEventOutcome } from './events'
 import { dailyUpkeep, kitchenDiscount, type FacilityLevels, type Upkeep } from './facilities'
 import { resolveListings, type FighterListing, type ListingOutcome } from './roster'
@@ -22,6 +29,18 @@ export interface DailyReport {
   lifestockCost: number
   /** 厨房省下的那部分，0 表示没省 */
   kitchenSaved: number
+  /** 庄园今日产出的生活用品与它的开销 */
+  estate: { name: string; lifestock: number; gold: number }
+  /** 今日在外远征、不吃存货的人数 */
+  awayCount: number
+  /** 今日回来的队伍带回了什么 */
+  expeditions: readonly ExpeditionOutcome[]
+  /**
+   * 没能回来的人。**已经从名册里移除了。**
+   * 战斗里的阵亡走 BattleService 的讣告队列（fallen），远征暂时只在简报里报名字 ——
+   * 讣告队列眼下挂在 battleSession 上，够不着这里。见 docs/99 §7.18。
+   */
+  lostAbroad: readonly string[]
   /** 设施维护。gold 为负是支出，妓院那种能挣钱的为正。 */
   upkeep: Upkeep
   /** 今日康复归队的斗士名字 */
@@ -45,6 +64,8 @@ export interface AdvanceDayOutput {
   listings: readonly FighterListing[]
   /** 结算后欠放贷人多少。还清了就是 undefined。 */
   debt?: Debt
+  /** 结算后仍在外面的队伍 */
+  expeditions: ActiveExpedition[]
   report: DailyReport
 }
 
@@ -62,6 +83,8 @@ export interface AdvanceDayInput {
   listings?: readonly FighterListing[]
   /** 现有欠款。没借过就不传。 */
   debt?: Debt
+  /** 在外远征的队伍 */
+  expeditions?: readonly ActiveExpedition[]
   /** 随机事件用。由调用方按 (ownerId, dayIndex) 派生，保证同一天结果一致。 */
   rng: Rng
   /** 「神秘陌生人」事件要造一只白送的斗士 */
@@ -70,7 +93,19 @@ export interface AdvanceDayInput {
 
 export function advanceDay(input: AdvanceDayInput): AdvanceDayOutput {
   const { manager, fighters, facilities } = input
-  const roster = fighters.filter(isOnRoster)
+
+  // 远征先结算 —— 今天该回来的人得先落地，才好算他们吃不吃今天的饭。
+  const exp = resolveExpeditions({
+    expeditions: input.expeditions,
+    fighters,
+    dayIndex: manager.dayIndex + 1,
+    rng: input.rng,
+  })
+
+  // 仍在外面的人**不吃你的存货**（就地就食）。这是派人出去当天就有的回报，
+  // 也是「远征」和「庄园」两条线手感不同的地方：一条立刻省，一条慢慢产。
+  const away = awayFighterIds(exp.remaining)
+  const roster = exp.fighters.filter((f) => isOnRoster(f) && !away.has(f.id))
 
   // 斗士吃喝，厨房按等级打折。docs/05 §3.6
   const rawFood = roster.length * GAME_CONSTANTS.LIFESTOCK_COST_PER_FIGHTER_DAY
@@ -81,12 +116,15 @@ export function advanceDay(input: AdvanceDayInput): AdvanceDayOutput {
   // 设施维护。这是目前唯一会随玩家扩张而增长的固定支出。
   const upkeep = dailyUpkeep(facilities)
 
+  // 庄园：生活用品**唯一**的入口。没有它这个资源就只有下水口。
+  const estate = estateState(manager.estateTier)
+
   const influenceGain = GAME_CONSTANTS.INFLUENCE_DAILY_GAIN
 
   const recovered: string[] = []
   let stillInjured = 0
 
-  let nextFighters = fighters.map((f) => {
+  let nextFighters = exp.fighters.map((f) => {
     if (f.status !== 'injured') return f
     const left = (f.injuryDaysLeft ?? DAILY_SETTLEMENT.INJURY_RECOVER_DAYS) - 1
     if (left <= 0) {
@@ -103,11 +141,19 @@ export function advanceDay(input: AdvanceDayInput): AdvanceDayOutput {
   let nextManager: Manager = {
     ...manager,
     dayIndex: manager.dayIndex + 1,
-    influence: manager.influence + influenceGain,
-    gold: manager.gold + upkeep.gold,
-    lifestock: manager.lifestock - lifestockCost + upkeep.lifestock,
+    influence: manager.influence + influenceGain + exp.influence,
+    gold: manager.gold + upkeep.gold + estate.gold + exp.gold,
+    lifestock:
+      manager.lifestock - lifestockCost + upkeep.lifestock + estate.lifestock + exp.lifestock,
+    prestige: manager.prestige + exp.prestige,
     // 声望在别处变动，但社会地位每日重算一次以防历史存档漂移
     socialStatus: socialStatusFor(manager.prestige),
+  }
+
+  // 远征阵亡的人在这里离开名册。和战斗阵亡一个口径：死了就不再占床、不再吃饭。
+  const lostAbroad = exp.outcomes.flatMap((o) => o.died)
+  if (lostAbroad.length > 0) {
+    nextFighters = nextFighters.filter((f) => f.status !== 'dead')
   }
 
   // 挂牌结算。注意人是在这里离开名册的 —— 卖掉了就不该再吃今天的饭，
@@ -142,11 +188,16 @@ export function advanceDay(input: AdvanceDayInput): AdvanceDayOutput {
     fighters: rolled.fighters,
     listings: listingOutcome.remaining,
     debt: fin.debt,
+    expeditions: exp.remaining,
     report: {
       dayIndex: nextManager.dayIndex,
       influenceGain,
       lifestockCost,
       kitchenSaved,
+      estate: { name: estate.def.name, lifestock: estate.lifestock, gold: estate.gold },
+      awayCount: away.size,
+      expeditions: exp.outcomes,
+      lostAbroad,
       upkeep,
       recovered,
       stillInjured,

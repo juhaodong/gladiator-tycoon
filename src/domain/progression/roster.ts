@@ -188,8 +188,13 @@ export function isListed(listings: readonly FighterListing[] | undefined, id: st
 export function deployable(
   fighters: readonly Fighter[],
   listings: readonly FighterListing[] | undefined,
+  /** 正在远征、人不在院里的。派出去就打不了赛程 —— 那正是远征的代价。 */
+  away?: ReadonlySet<string>,
 ): Fighter[] {
   return fighters.filter(
-    (f) => (f.status === 'healthy' || f.status === 'crippled') && !isListed(listings, f.id),
+    (f) =>
+      (f.status === 'healthy' || f.status === 'crippled') &&
+      !isListed(listings, f.id) &&
+      !away?.has(f.id),
   )
 }

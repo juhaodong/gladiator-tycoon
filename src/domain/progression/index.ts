@@ -51,6 +51,25 @@ export {
 export { marketStock, marketPrice, checkBuy, type MarketSlot, type BuyCheck } from './market'
 export { buildLedger, type Ledger, type LedgerLine, type LedgerInput } from './ledger'
 export {
+  awayFighterIds,
+  squadQuality,
+  checkExpedition,
+  startExpedition,
+  resolveExpeditions,
+  projectExpedition,
+  type ActiveExpedition,
+  type ExpeditionCheck,
+  type ExpeditionOutcome,
+} from './expedition'
+export {
+  estateAt,
+  estateState,
+  quoteEstate,
+  upgradedEstate,
+  type EstateState,
+  type EstateQuote,
+} from './estate'
+export {
   generateDaySchedule,
   upcomingCalendar,
   checkEligibility,

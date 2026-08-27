@@ -7,6 +7,7 @@
 import { Button } from '../components/Button'
 import { SEASON_DAYS, TOURNAMENTS, type MatchTier } from '../data/tournaments'
 import {
+  awayFighterIds,
   checkEligibility,
   generateDaySchedule,
   seasonDay,
@@ -57,6 +58,7 @@ export function CalendarPage() {
   const season = seasonOf(today)
   const seasonStart = today - sd + 1 // 本赛季第 1 天的 dayIndex
   const played = save.playedMatchIds ?? []
+  const away = awayFighterIds(save.expeditions)
 
   const cells = Array.from({ length: SEASON_DAYS }, (_, i) => {
     const dayIndex = seasonStart + i
@@ -73,7 +75,7 @@ export function CalendarPage() {
 
   /** 未来的场次只看门槛；今天的还要看打过没。 */
   function gateOf(m: ScheduledMatch, isToday: boolean) {
-    const el = checkEligibility(m, save!.manager, save!.fighters, played, save!.listings)
+    const el = checkEligibility(m, save!.manager, save!.fighters, played, save!.listings, away)
     const reasons = isToday ? el.reasons : el.reasons.filter((r) => !r.includes('已经打过'))
     return { open: reasons.length === 0, reasons }
   }

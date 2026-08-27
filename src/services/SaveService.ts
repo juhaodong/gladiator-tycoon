@@ -9,8 +9,12 @@ import {
   barracksState,
   brokerPrice,
   makeListing,
+  awayFighterIds,
+  checkExpedition,
+  quoteEstate,
   quoteUpgrade,
   repay as repayPure,
+  startExpedition,
   startingFacilities,
   upgraded,
   type BattleSettlement,
@@ -18,6 +22,7 @@ import {
   type Debt,
 } from '../domain/progression'
 import { FACILITIES, type FacilityKey } from '../data/facilities'
+import { EXPEDITIONS, type ExpeditionKind } from '../data/expeditions'
 import { BARRACKS_TIERS, type AskKey } from '../data/roster'
 import { Rng, hashSeed } from '../domain/rng'
 import type { Fighter } from '../models/Fighter'
@@ -133,12 +138,13 @@ export class SaveService {
     save: Save,
     spawnFighter: () => Fighter,
   ): Promise<{ save: Save; report: DailyReport }> {
-    const { manager, fighters, listings, debt, report } = advanceDayPure({
+    const { manager, fighters, listings, debt, expeditions, report } = advanceDayPure({
       manager: save.manager,
       fighters: save.fighters,
       facilities: save.facilities,
       listings: save.listings,
       debt: save.debt,
+      expeditions: save.expeditions,
       rng: new Rng(hashSeed(`day:${save.ownerId}:${save.manager.dayIndex}`)),
       spawnFighter,
     })
@@ -149,6 +155,7 @@ export class SaveService {
         manager,
         fighters: [...fighters],
         listings: [...listings],
+        expeditions: [...expeditions],
         playedMatchIds: [],
         boughtMarketIds: [],
       },
@@ -215,6 +222,42 @@ export class SaveService {
   }
 
   /** 扩建宿舍，多几张床。 */
+  /** 扩建庄园 —— 生活用品的唯一产地。 */
+  async expandEstate(save: Save): Promise<Save> {
+    const q = quoteEstate(save.manager.estateTier, save.manager.gold)
+    if (!q.ok || !q.next) throw new Error(q.reason ?? '田产已经到顶了')
+    const out: Save = {
+      ...save,
+      manager: {
+        ...save.manager,
+        estateTier: (save.manager.estateTier ?? 0) + 1,
+        gold: save.manager.gold - q.cost,
+      },
+    }
+    await this.repo.upsert(out)
+    return out
+  }
+
+  /** 派一支队伍出远门。人不在院里就打不了赛程 —— 那正是这件事的代价。 */
+  async sendExpedition(
+    save: Save,
+    kind: ExpeditionKind,
+    fighterIds: readonly string[],
+  ): Promise<Save> {
+    const squad = save.fighters.filter((f) => fighterIds.includes(f.id))
+    const gate = checkExpedition({
+      def: EXPEDITIONS[kind],
+      squad,
+      influence: save.manager.influence,
+      away: awayFighterIds(save.expeditions),
+    })
+    if (!gate.ok) throw new Error(gate.reasons.join('；'))
+    const exp = startExpedition({ kind, fighterIds, dayIndex: save.manager.dayIndex })
+    const out: Save = { ...save, expeditions: [...(save.expeditions ?? []), exp] }
+    await this.repo.upsert(out)
+    return out
+  }
+
   async expandBarracks(save: Save): Promise<Save> {
     const tier = save.manager.barracksTier ?? 0
     const next = BARRACKS_TIERS[tier + 1]

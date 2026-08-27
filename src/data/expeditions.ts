@@ -1,0 +1,104 @@
+// 远征：把斗士派出去，换回粮草。[补全] —— docs 里没有这一块。
+//
+// 它解决的是和庄园同一个问题（生活用品没有入口），但走的是**另一条路**：
+//   庄园  用金币换稳定产出 —— 建好就不用管，是资本
+//   远征  用**斗士的时间**换产出 —— 每次都要挑人，是决策
+//
+// 决策在哪里：派出去的人不在院里，**打不了今天的赛程**。
+// 于是「这三个人是去打月度锦标，还是去边境驮两百份粮回来」成为一个真问题。
+// 反过来他们在外面也**不吃你的存货**（就地就食），所以派人出去当天就在省钱。
+//
+// 风险是分档的。护商几乎不会死人，劫掠会。这不是随机惩罚 ——
+// 高回报的那条路本来就该赔得起人，否则玩家永远只选最安全的一档。
+
+export type ExpeditionKind = 'escort' | 'garrison' | 'raid'
+
+export interface ExpeditionDef {
+  kind: ExpeditionKind
+  label: string
+  blurb: string
+  /** 去几天。第 N 天派出，第 N + days 天回来。 */
+  days: number
+  /** 要派几个人。少一个都不行 —— 凑不齐就是凑不齐。 */
+  squadSize: number
+  /** 每人每天带回多少生活用品（会按队伍素质浮动） */
+  lifestockPerHeadDay: number
+  /** 每人每天带回多少金币 */
+  goldPerHeadDay: number
+  /** 回来时每人涨多少影响力 / 声望 */
+  influence: number
+  prestige: number
+  /** 每人受伤的概率 */
+  injuryChance: number
+  /** 每人死掉的概率。**在受伤判定之外单独掷** —— 远征会死人。 */
+  deathChance: number
+  /** 门槛：低于这个影响力接不到这趟差事 */
+  minInfluence: number
+}
+
+export const EXPEDITIONS: Record<ExpeditionKind, ExpeditionDef> = {
+  escort: {
+    kind: 'escort',
+    label: '护商',
+    blurb: '跟着商队走一趟。路上多半太平，报酬也就那样。',
+    days: 3,
+    squadSize: 2,
+    lifestockPerHeadDay: 9,
+    goldPerHeadDay: 12,
+    influence: 1,
+    prestige: 0,
+    injuryChance: 0.06,
+    deathChance: 0,
+    minInfluence: 0,
+  },
+  garrison: {
+    kind: 'garrison',
+    label: '戍边',
+    blurb: '替军团守一段墙。粮草管够，回来城里也记你一笔人情。',
+    days: 6,
+    squadSize: 3,
+    lifestockPerHeadDay: 14,
+    goldPerHeadDay: 6,
+    influence: 4,
+    prestige: 2,
+    injuryChance: 0.14,
+    deathChance: 0.02,
+    minInfluence: 40,
+  },
+  raid: {
+    kind: 'raid',
+    label: '劫掠',
+    blurb: '往边墙外走。带回来的都是别人的，回不来的也不止一个。',
+    days: 4,
+    squadSize: 4,
+    lifestockPerHeadDay: 22,
+    goldPerHeadDay: 30,
+    influence: 2,
+    prestige: 5,
+    injuryChance: 0.3,
+    deathChance: 0.09,
+    minInfluence: 90,
+  },
+}
+
+export const EXPEDITION_ORDER: readonly ExpeditionKind[] = ['escort', 'garrison', 'raid']
+
+/**
+ * 队伍素质对收成的加权。
+ *
+ * 拿队伍六维均值和这个基准比：正好等于基准就是 1.0 倍。
+ * 上下限卡在 0.6 ~ 1.6 —— 派精锐去驮粮该有回报，但不能让强队把这条线玩成印钞机。
+ */
+export const SQUAD_QUALITY = {
+  /**
+   * 基准值：六维均值正好等于它就是 1.0 倍。
+   *
+   * 定 9 是照着**实际能派出去的人**定的，不是照着理想队伍定的。
+   * 普通斗士的 baseProperty 是 5（六维大致 2~8），优秀 10，一队常见货色
+   * 均值也就 7 上下 —— 基准放 14 的话所有早期队伍都贴在 0.6 的地板上，
+   * 「挑谁去」就不再是一个选择了。
+   */
+  baseline: 9,
+  min: 0.6,
+  max: 1.6,
+} as const

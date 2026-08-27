@@ -4,7 +4,7 @@
 // 打过的盖一个血红的「已」章。docs/00 §美术与基调 把羊皮纸留给
 // 「被人书写的物件」—— 赛事邀约正是其一。
 
-import { checkEligibility, type ScheduledMatch } from '../domain/progression'
+import { awayFighterIds, checkEligibility, type ScheduledMatch } from '../domain/progression'
 import type { MatchTier } from '../data/tournaments'
 import type { Save } from '../models/Save'
 
@@ -30,6 +30,7 @@ interface Props {
 
 export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
   const played = save.playedMatchIds ?? []
+  const away = awayFighterIds(save.expeditions)
 
   return (
     <div
@@ -40,7 +41,7 @@ export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
       }
     >
       {matches.map((m) => {
-        const el = checkEligibility(m, save.manager, save.fighters, played, save.listings)
+        const el = checkEligibility(m, save.manager, save.fighters, played, save.listings, away)
         const done = played.includes(m.id)
         const seal = SEAL[m.tier]
         const big = m.tier !== 'daily'
