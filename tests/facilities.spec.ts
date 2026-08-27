@@ -2,7 +2,9 @@
 
 import { describe, expect, it } from 'vitest'
 
+import { GAME_CONSTANTS } from '../src/data/constants'
 import { FACILITIES, FACILITY_ORDER } from '../src/data/facilities'
+import { TOURNAMENTS } from '../src/data/tournaments'
 import { generateFighter } from '../src/domain/fighter/generate'
 import {
   advanceDay,
@@ -84,6 +86,30 @@ describe('设施表', () => {
     const up = dailyUpkeep(startingFacilities())
     expect(up.gold).toBe(FACILITIES.arena.tiers[0].gold)
     expect(up.lines).toHaveLength(1)
+  })
+
+  it('没有哪一处的维护费离谱到压过其余所有设施', () => {
+    // 医疗房曾经是 −250/−250，是其它设施的十倍，一栋房子的口粮顶十二个斗士。
+    // 接进收工结算才发现，玩家第 9 天就破产。
+    // 妓院除外 —— 它的设计就是「拿物资换钱」，−100 生活用品是有意的
+    const all = FACILITY_ORDER.filter((k) => !FACILITIES[k].optIn).map(
+      (k) => FACILITIES[k].tiers[0],
+    )
+    const golds = all.map((t) => Math.abs(Math.min(0, t.gold)))
+    const stocks = all.map((t) => Math.abs(Math.min(0, t.lifestock)))
+    const worst = Math.max(...golds)
+    const rest = golds.reduce((a, b) => a + b, 0) - worst
+    expect(worst).toBeLessThan(rest) // 最贵的一处不该超过其余所有加起来
+    expect(Math.max(...stocks)).toBeLessThanOrEqual(60)
+  })
+
+  it('厨房省下的口粮不该少于它自己吃掉的', () => {
+    // 原数是 −100 生活用品/日，而它省的是「全员口粮的 20%」——
+    // 十二个人一天才吃 24，省 5 花 100，这个设施永远不值得建。
+    const kitchen = FACILITIES.kitchen.tiers[0]
+    const bigRoster = 20
+    const saved = bigRoster * GAME_CONSTANTS.LIFESTOCK_COST_PER_FIGHTER_DAY * 0.2
+    expect(Math.abs(kitchen.lifestock)).toBeLessThan(saved * 3)
   })
 
   it('妓院是唯一挣钱的设施', () => {
@@ -189,16 +215,17 @@ describe('收工时真的在花钱', () => {
   it('设施维护从金币里扣，简报里逐条列出', () => {
     const facilities: FacilityLevels = { arena: 1, infirmary: 1 }
     const { manager: m, report } = advanceDay(day(manager(), roster(3), facilities))
-    // 竞技场 −30 + 医疗房 −250
-    expect(report.upkeep.gold).toBe(-280)
+    // 断言用表里的数算，别把余额写死 —— 调平衡时不该连带改测试
+    const expected = FACILITIES.arena.tiers[0].gold + FACILITIES.infirmary.tiers[0].gold
+    expect(report.upkeep.gold).toBe(expected)
     expect(report.upkeep.lines).toHaveLength(2)
-    expect(m.gold).toBe(5000 - 280)
+    expect(m.gold).toBe(5000 + expected)
   })
 
   it('医疗房也吃生活用品', () => {
     const { manager: m } = advanceDay(day(manager(), roster(3), { infirmary: 1 }))
-    // 3 人吃 6 + 医疗房 250
-    expect(m.lifestock).toBe(500 - 6 - 250)
+    const food = 3 * GAME_CONSTANTS.LIFESTOCK_COST_PER_FIGHTER_DAY
+    expect(m.lifestock).toBe(500 - food + FACILITIES.infirmary.tiers[0].lifestock)
   })
 
   it('什么都没建的话，只有斗士吃喝', () => {
@@ -250,27 +277,21 @@ describe('经济平衡：设施接上之后 day 7 仍然不破产', () => {
     expect(fighters.filter((f) => f.status === 'healthy')).toHaveLength(3)
   })
 
-  it('反例：开局就把六处全建起来会破产 —— 这就是不能默认全给的原因', () => {
-    const all: FacilityLevels = {
-      arena: 1,
-      seating: 1,
-      training: 1,
-      infirmary: 1,
-      smithy: 1,
-      kitchen: 1,
-    }
-    const up = dailyUpkeep(all)
-    expect(up.gold).toBeLessThan(-500)
+  it('六处全建起来是养不起的 —— 这就是不能默认全给的原因', () => {
+    // 这两条是**设计不变量**，不是当下的数字。调平衡时它们应该继续成立，
+    // 所以断言写成「和收入比」，而不是写死某个余额 ——
+    // 上一版就是写死了 −530 和「第 10 天破产」，一调数值整条测试就废了。
+    const keys = ['arena', 'seating', 'training', 'infirmary', 'smithy', 'kitchen'] as const
+    const all: FacilityLevels = Object.fromEntries(keys.map((k) => [k, 1]))
 
-    // 5000 起步、每日 −530，第 10 天见底
-    let m = manager()
-    const fs = roster(3)
-    let brokeOn = 0
-    for (let d = 1; d <= 12 && !brokeOn; d++) {
-      m = advanceDay(day(m, fs, all)).manager
-      if (m.gold < 0) brokeOn = d
-    }
-    expect(brokeOn).toBeGreaterThan(0)
-    expect(brokeOn).toBeLessThanOrEqual(10)
+    // 真正的不变量只有一条：**全开之后，每日维护高于每天赢一场小赛的平均收入**。
+    // 也就是说抢建六处之后光靠小赛养不活，必须往上打更高档次 —— 这才是设计意图。
+    //
+    // （原本还想断言「开局的钱不够全建」，但那不成立：六处一共 2300，
+    //  开局有 5000，玩家确实可以第一天全建起来。那是一个允许的坏选择，
+    //  由维护费来惩罚，不该靠价格挡住。为了让测试通过去编一个门槛是本末倒置。）
+    const daily = TOURNAMENTS.daily
+    const avgWin = (daily.goldWinMin + daily.goldWinMax) / 2
+    expect(Math.abs(dailyUpkeep(all).gold)).toBeGreaterThan(avgWin)
   })
 })

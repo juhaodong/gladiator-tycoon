@@ -103,14 +103,17 @@ export const FACILITIES: Record<FacilityKey, FacilityDef> = {
     name: '医疗房',
     en: 'Infirmary',
     blurb: '七张床，五级医师。伤员在这里躺着等好。',
+    // 维护费不是 docs 的原数。docs/05 §3 写的是 −250/−250，接进来之后
+    // 明显不在一个量级 —— 一栋房子的口粮是全体十二个斗士的十倍。
+    // 当笔误处理，见 docs/99 §7.15。
     startingLevel: 0,
     tiers: [
-      { effect: '伤员每日恢复 +10 hp', gold: -250, lifestock: -250, cost: 800 },
-      { effect: '每日 +20 hp；20% 概率治愈残疾', gold: -250, lifestock: -250, cost: 1000 },
+      { effect: '伤员每日恢复 +10 hp', gold: -40, lifestock: -30, cost: 800 },
+      { effect: '每日 +20 hp；20% 概率治愈残疾', gold: -70, lifestock: -50, cost: 1000 },
       {
         effect: '每日 +30 hp；50% 治愈；hp≤0 时有 10% 不死',
-        gold: -250,
-        lifestock: -250,
+        gold: -110,
+        lifestock: -80,
         cost: 3000,
       },
     ],
@@ -132,11 +135,13 @@ export const FACILITIES: Record<FacilityKey, FacilityDef> = {
     name: '厨房',
     en: 'Kitchen',
     blurb: '喂饱一屋子人。吃得好，伤也好得快。',
+    // docs 原数 −100 生活用品/日，但它省下的是「口粮的 20%」——
+    // 十二个斗士一天才吃 24，省 5 却要花 100，自相矛盾。见 docs/99 §7.15。
     startingLevel: 0,
     tiers: [
-      { effect: '斗士食物消耗 −20%', gold: -100, lifestock: -100, cost: 300 },
-      { effect: '消耗 −40%；战后回 +5 hp', gold: -100, lifestock: -100, cost: 400 },
-      { effect: '消耗 −60%；战前自动 +10 hp', gold: -100, lifestock: -100, cost: 1200 },
+      { effect: '斗士食物消耗 −20%', gold: -40, lifestock: -10, cost: 300 },
+      { effect: '消耗 −40%；战后回 +5 hp', gold: -70, lifestock: -15, cost: 400 },
+      { effect: '消耗 −60%；战前自动 +10 hp', gold: -110, lifestock: -20, cost: 1200 },
     ],
   },
   brothel: {
