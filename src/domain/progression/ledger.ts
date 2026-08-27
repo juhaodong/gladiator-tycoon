@@ -114,11 +114,14 @@ export function buildLedger(input: LedgerInput): Ledger {
   // 设施逐条列出来 —— 「维护费 −60」不告诉玩家该拆哪一间
   for (const l of upkeep.lines) {
     if (l.gold === 0) continue
+    const notes: string[] = []
+    if (l.lifestock !== 0) notes.push(`另耗 ${-l.lifestock} 生活用品`)
+    if (l.influence !== 0) notes.push(`另产 ${l.influence} 影响力`)
     lines.push({
       key: `fac:${l.key}`,
       label: l.name,
       gold: l.gold,
-      note: l.lifestock !== 0 ? `另耗 ${-l.lifestock} 生活用品` : undefined,
+      note: notes.length > 0 ? notes.join(' · ') : undefined,
     })
   }
 

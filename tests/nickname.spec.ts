@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest'
 
+import { GIVEN_NAMES } from '../src/data/names'
 import { EPITHET_MODIFIERS, EPITHET_NOUNS } from '../src/data/nicknames'
 import { generateFighter } from '../src/domain/fighter/generate'
 import {
@@ -94,5 +95,28 @@ describe('定语不能断言身体事实', () => {
     for (const m of EPITHET_MODIFIERS) {
       for (const b of banned) expect(m).not.toContain(b)
     }
+  })
+})
+
+describe('避免重名', () => {
+  it('抽到的名字会绕开名册上已有的', () => {
+    const taken = new Set(GIVEN_NAMES.slice(0, 90))
+    const rng = new Rng(5)
+    for (let i = 0; i < 50; i++) {
+      const f = generateFighter(rng, { avoidNames: taken })
+      expect(taken.has(f.name)).toBe(false)
+    }
+  })
+
+  it('池子被占满时允许重名 —— 那时候玩家有一百个斗士，是他自找的', () => {
+    const all = new Set(GIVEN_NAMES)
+    const f = generateFighter(new Rng(5), { avoidNames: all })
+    expect(GIVEN_NAMES).toContain(f.name)
+  })
+
+  it('不传 avoidNames 时行为不变 —— 推导出来的摊子不能跟着名册变', () => {
+    const a = generateFighter(new Rng(77))
+    const b = generateFighter(new Rng(77))
+    expect(a.name).toBe(b.name)
   })
 })

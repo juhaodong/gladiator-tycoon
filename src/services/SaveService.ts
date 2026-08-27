@@ -30,6 +30,7 @@ import type { Fighter } from '../models/Fighter'
 import type { Save } from '../models/Save'
 import { SAVE_SCHEMA_VERSION } from '../models/Save'
 import type { SaveRepository } from '../repositories/SaveRepository'
+import { rosterNames } from './RecruitService'
 
 export function emptySave(ownerId: string, managerName: string): Save {
   const now = Date.now()
@@ -147,10 +148,24 @@ export class SaveService {
       debt: save.debt,
       expeditions: save.expeditions,
       rng: new Rng(hashSeed(`day:${save.ownerId}:${save.manager.dayIndex}`)),
-      spawnFighter,
+      // 「神秘陌生人」也要避开重名。调用方传进来的闭包不认识名册，在这儿补上。
+      spawnFighter: () => {
+        const f = spawnFighter()
+        const taken = rosterNames(save)
+        if (!taken.has(f.name)) return f
+        return generateFighter(new Rng(randomSeed()), {
+          rare: f.rare,
+          recruitedAt: save.manager.dayIndex,
+          avoidNames: taken,
+        })
+      },
       // 俘虏走和招募一样的生成器，只是稀有度由远征那边定
       spawnCaptive: (rare) =>
-        generateFighter(new Rng(randomSeed()), { rare, recruitedAt: save.manager.dayIndex }),
+        generateFighter(new Rng(randomSeed()), {
+          rare,
+          recruitedAt: save.manager.dayIndex,
+          avoidNames: rosterNames(save),
+        }),
       freeBeds: barracksOf(save).free,
     })
     // 新的一天，昨天打过的场次记录作废

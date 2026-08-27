@@ -29,6 +29,7 @@ const EMPTY_FIGHTERS: readonly FighterMark[] = []
 
 export function BattlePage() {
   const battle = useSaveStore((s) => s.battleSession)
+  const pendingFallen = useSaveStore((s) => s.pendingFallen)
   const save = useSaveStore((s) => s.save)
   const clearBattle = useSaveStore((s) => s.clearBattle)
   const buryFallen = useSaveStore((s) => s.buryFallen)
@@ -66,15 +67,17 @@ export function BattlePage() {
   }, [initialFighters])
 
   // 讣告队列的队首。战斗结束弹窗关掉之后才开始一封封送。
-  const nextFallen = endModalDismissed ? battle?.fallen[0] : undefined
+  const nextFallen = endModalDismissed ? pendingFallen[0] : undefined
 
   useEffect(() => {
     if (!endModalDismissed) return
     if (!battle || battle.running) return
-    if (battle.fallen.length > 0) return
+    if (pendingFallen.length > 0) return
     clearBattle()
     navigate('home')
-  }, [endModalDismissed, battle, clearBattle, navigate])
+    // pendingFallen.length 必须在依赖里：埋完最后一封讣告队列才空，
+    // 而「队列空了」正是这个 effect 该回主页的时机。漏掉它就卡在战斗页。
+  }, [endModalDismissed, battle, pendingFallen.length, clearBattle, navigate])
 
   // 红方最近一句话 —— 结束弹窗把它当 NPC 的绝唱
   const enemyLastLine = useMemo(() => {
@@ -247,7 +250,7 @@ export function BattlePage() {
           }
           onClose={() => {
             setEndModalDismissed(true)
-            if (battle.fallen.length === 0) {
+            if (pendingFallen.length === 0) {
               clearBattle()
               navigate('home')
             }
@@ -262,7 +265,7 @@ export function BattlePage() {
       {nextFallen && save && (
         <DeathLetterModal
           fallen={nextFallen}
-          remaining={battle.fallen.length - 1}
+          remaining={pendingFallen.length - 1}
           canAffordFuneral={canAffordFuneral(save)}
           onFuneral={() => void buryFallen(true)}
           onDismiss={() => void buryFallen(false)}

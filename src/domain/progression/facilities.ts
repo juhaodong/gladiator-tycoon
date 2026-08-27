@@ -49,12 +49,16 @@ export interface UpkeepLine {
   name: string
   gold: number
   lifestock: number
+  /** 这一处每日产出的影响力。目前只有妓院非零。 */
+  influence: number
 }
 
 export interface Upkeep {
   /** 净额。支出为负，妓院那种能挣钱的为正。 */
   gold: number
   lifestock: number
+  /** 设施每日产出的影响力合计。 */
+  influence: number
   lines: readonly UpkeepLine[]
 }
 
@@ -68,17 +72,46 @@ export function dailyUpkeep(levels: FacilityLevels | undefined): Upkeep {
   const lines: UpkeepLine[] = []
   let gold = 0
   let lifestock = 0
+  let influence = 0
 
   for (const key of FACILITY_ORDER) {
     const tier = tierOf(levels, key)
     if (!tier) continue
-    if (tier.gold === 0 && tier.lifestock === 0) continue
+    const inf = tier.influence ?? 0
+    if (tier.gold === 0 && tier.lifestock === 0 && inf === 0) continue
     gold += tier.gold
     lifestock += tier.lifestock
-    lines.push({ key, name: FACILITIES[key].name, gold: tier.gold, lifestock: tier.lifestock })
+    influence += inf
+    lines.push({
+      key,
+      name: FACILITIES[key].name,
+      gold: tier.gold,
+      lifestock: tier.lifestock,
+      influence: inf,
+    })
   }
 
-  return { gold, lifestock, lines }
+  return { gold, lifestock, influence, lines }
+}
+
+/**
+ * 掷一次「贵客赞助」。只有妓院 L3 有，docs/05 §3.7。
+ *
+ * 为什么是随机而不是固定日收入：固定的话它就只是「+X 金币」，
+ * 和别的设施没有区别。偶发的大额才有「今晚来了个大人物」的味道 ——
+ * 而那正是这处设施该给的东西。
+ */
+export function rollPatron(
+  levels: FacilityLevels | undefined,
+  rng: { next(): number; int(min: number, max: number): number },
+): number {
+  for (const key of FACILITY_ORDER) {
+    const tier = tierOf(levels, key)
+    if (!tier?.patronChance) continue
+    if (rng.next() >= tier.patronChance) continue
+    return rng.int(tier.patronGoldMin ?? 0, tier.patronGoldMax ?? 0)
+  }
+  return 0
 }
 
 export interface UpgradeQuote {

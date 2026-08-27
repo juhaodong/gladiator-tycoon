@@ -44,6 +44,12 @@ export interface ExpeditionDef {
    * 护商为 0：跟着商队走的人不抓人。
    */
   captiveChance: number
+  /**
+   * 没能回来的人，讣告上写哪一句。
+   * 战斗阵亡有致命一击那句纪事可写，远征没有 —— 没人看见他是怎么没的，
+   * 这本身就是远征该有的味道。
+   */
+  deathLine: string
 }
 
 export const EXPEDITIONS: Record<ExpeditionKind, ExpeditionDef> = {
@@ -61,6 +67,7 @@ export const EXPEDITIONS: Record<ExpeditionKind, ExpeditionDef> = {
     deathChance: 0,
     minInfluence: 0,
     captiveChance: 0,
+    deathLine: '商队回来了，清点人数时少了一个。没人说得清是在哪一段路上。',
   },
   garrison: {
     kind: 'garrison',
@@ -77,6 +84,7 @@ export const EXPEDITIONS: Record<ExpeditionKind, ExpeditionDef> = {
     minInfluence: 40,
     // 边境上抓到的多半是逃兵和越境的，不成建制
     captiveChance: 0.12,
+    deathLine: '换防的名册上划掉了这个名字。军团只说「阵亡」，没有别的。',
   },
   raid: {
     kind: 'raid',
@@ -92,6 +100,7 @@ export const EXPEDITIONS: Record<ExpeditionKind, ExpeditionDef> = {
     deathChance: 0.09,
     minInfluence: 90,
     captiveChance: 0.45,
+    deathLine: '队伍从墙外回来时是少了人的。没人回头去找，那边不能回头。',
   },
 }
 

@@ -26,8 +26,6 @@ interface BattleSession {
   settlement?: BattleSettlement
   /** 本场打上去的社会地位新等级；没升级则 undefined */
   statusUp?: number
-  /** 本场阵亡的己方斗士 —— 讣告队列 */
-  fallen: readonly FallenFighter[]
   /** 蓝/红方原始 roster — 用于 BattlePage 即使战斗未结束也能渲染初始状态 */
   blueRoster: readonly Fighter[]
   redRoster: readonly Fighter[]
@@ -45,6 +43,13 @@ interface SaveState {
   battleSession?: BattleSession
   /** 最近一次"收工"的当日简报（主页用，点掉即消失） */
   lastDailyReport?: DailyReport
+  /**
+   * 待办的讣告队列。**战斗阵亡与远征阵亡共用这一个** ——
+   * 它原本挂在 battleSession 上，于是日推进里死掉的人够不着它，
+   * 远征只能在简报里报个名字。死在墙外和死在沙地上一样值得一封信。
+   * 见 docs/99 §7.22。
+   */
+  pendingFallen: readonly FallenFighter[]
   /** 日推进正在写盘 */
   advancingDay: boolean
 
@@ -106,6 +111,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
   save: null,
   loading: false,
   advancingDay: false,
+  pendingFallen: [],
 
   async loadFor(ownerId, managerName) {
     set({ loading: true, error: undefined })
@@ -173,7 +179,12 @@ export const useSaveStore = create<SaveState>((set, get) => ({
       const { save: next, report } = await saveService.advanceDay(save, () =>
         generateFighter(new Rng(randomSeed())),
       )
-      set({ save: next, lastDailyReport: report, advancingDay: false })
+      set({
+        save: next,
+        lastDailyReport: report,
+        advancingDay: false,
+        pendingFallen: [...get().pendingFallen, ...report.lostAbroad],
+      })
     } catch (e) {
       set({ advancingDay: false, error: (e as Error).message })
     }
@@ -292,8 +303,8 @@ export const useSaveStore = create<SaveState>((set, get) => ({
   },
 
   async buryFallen(withFuneral) {
-    const { save, battleSession } = get()
-    if (!save || !battleSession || battleSession.fallen.length === 0) return
+    const { save, pendingFallen } = get()
+    if (!save || pendingFallen.length === 0) return
     let next = save
     if (withFuneral) {
       try {
@@ -303,10 +314,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
         return
       }
     }
-    set({
-      save: next,
-      battleSession: { ...battleSession, fallen: battleSession.fallen.slice(1) },
-    })
+    set({ save: next, pendingFallen: pendingFallen.slice(1) })
   },
 
   async startMatch(match, blueIds) {
@@ -322,7 +330,6 @@ export const useSaveStore = create<SaveState>((set, get) => ({
         events: [],
         blueRoster,
         redRoster: red,
-        fallen: [],
         running: true,
       },
     })
@@ -364,9 +371,10 @@ export const useSaveStore = create<SaveState>((set, get) => ({
             replay,
             settlement,
             statusUp,
-            fallen,
             running: false,
           },
+          // 讣告进全局队列 —— 和远征阵亡共用同一条
+          pendingFallen: [...get().pendingFallen, ...fallen],
         })
       } else {
         set({ save: nextSave })

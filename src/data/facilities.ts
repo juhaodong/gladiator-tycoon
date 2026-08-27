@@ -24,6 +24,18 @@ export interface FacilityTier {
   /** 每日维护：正数是收入，负数是支出 */
   gold: number
   lifestock: number
+  /**
+   * 每日产出的影响力。目前只有妓院有 —— 见 docs/99 §7.21。
+   * 不填就是 0。
+   */
+  influence?: number
+  /**
+   * 每日触发一次「贵客赞助」的概率与额度。只有妓院 L3 有。
+   * docs/05 §3.7 的 L3 写着「偶尔触发大额捐赠」。
+   */
+  patronChance?: number
+  patronGoldMin?: number
+  patronGoldMax?: number
   /** 升到这一级要花多少（L1 是初建成本） */
   cost: number
 }
@@ -148,13 +160,36 @@ export const FACILITIES: Record<FacilityKey, FacilityDef> = {
     key: 'brothel',
     name: '妓院',
     en: 'Brothel',
-    blurb: '来钱最快的一处，也最费物资。',
+    // 它不再是「来钱最快的一处」—— 那句话本身就是那个陷阱的一部分。
+    // 现在它卖的是人脉：城里说得上话的人晚上都在这儿。
+    blurb: '城里说得上话的人，晚上都在这儿。钱是顺带的。',
     startingLevel: 0,
     optIn: true,
     tiers: [
-      { effect: '每日 +70 金币；斗士士气微提升', gold: 70, lifestock: -100, cost: 500 },
-      { effect: '每日 +150 金币；解锁「特殊客人」事件', gold: 150, lifestock: -100, cost: 1500 },
-      { effect: '每日 +300 金币；解锁「贵客赞助」', gold: 300, lifestock: -100, cost: 3000 },
+      {
+        effect: '每日 +40 金币、+3 影响力',
+        gold: 40,
+        lifestock: -12,
+        influence: 3,
+        cost: 500,
+      },
+      {
+        effect: '每日 +90 金币、+7 影响力；开始有「特殊客人」上门',
+        gold: 90,
+        lifestock: -20,
+        influence: 7,
+        cost: 1500,
+      },
+      {
+        effect: '每日 +180 金币、+14 影响力；贵客偶尔会留下一笔赞助',
+        gold: 180,
+        lifestock: -30,
+        influence: 14,
+        patronChance: 0.12,
+        patronGoldMin: 400,
+        patronGoldMax: 1200,
+        cost: 3000,
+      },
     ],
   },
 }

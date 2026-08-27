@@ -12,6 +12,7 @@ import { useMemo, useState } from 'react'
 import { BankruptScreen } from '../components/BankruptScreen'
 import { Button } from '../components/Button'
 import { CalendarStamp } from '../components/CalendarStamp'
+import { DeathLetterModal } from '../components/DeathLetterModal'
 import { DebtTablet } from '../components/DebtTablet'
 import { EstateDialog } from '../components/EstateDialog'
 import { ExpeditionDialog } from '../components/ExpeditionDialog'
@@ -38,7 +39,7 @@ import {
   seasonOf,
   socialStatusTitle,
 } from '../domain/progression'
-import { barracksOf } from '../services/SaveService'
+import { barracksOf, canAffordFuneral } from '../services/SaveService'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
 import { useAuthStore } from '../store/auth'
@@ -67,6 +68,8 @@ export function HomePage() {
   const expandBarracks = useSaveStore((s) => s.expandBarracks)
   const upgradeFacility = useSaveStore((s) => s.upgradeFacility)
   const repayDebt = useSaveStore((s) => s.repayDebt)
+  const pendingFallen = useSaveStore((s) => s.pendingFallen)
+  const buryFallen = useSaveStore((s) => s.buryFallen)
   const expandEstate = useSaveStore((s) => s.expandEstate)
   const sendExpedition = useSaveStore((s) => s.sendExpedition)
   const restart = useSaveStore((s) => s.restart)
@@ -283,6 +286,17 @@ export function HomePage() {
         </button>
       </div>
 
+      {/* 讣告排在最前：远征没回来的人也在这条队列里，死讯比日常账目要紧 */}
+      {pendingFallen.length > 0 && (
+        <DeathLetterModal
+          fallen={pendingFallen[0]}
+          remaining={pendingFallen.length - 1}
+          canAffordFuneral={canAffordFuneral(save)}
+          onFuneral={() => void buryFallen(true)}
+          onDismiss={() => void buryFallen(false)}
+        />
+      )}
+
       {showEstate && (
         <EstateDialog
           tier={manager.estateTier}
@@ -403,6 +417,11 @@ export function HomePage() {
                     。
                   </li>
                 )}
+                {dailyReport.patronGold > 0 && (
+                  <li className="text-ink-900">
+                    昨夜妓院来了位贵客，临走留下 {dailyReport.patronGold} 金币。
+                  </li>
+                )}
                 {dailyReport.recovered.length > 0 && (
                   <li>{dailyReport.recovered.join('、')} 伤愈归队。</li>
                 )}
@@ -480,7 +499,7 @@ export function HomePage() {
                       )}
                       {e.died.length > 0 && (
                         <div className="font-serif text-blood-700">
-                          {e.died.join('、')} 没有回来。
+                          {e.died.map((f) => f.name).join('、')} 没有回来。
                         </div>
                       )}
                     </div>

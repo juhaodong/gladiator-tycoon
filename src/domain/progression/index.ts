@@ -37,6 +37,7 @@ export {
   levelOf,
   tierOf,
   dailyUpkeep,
+  rollPatron,
   quoteUpgrade,
   upgraded,
   facilityList,

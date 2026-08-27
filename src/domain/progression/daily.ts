@@ -4,7 +4,9 @@
 
 import { GAME_CONSTANTS } from '../../data/constants'
 import { DAILY_SETTLEMENT } from '../../data/progression'
+import { EXPEDITIONS } from '../../data/expeditions'
 import type { RareType } from '../../data/rares'
+import type { FallenFighter } from '../../models/Battle'
 import type { Fighter } from '../../models/Fighter'
 import type { Manager } from '../../models/Manager'
 import type { Rng } from '../rng'
@@ -18,7 +20,13 @@ import {
   type ExpeditionOutcome,
 } from './expedition'
 import { rollDailyEvent, type DailyEventOutcome } from './events'
-import { dailyUpkeep, kitchenDiscount, type FacilityLevels, type Upkeep } from './facilities'
+import {
+  dailyUpkeep,
+  kitchenDiscount,
+  rollPatron,
+  type FacilityLevels,
+  type Upkeep,
+} from './facilities'
 import { resolveListings, type FighterListing, type ListingOutcome } from './roster'
 import { socialStatusFor } from './status'
 
@@ -32,16 +40,18 @@ export interface DailyReport {
   kitchenSaved: number
   /** 庄园今日产出的生活用品与它的开销 */
   estate: { name: string; lifestock: number; gold: number }
+  /** 妓院 L3 的「贵客赞助」，没触发就是 0 */
+  patronGold: number
   /** 今日在外远征、不吃存货的人数 */
   awayCount: number
   /** 今日回来的队伍带回了什么 */
   expeditions: readonly ExpeditionOutcome[]
   /**
-   * 没能回来的人。**已经从名册里移除了。**
-   * 战斗里的阵亡走 BattleService 的讣告队列（fallen），远征暂时只在简报里报名字 ——
-   * 讣告队列眼下挂在 battleSession 上，够不着这里。见 docs/99 §7.18。
+   * 没能回来的人，已经从名册里移除，**做成了讣告**。
+   * 和战斗阵亡进同一个队列（store 的 pendingFallen）—— 死在墙外和死在沙地上
+   * 一样值得一封信。见 docs/99 §7.22。
    */
-  lostAbroad: readonly string[]
+  lostAbroad: readonly FallenFighter[]
   /** 设施维护。gold 为负是支出，妓院那种能挣钱的为正。 */
   upkeep: Upkeep
   /** 今日康复归队的斗士名字 */
@@ -126,7 +136,13 @@ export function advanceDay(input: AdvanceDayInput): AdvanceDayOutput {
   // 庄园：生活用品**唯一**的入口。没有它这个资源就只有下水口。
   const estate = estateState(manager.estateTier)
 
-  const influenceGain = GAME_CONSTANTS.INFLUENCE_DAILY_GAIN
+  // 影响力：基础自然增长 + 设施产出（目前只有妓院）。
+  // 在此之前影响力也是「只有一个固定水龙头」—— 每天雷打不动 +3，
+  // 玩家没有任何办法加快它，而周赛和劫掠都卡着它。见 docs/99 §7.21。
+  const influenceGain = GAME_CONSTANTS.INFLUENCE_DAILY_GAIN + upkeep.influence
+
+  // 贵客赞助：偶发的大额，只有妓院 L3 有
+  const patronGold = rollPatron(facilities, input.rng)
 
   const recovered: string[] = []
   let stillInjured = 0
@@ -149,7 +165,7 @@ export function advanceDay(input: AdvanceDayInput): AdvanceDayOutput {
     ...manager,
     dayIndex: manager.dayIndex + 1,
     influence: manager.influence + influenceGain + exp.influence,
-    gold: manager.gold + upkeep.gold + estate.gold + exp.gold,
+    gold: manager.gold + upkeep.gold + estate.gold + exp.gold + patronGold,
     lifestock:
       manager.lifestock - lifestockCost + upkeep.lifestock + estate.lifestock + exp.lifestock,
     prestige: manager.prestige + exp.prestige,
@@ -158,7 +174,14 @@ export function advanceDay(input: AdvanceDayInput): AdvanceDayOutput {
   }
 
   // 远征阵亡的人在这里离开名册。和战斗阵亡一个口径：死了就不再占床、不再吃饭。
-  const lostAbroad = exp.outcomes.flatMap((o) => o.died)
+  const lostAbroad: FallenFighter[] = exp.outcomes.flatMap((o) =>
+    o.died.map((f) => ({
+      fighter: f,
+      dayIndex: manager.dayIndex + 1,
+      // 没有 killerName / weapon：**没人看见他是怎么没的**，那正是远征该有的味道
+      fatalLine: EXPEDITIONS[o.kind].deathLine,
+    })),
+  )
   if (lostAbroad.length > 0) {
     nextFighters = nextFighters.filter((f) => f.status !== 'dead')
   }
@@ -202,6 +225,7 @@ export function advanceDay(input: AdvanceDayInput): AdvanceDayOutput {
       lifestockCost,
       kitchenSaved,
       estate: { name: estate.def.name, lifestock: estate.lifestock, gold: estate.gold },
+      patronGold,
       awayCount: away.size,
       expeditions: exp.outcomes,
       lostAbroad,

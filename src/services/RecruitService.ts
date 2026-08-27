@@ -18,6 +18,13 @@ import type { Save } from '../models/Save'
 
 import type { SaveService } from './SaveService'
 
+/** 名册上已经在用的名字。招人时拿它避重名。 */
+export function rosterNames(save: Save): Set<string> {
+  return new Set(
+    save.fighters.filter((f) => f.status !== 'dead' && f.status !== 'retired').map((f) => f.name),
+  )
+}
+
 export class RecruitService {
   private saves: SaveService
 
@@ -47,7 +54,10 @@ export class RecruitService {
     if (!gate.ok) throw new Error(gate.reasons.join('；'))
     const seed = seedOverride ?? randomSeed()
     const rng = new Rng(seed)
-    const fighter = generateFighter(rng, { recruitedAt: save.manager.dayIndex })
+    const fighter = generateFighter(rng, {
+      recruitedAt: save.manager.dayIndex,
+      avoidNames: rosterNames(save),
+    })
     const next = await this.saves.addFighter(save, fighter)
     return { save: next, fighter }
   }

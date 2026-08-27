@@ -106,8 +106,11 @@ export interface ExpeditionOutcome {
   prestige: number
   /** 受伤回来的 */
   injured: readonly string[]
-  /** 没回来的 */
-  died: readonly string[]
+  /**
+   * 没回来的。**给整个 Fighter 而不只是名字** —— 讣告要写他的身世、战绩、绰号，
+   * 一个字符串写不出讣告。见 docs/99 §7.22。
+   */
+  died: readonly Fighter[]
   /** 押回来、进了名册的俘虏 */
   captives: readonly Fighter[]
   /**
@@ -190,11 +193,11 @@ export function resolveExpeditions(input: ResolveExpeditionsInput): ResolveExped
 
     const q = squadQuality(squad)
     const injured: string[] = []
-    const died: string[] = []
+    const died: Fighter[] = []
 
     for (const f of squad) {
       if (input.rng.next() < def.deathChance) {
-        died.push(f.name)
+        died.push({ ...f, status: 'dead' })
         continue
       }
       if (input.rng.next() < def.injuryChance) injured.push(f.name)
@@ -222,11 +225,12 @@ export function resolveExpeditions(input: ResolveExpeditionsInput): ResolveExped
     const gotLifestock = Math.round(survivors * def.days * def.lifestockPerHeadDay * q)
     const gotGold = Math.round(survivors * def.days * def.goldPerHeadDay * q)
 
+    // 按 id 匹配，不按名字 —— 名册里重名是常有的事，按名字会连坐
     const injuredSet = new Set(injured)
-    const diedSet = new Set(died)
+    const diedIds = new Set(died.map((f) => f.id))
     fighters = fighters.map((f) => {
       if (!exp.fighterIds.includes(f.id)) return f
-      if (diedSet.has(f.name)) return { ...f, status: 'dead' as const }
+      if (diedIds.has(f.id)) return { ...f, status: 'dead' as const }
       if (injuredSet.has(f.name)) return { ...f, status: 'injured' as const, injuryDaysLeft: 3 }
       return f
     })
