@@ -11,16 +11,20 @@ import { useMemo, useState } from 'react'
 
 import { BankruptScreen } from '../components/BankruptScreen'
 import { Button } from '../components/Button'
+import { CalendarStamp } from '../components/CalendarStamp'
 import { DebtTablet } from '../components/DebtTablet'
 import { FacilityDialog } from '../components/FacilityDialog'
+import { LedgerDialog } from '../components/LedgerDialog'
 import { LudusPlan, type PlotInfo } from '../components/LudusPlan'
 import { MatchDialog } from '../components/MatchDialog'
 import { ScheduleBoard } from '../components/ScheduleBoard'
+import { StatusBar } from '../components/StatusBar'
 import { LOAN } from '../data/debt'
 import { FACILITIES, FACILITY_ORDER, type FacilityKey } from '../data/facilities'
 import { RARES } from '../data/rares'
 import { SEASON_DAYS } from '../data/tournaments'
 import {
+  buildLedger,
   generateDaySchedule,
   levelOf,
   marketStock,
@@ -68,6 +72,7 @@ export function HomePage() {
   const [openFacility, setOpenFacility] = useState<FacilityKey | null>(null)
   const [openMatch, setOpenMatch] = useState<ScheduledMatch | null>(null)
   const [showSchedule, setShowSchedule] = useState(true)
+  const [showLedger, setShowLedger] = useState(false)
 
   const alive = useMemo(
     () => save?.fighters.filter((f) => f.status !== 'dead' && f.status !== 'retired') ?? [],
@@ -159,38 +164,24 @@ export function HomePage() {
       </button>
 
       {/* ── 右上：资源 ─────────────────────────────── */}
-      <div className="absolute right-5 top-5 z-20 flex items-end gap-5 rounded-sm bg-sand-950/70 px-4 py-2 backdrop-blur-sm">
-        <Coin label="金币" value={manager.gold} accent="text-bronze-400" />
-        <Coin
-          label="声望"
-          value={manager.prestige}
-          accent="text-parchment-100"
-          sub={toNext === null ? '顶格' : `差 ${toNext}`}
-        />
-        <Coin label="影响力" value={manager.influence} accent="text-parchment-100" />
-        <Coin
-          label="生活用品"
-          value={manager.lifestock}
-          accent={manager.lifestock < 60 ? 'text-blood-400' : 'text-parchment-100'}
-        />
-        <button
-          onClick={() => void signOut()}
-          className="pb-1 text-[10px] text-ink-500 underline decoration-dotted hover:text-bronze-400"
-          title={user?.email ?? ''}
-        >
-          登出
-        </button>
-      </div>
+      <StatusBar
+        gold={manager.gold}
+        prestige={manager.prestige}
+        influence={manager.influence}
+        lifestock={manager.lifestock}
+        toNextStatus={toNext}
+        email={user?.email ?? undefined}
+        onSignOut={() => void signOut()}
+        onOpenLedger={() => setShowLedger(true)}
+      />
 
-      {/* ── 顶中：日子 ─────────────────────────────── */}
-      <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2 text-center">
-        <div className="font-serif text-3xl tracking-wider text-bronze-400 drop-shadow-[0_2px_6px_rgba(0,0,0,.95)]">
-          第 {seasonDay(manager.dayIndex)} 天
-        </div>
-        <div className="text-[10px] uppercase tracking-[0.3em] text-ink-300/70">
-          第 {seasonOf(manager.dayIndex)} 赛季 · 共 {SEASON_DAYS} 天
-        </div>
-      </div>
+      {/* ── 顶中：日子，同时就是日历入口 ───────────── */}
+      <CalendarStamp
+        seasonDay={seasonDay(manager.dayIndex)}
+        season={seasonOf(manager.dayIndex)}
+        seasonDays={SEASON_DAYS}
+        onOpen={() => navigate('calendar')}
+      />
 
       {/* ── 左中：去处 ─────────────────────────────── */}
       <div className="absolute left-5 top-1/2 z-20 -translate-y-1/2 space-y-2">
@@ -207,16 +198,11 @@ export function HomePage() {
             listedCount ? ` · ${listedCount} 待售` : ''
           }`}
         />
-        <Stud
-          onClick={() => navigate('calendar')}
-          label="日历"
-          hint={`第 ${seasonDay(manager.dayIndex)} / ${SEASON_DAYS} 天`}
-        />
       </div>
 
       {/* ── 右中：床位 ─────────────────────────────── */}
       <div className="absolute right-5 top-1/2 z-20 -translate-y-1/2 rounded-sm border border-bronze-600/30 bg-sand-950/85 px-4 py-3 text-right backdrop-blur-sm">
-        <div className="text-[10px] uppercase tracking-[0.2em] text-ink-500">宿舍</div>
+        <div className="text-[10px] tracking-[0.2em] text-parchment-200/80">宿舍</div>
         <div className="mt-1 flex justify-end gap-0.5">
           {Array.from({ length: Math.max(beds.beds, beds.used) }, (_, i) => (
             <span
@@ -239,7 +225,7 @@ export function HomePage() {
           <button
             onClick={() => void expandBarracks()}
             disabled={manager.gold < beds.nextTier.cost}
-            className="mt-1 text-[10px] text-bronze-400 underline decoration-dotted hover:text-bronze-300 disabled:text-ink-500 disabled:no-underline"
+            className="mt-1 text-[10px] text-bronze-400 underline decoration-dotted hover:text-bronze-300 disabled:text-ink-300 disabled:no-underline"
           >
             扩建 {beds.nextTier.cost} g
           </button>
@@ -260,11 +246,24 @@ export function HomePage() {
         </div>
         <button
           onClick={() => void grantGold(5000)}
-          className="mt-0.5 text-[9px] text-ink-500 underline decoration-dotted hover:text-bronze-400"
+          className="mt-0.5 text-[10px] text-ink-300 underline decoration-dotted hover:text-bronze-400"
         >
           金主 +5000
         </button>
       </div>
+
+      {showLedger && (
+        <LedgerDialog
+          ledger={buildLedger({
+            manager,
+            fighters: save.fighters,
+            facilities: save.facilities,
+            debt: save.debt,
+            openMatches: schedule.filter((m) => !played.includes(m.id)),
+          })}
+          onClose={() => setShowLedger(false)}
+        />
+      )}
 
       {/* ── 左下：借据（欠债时才有） ──────────────── */}
       {save.debt && (
@@ -488,30 +487,6 @@ export function HomePage() {
   )
 }
 
-function Coin({
-  label,
-  value,
-  accent,
-  sub,
-}: {
-  label: string
-  value: number
-  accent: string
-  sub?: string
-}) {
-  return (
-    <div className="text-right leading-tight">
-      <div className="text-[9px] uppercase tracking-[0.18em] text-ink-500">{label}</div>
-      <div
-        className={`font-serif text-xl tabular-nums drop-shadow-[0_1px_4px_rgba(0,0,0,.9)] ${accent}`}
-      >
-        {value.toLocaleString()}
-      </div>
-      {sub && <div className="text-[9px] text-ink-500">{sub}</div>}
-    </div>
-  )
-}
-
 function Stud({
   label,
   hint,
@@ -529,7 +504,7 @@ function Stud({
       className="block w-36 rounded-sm border border-bronze-600/35 bg-sand-950/85 px-3 py-2 text-left backdrop-blur-sm transition hover:border-bronze-400 hover:bg-bronze-600/15"
     >
       <span className="block font-serif text-sm text-parchment-100">{label}</span>
-      <span className={`block text-[10px] ${warn ? 'text-blood-400' : 'text-ink-500'}`}>
+      <span className={`block text-[10px] ${warn ? 'text-blood-400' : 'text-ink-300'}`}>
         {hint}
       </span>
     </button>

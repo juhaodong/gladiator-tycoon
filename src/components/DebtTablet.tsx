@@ -35,7 +35,7 @@ export function DebtTablet({ debt, gold, dayIndex, onRepay }: Props) {
         }`}
       >
         <div
-          className={`text-[10px] uppercase tracking-[0.2em] ${urgent ? 'text-blood-400' : 'text-ink-500'}`}
+          className={`text-[10px] tracking-[0.2em] ${urgent ? 'text-blood-400' : 'text-parchment-200/80'}`}
         >
           借据
         </div>
