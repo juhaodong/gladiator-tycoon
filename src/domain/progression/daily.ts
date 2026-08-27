@@ -8,6 +8,7 @@ import type { Fighter } from '../../models/Fighter'
 import type { Manager } from '../../models/Manager'
 import type { Rng } from '../rng'
 
+import { settleFinances, type Debt, type FinanceReport } from './debt'
 import { rollDailyEvent, type DailyEventOutcome } from './events'
 import { dailyUpkeep, kitchenDiscount, type FacilityLevels, type Upkeep } from './facilities'
 import { resolveListings, type FighterListing, type ListingOutcome } from './roster'
@@ -29,6 +30,8 @@ export interface DailyReport {
   stillInjured: number
   /** 生活用品见底 —— docs/05 §2.2 的"空仓"警告线 */
   lifestockEmpty: boolean
+  /** 采购 / 借贷 / 利息 / 破产。见 domain/progression/debt.ts */
+  finance: FinanceReport
   /** 挂牌结算：卖掉了谁、撤了谁的牌 */
   listings: ListingOutcome
   /** 昨夜发生的事，没有就是 undefined。docs/06 §5 */
@@ -40,6 +43,8 @@ export interface AdvanceDayOutput {
   fighters: readonly Fighter[]
   /** 结算后仍挂着的牌 */
   listings: readonly FighterListing[]
+  /** 结算后欠放贷人多少。还清了就是 undefined。 */
+  debt?: Debt
   report: DailyReport
 }
 
@@ -55,6 +60,8 @@ export interface AdvanceDayInput {
   facilities?: FacilityLevels
   /** 挂在市场上待售的斗士 */
   listings?: readonly FighterListing[]
+  /** 现有欠款。没借过就不传。 */
+  debt?: Debt
   /** 随机事件用。由调用方按 (ownerId, dayIndex) 派生，保证同一天结果一致。 */
   rng: Rng
   /** 「神秘陌生人」事件要造一只白送的斗士 */
@@ -119,10 +126,22 @@ export function advanceDay(input: AdvanceDayInput): AdvanceDayOutput {
   })
   nextManager = { ...rolled.manager, socialStatus: socialStatusFor(rolled.manager.prestige) }
 
+  // 钱粮结算必须是**最后一步** —— 今天所有进出（维护、吃喝、卖人、随机事件）
+  // 都记完了，才知道到底缺多少、要不要借。放在中间的话，一个「昨夜失窃」
+  // 事件就能在玩家已经借完钱之后再把金库掏空，那笔债就白借了。
+  const fin = settleFinances({
+    gold: nextManager.gold,
+    lifestock: nextManager.lifestock,
+    debt: input.debt,
+    dayIndex: nextManager.dayIndex,
+  })
+  nextManager = { ...nextManager, gold: fin.gold, lifestock: fin.lifestock }
+
   return {
     manager: nextManager,
     fighters: rolled.fighters,
     listings: listingOutcome.remaining,
+    debt: fin.debt,
     report: {
       dayIndex: nextManager.dayIndex,
       influenceGain,
@@ -131,7 +150,10 @@ export function advanceDay(input: AdvanceDayInput): AdvanceDayOutput {
       upkeep,
       recovered,
       stillInjured,
-      lifestockEmpty: nextManager.lifestock < 0,
+      // 注意：这里读的是**采购之前**的余额。settleFinances 会把它补回 0，
+      // 补完再判断的话「空仓」永远是 false，玩家就再也看不到这个警告了。
+      lifestockEmpty: fin.report.bought > 0,
+      finance: fin.report,
       listings: listingOutcome,
       event: rolled.event,
     },

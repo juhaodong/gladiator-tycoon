@@ -10,10 +10,12 @@ import {
   brokerPrice,
   makeListing,
   quoteUpgrade,
+  repay as repayPure,
   startingFacilities,
   upgraded,
   type BattleSettlement,
   type DailyReport,
+  type Debt,
 } from '../domain/progression'
 import { FACILITIES, type FacilityKey } from '../data/facilities'
 import { BARRACKS_TIERS, type AskKey } from '../data/roster'
@@ -45,6 +47,18 @@ export function emptySave(ownerId: string, managerName: string): Save {
     fighters: [],
     settings: {},
   }
+}
+
+/**
+ * 把欠款写回存档。**必须走这个函数** —— Firestore 不接受 undefined 字段值，
+ * 直接 `{ ...save, debt: undefined }` 写进去会报错，
+ * 而 `{ ...save }` 又会把还清了的旧债留在文档里。
+ */
+function withDebt(save: Save, debt: Debt | undefined): Save {
+  if (debt) return { ...save, debt }
+  const next = { ...save }
+  delete next.debt
+  return next
 }
 
 export class SaveService {
@@ -107,24 +121,52 @@ export class SaveService {
     save: Save,
     spawnFighter: () => Fighter,
   ): Promise<{ save: Save; report: DailyReport }> {
-    const { manager, fighters, listings, report } = advanceDayPure({
+    const { manager, fighters, listings, debt, report } = advanceDayPure({
       manager: save.manager,
       fighters: save.fighters,
       facilities: save.facilities,
       listings: save.listings,
+      debt: save.debt,
       rng: new Rng(hashSeed(`day:${save.ownerId}:${save.manager.dayIndex}`)),
       spawnFighter,
     })
     // 新的一天，昨天打过的场次记录作废
-    const next: Save = {
-      ...save,
-      manager,
-      fighters: [...fighters],
-      listings: [...listings],
-      playedMatchIds: [],
-    }
+    const next: Save = withDebt(
+      {
+        ...save,
+        manager,
+        fighters: [...fighters],
+        listings: [...listings],
+        playedMatchIds: [],
+      },
+      debt,
+    )
+    if (report.finance.bankrupt) next.bankruptAt = manager.dayIndex
     await this.repo.upsert(next)
     return { save: next, report }
+  }
+
+  /**
+   * 破产之后从头再来。**先删后建** —— 直接 upsert 一份新档会留下旧字段
+   * （debt / bankruptAt / listings 都是可选字段，展开不到就不会被覆盖掉）。
+   */
+  async restart(ownerId: string, managerName: string): Promise<Save> {
+    await this.repo.delete(ownerId)
+    const fresh = emptySave(ownerId, managerName)
+    await this.repo.upsert(fresh)
+    return fresh
+  }
+
+  /**
+   * 还债。给多少还多少 —— 不强制一次还清，因为玩家常常只想把利息压下去。
+   * 还清之后期限一并销掉：下次再借是新的 15 天。
+   */
+  async repayDebt(save: Save, amount: number): Promise<Save> {
+    const r = repayPure(save.manager.gold, save.debt, amount)
+    if (r.paid <= 0) return save
+    const next = withDebt({ ...save, manager: { ...save.manager, gold: r.gold } }, r.debt)
+    await this.repo.upsert(next)
+    return next
   }
 
   /**

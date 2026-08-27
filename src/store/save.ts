@@ -54,6 +54,11 @@ interface SaveState {
   advanceDay(): Promise<void>
   clearDailyReport(): void
 
+  /** 还高利贷。给多少还多少。 */
+  repayDebt(amount: number): Promise<void>
+  /** 破产之后抹档重开 */
+  restart(): Promise<void>
+
   /** 为讣告队列里的第一位办葬礼 / 草草处理，两者都会把 ta 移出队列 */
   buryFallen(withFuneral: boolean): Promise<void>
 
@@ -153,6 +158,28 @@ export const useSaveStore = create<SaveState>((set, get) => ({
 
   clearDailyReport() {
     set({ lastDailyReport: undefined })
+  },
+
+  async restart() {
+    const save = get().save
+    if (!save) return
+    set({ loading: true })
+    try {
+      const fresh = await saveService.restart(save.ownerId, save.manager.name)
+      set({ save: fresh, loading: false, lastDailyReport: undefined, battleSession: undefined })
+    } catch (e) {
+      set({ loading: false, error: (e as Error).message })
+    }
+  },
+
+  async repayDebt(amount) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.repayDebt(save, amount) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
   },
 
   async expandBarracks() {

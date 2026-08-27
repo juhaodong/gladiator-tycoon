@@ -34,6 +34,8 @@ export interface FinanceReport {
   borrowed: number
   /** 今天滚出来多少利息 */
   interest: number
+  /** 到期日强制划走了多少金币还债（平时是 0 —— 平时还不还是玩家的选择） */
+  forcedRepay: number
   /** 结算后还欠多少 */
   owed: number
   /** 还剩几天到期；没欠债时为 undefined */
@@ -88,7 +90,19 @@ export function settleFinances(input: FinanceInput): FinanceOutput {
       : { amount: borrowed, since: input.dayIndex, dueDay: input.dayIndex + LOAN.graceDays }
   }
 
-  // 4. 到期还没还清 → 破产
+  // 4. 到期这一天，手头有多少先强制还多少。
+  //
+  // 为什么要强制：到期日已经没有决策了 —— 付得起就付，付不起就完。
+  // 平时不自动还是对的（拿钱去买人、赌下一场赢回来，那是玩家的选择），
+  // 但让一个坐拥一万金币、只是忘了点「还债」的玩家破产，是界面陷阱，不是失败。
+  let forcedRepay = 0
+  if (debt && debt.amount > 0 && input.dayIndex >= debt.dueDay && gold > 0) {
+    forcedRepay = Math.min(gold, debt.amount)
+    gold -= forcedRepay
+    debt = { ...debt, amount: debt.amount - forcedRepay }
+  }
+
+  // 5. 到期还没还清 → 破产
   const owed = debt?.amount ?? 0
   const bankrupt = !!debt && owed > 0 && input.dayIndex >= debt.dueDay
 
@@ -101,6 +115,7 @@ export function settleFinances(input: FinanceInput): FinanceOutput {
       boughtCost,
       borrowed,
       interest,
+      forcedRepay,
       owed,
       daysLeft: debt && owed > 0 ? Math.max(0, debt.dueDay - input.dayIndex) : undefined,
       bankrupt,

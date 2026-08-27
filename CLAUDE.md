@@ -8,9 +8,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The codebase is a from-scratch rewrite of a 2018 prototype (`juhaodong/combatWinner`); none of the old PHP/jQuery code was migrated, only the design intent.
 
-Current state: **Phase 2 MVP is complete; Phase 3's economy + calendar slice has landed.** Sign in with Google → empty save bootstraps in Firestore → the home page shows **今日赛程** (1–3 ungated 小赛 plus whatever tier the calendar schedules that day) → pick a match, field exactly the squad size it demands → watch the streamed 2D-grid battle read as prose → win tier-scaled gold + prestige, which drives socialStatus → 收工 advances the day (influence, lifestock upkeep, injury recovery, 15% chance of a random event). Fighters who die get a 讣告 with their life story and cause of death, and you choose 葬礼 or 草草处理. Both Strategists are wired: RuleBased by default, LLM (DeepSeek) per-fighter in the detail page with automatic fallback. Death is permanent. Save persists to Firestore (`saves/{ownerId}` doc) with the SDK's built-in IndexedDB offline cache covering disconnects.
+Current state: **Phase 2 MVP is complete; Phase 3's economy + calendar slice has landed.** Sign in with Google → empty save bootstraps in Firestore → the home page shows **今日赛程** (1–3 ungated 小赛 plus whatever tier the calendar schedules that day) → pick a match, field exactly the squad size it demands → watch the streamed 2D-grid battle read as prose → win tier-scaled gold + prestige, which drives socialStatus → 收工 advances the day (influence, lifestock upkeep, injury recovery, 15% chance of a random event, then the money settles: empty stores auto-buy food, an empty purse borrows from the moneylender at 8% daily compound, and failing to clear the loan by its due day ends the save). Fighters who die get a 讣告 with their life story and cause of death, and you choose 葬礼 or 草草处理. Both Strategists are wired: RuleBased by default, LLM (DeepSeek) per-fighter in the detail page with automatic fallback. Death is permanent. Save persists to Firestore (`saves/{ownerId}` doc) with the SDK's built-in IndexedDB offline cache covering disconnects.
 
 A season is 30 days (`SEASON_DAYS`); 周赛 every 7th day, 月度锦标 on day 15, 跨城邀请赛 on day 25, 终局赛 on day 30. High tiers are balanced by entry gates (influence / prestige / socialStatus), not by squad size — **never raise a tier's payout without checking its gate.**
+
+The game has exactly one lose condition: the loan. `Save.debt` is set the first day the purse can't cover food; `Save.bankruptAt` ends the save. `LOAN.graceDays` is counted from the _first_ borrow and is deliberately not reset by re-borrowing — see docs/99 §7.16 before touching it.
 
 Where the code deliberately narrows what `docs/` specifies (injury recovery is day-counted rather than hp-based, `crippled` is unreachable, audience only moves on funerals, bankruptcy is inert, NPC strength doesn't scale), each narrowing is recorded with its unblocking condition in [docs/99-design-deviations.md](docs/99-design-deviations.md) §7. **Read §7 before extending the economy or the event system** — it says what is deliberately missing versus simply not written yet.
 
@@ -75,6 +77,10 @@ src/
 │   └── progression/       # Economy & time. Pure like combat — see docs/05, docs/06
 │       ├── rewards.ts     # settleBattle (gold/prestige delta) + applySettlement
 │       ├── daily.ts       # advanceDay (influence, lifestock, injury recovery, event roll)
+│       ├── debt.ts        # settleFinances — the only lose condition. Auto-buys food,
+│       │                  # borrows at 8% daily compound, bankrupts on the due day
+│       ├── facilities.ts  # 7 slots, levels, upkeep. All money numbers in data/facilities.ts
+│       ├── roster.ts      # barracks beds, broker sale, market listings
 │       ├── events.ts      # rollDailyEvent — the 8 random events of docs/06 §5
 │       ├── schedule.ts    # generateDaySchedule / upcomingCalendar / checkEligibility
 │       └── status.ts      # prestige → socialStatus tier lookup

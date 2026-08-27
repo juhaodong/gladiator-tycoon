@@ -223,3 +223,24 @@ body::after {
     transform: translateY(0);
   }
 }
+
+/* 到期在即的借据。搏动的是**光晕**，不是整块牌子 ——
+   animate-pulse 会把半透明面板淡到看不见，越急越读不出数字，正好反了。 */
+@keyframes debt-throb {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(158, 42, 42, 0);
+  }
+  50% {
+    box-shadow: 0 0 18px 3px rgba(158, 42, 42, 0.55);
+  }
+}
+.debt-urgent {
+  animation: debt-throb 1.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .debt-urgent {
+    animation: none;
+    box-shadow: 0 0 14px 2px rgba(158, 42, 42, 0.45);
+  }
+}

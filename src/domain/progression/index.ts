@@ -9,6 +9,14 @@ export {
 export { advanceDay, type AdvanceDayInput, type DailyReport, type AdvanceDayOutput } from './daily'
 export { rollDailyEvent, type DailyEventOutcome } from './events'
 export {
+  settleFinances,
+  repay,
+  projectedDebt,
+  type Debt,
+  type FinanceReport,
+  type FinanceOutput,
+} from './debt'
+export {
   bedsAt,
   occupiedBeds,
   barracksState,

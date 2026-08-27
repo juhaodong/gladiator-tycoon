@@ -9,11 +9,14 @@
 
 import { useMemo, useState } from 'react'
 
+import { BankruptScreen } from '../components/BankruptScreen'
 import { Button } from '../components/Button'
+import { DebtTablet } from '../components/DebtTablet'
 import { FacilityDialog } from '../components/FacilityDialog'
 import { LudusPlan, type PlotInfo } from '../components/LudusPlan'
 import { MatchDialog } from '../components/MatchDialog'
 import { ScheduleBoard } from '../components/ScheduleBoard'
+import { LOAN } from '../data/debt'
 import { FACILITIES, FACILITY_ORDER, type FacilityKey } from '../data/facilities'
 import { SEASON_DAYS } from '../data/tournaments'
 import {
@@ -50,6 +53,8 @@ export function HomePage() {
   const clearDailyReport = useSaveStore((s) => s.clearDailyReport)
   const expandBarracks = useSaveStore((s) => s.expandBarracks)
   const upgradeFacility = useSaveStore((s) => s.upgradeFacility)
+  const repayDebt = useSaveStore((s) => s.repayDebt)
+  const restart = useSaveStore((s) => s.restart)
   const startMatch = useSaveStore((s) => s.startMatch)
   const navigate = useUIStore((s) => s.navigate)
   const user = useAuthStore((s) => s.user)
@@ -107,6 +112,11 @@ export function HomePage() {
     }
     if (key === 'arena') return `观众 ${manager.audience} 人`
     return undefined
+  }
+
+  // 破产是终局 —— 接管整块屏幕，别的什么都不用画了
+  if (save.bankruptAt) {
+    return <BankruptScreen save={save} onRestart={() => void restart()} />
   }
 
   return (
@@ -237,6 +247,16 @@ export function HomePage() {
         </button>
       </div>
 
+      {/* ── 左下：借据（欠债时才有） ──────────────── */}
+      {save.debt && (
+        <DebtTablet
+          debt={save.debt}
+          gold={manager.gold}
+          dayIndex={manager.dayIndex}
+          onRepay={(amt) => void repayDebt(amt)}
+        />
+      )}
+
       {/* ── 下沿：今日赛程 ─────────────────────────── */}
       <div className="absolute bottom-0 left-0 right-36 z-20">
         <button
@@ -341,6 +361,65 @@ export function HomePage() {
                           ` · ${dailyReport.upkeep.lifestock} 用品`}
                       </span>
                     </li>
+                  </ul>
+                </div>
+              )}
+
+              {(dailyReport.finance.bought > 0 ||
+                dailyReport.finance.borrowed > 0 ||
+                dailyReport.finance.forcedRepay > 0 ||
+                dailyReport.finance.owed > 0) && (
+                <div className="mt-3 border-t border-ink-900/15 pt-2">
+                  <div className="text-[10px] uppercase tracking-widest text-ink-500">钱粮</div>
+                  <ul className="mt-1 space-y-0.5 font-serif text-sm leading-6 text-ink-700">
+                    {dailyReport.finance.bought > 0 && (
+                      <li>
+                        仓里空了，临时补进生活用品 {dailyReport.finance.bought} 份，
+                        <span className="tabular-nums text-blood-700">
+                          花去 {dailyReport.finance.boughtCost} 金币
+                        </span>
+                        。
+                      </li>
+                    )}
+                    {dailyReport.finance.interest > 0 && (
+                      <li className="text-ink-500">
+                        旧债滚出利息{' '}
+                        <span className="tabular-nums">{dailyReport.finance.interest}</span> 金币。
+                      </li>
+                    )}
+                    {dailyReport.finance.borrowed > 0 && (
+                      <li className="text-blood-700">
+                        金库见底 —— 向放贷人借了{' '}
+                        <span className="tabular-nums">{dailyReport.finance.borrowed}</span> 金币。
+                      </li>
+                    )}
+                    {dailyReport.finance.forcedRepay > 0 && (
+                      <li>
+                        借据到期，放贷人当场从金库里取走{' '}
+                        <span className="tabular-nums">
+                          {dailyReport.finance.forcedRepay.toLocaleString()}
+                        </span>{' '}
+                        金币。
+                      </li>
+                    )}
+                    {dailyReport.finance.owed > 0 && (
+                      <li
+                        className={
+                          (dailyReport.finance.daysLeft ?? 99) <= LOAN.warnDays
+                            ? 'font-serif text-blood-700'
+                            : ''
+                        }
+                      >
+                        现共欠{' '}
+                        <span className="tabular-nums">
+                          {dailyReport.finance.owed.toLocaleString()}
+                        </span>{' '}
+                        金币
+                        {dailyReport.finance.daysLeft !== undefined &&
+                          `，还剩 ${dailyReport.finance.daysLeft} 天`}
+                        。
+                      </li>
+                    )}
                   </ul>
                 </div>
               )}
