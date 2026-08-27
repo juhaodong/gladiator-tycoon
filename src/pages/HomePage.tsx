@@ -12,12 +12,14 @@ import { useMemo, useState } from 'react'
 import { Button } from '../components/Button'
 import { FacilityDialog } from '../components/FacilityDialog'
 import { LudusPlan, type PlotInfo } from '../components/LudusPlan'
+import { MatchDialog } from '../components/MatchDialog'
 import { ScheduleBoard } from '../components/ScheduleBoard'
 import { FACILITIES, FACILITY_ORDER, type FacilityKey } from '../data/facilities'
 import { SEASON_DAYS } from '../data/tournaments'
 import {
   generateDaySchedule,
   levelOf,
+  type ScheduledMatch,
   prestigeToNextStatus,
   seasonDay,
   seasonOf,
@@ -48,11 +50,13 @@ export function HomePage() {
   const clearDailyReport = useSaveStore((s) => s.clearDailyReport)
   const expandBarracks = useSaveStore((s) => s.expandBarracks)
   const upgradeFacility = useSaveStore((s) => s.upgradeFacility)
+  const startMatch = useSaveStore((s) => s.startMatch)
   const navigate = useUIStore((s) => s.navigate)
   const user = useAuthStore((s) => s.user)
   const signOut = useAuthStore((s) => s.signOut)
 
   const [openFacility, setOpenFacility] = useState<FacilityKey | null>(null)
+  const [openMatch, setOpenMatch] = useState<ScheduledMatch | null>(null)
   const [showSchedule, setShowSchedule] = useState(true)
 
   const alive = useMemo(
@@ -243,17 +247,25 @@ export function HomePage() {
         </button>
         {showSchedule && (
           <div className="bg-gradient-to-t from-sand-950 via-sand-950/92 to-transparent px-6 pb-5 pt-8">
-            <ScheduleBoard
-              compact
-              save={save}
-              matches={schedule}
-              onEnter={(m) => navigate('battle-setup', { match: m })}
-            />
+            <ScheduleBoard compact save={save} matches={schedule} onEnter={setOpenMatch} />
           </div>
         )}
       </div>
 
       {/* ── 对话框 ─────────────────────────────────── */}
+      {openMatch && (
+        <MatchDialog
+          match={openMatch}
+          save={save}
+          onClose={() => setOpenMatch(null)}
+          onStart={(m, ids) => {
+            setOpenMatch(null)
+            navigate('battle', { match: m })
+            void startMatch(m, ids)
+          }}
+        />
+      )}
+
       {openFacility && (
         <FacilityDialog
           facilityKey={openFacility}

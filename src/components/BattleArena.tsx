@@ -35,8 +35,11 @@ const SIDE_COLOR = { blue: '#5b7fbf', red: '#a13a30' } as const
 /** 动画时长，毫秒。压得比较短 —— 回放本身已经有节奏了。 */
 const T = {
   move: 300,
-  lunge: 260,
-  recoil: 240,
+  /** 近战出手：蓄力 + 突进 + 收势，比对称的推拉长一点才有分量 */
+  strike: 420,
+  /** 远程放箭：只有后坐，很快 */
+  shoot: 260,
+  recoil: 300,
   death: 700,
   bobPeriod: 2400,
 } as const
@@ -58,6 +61,10 @@ interface Anim {
   lungeAt: number
   lungeDx: number
   lungeDy: number
+  /** 远程放箭走另一条曲线，也不挥砍 */
+  ranged: boolean
+  /** 挥击方向：+1 / -1，让连续两下不总往同一边抡 */
+  swingDir: number
   recoilAt: number
   recoilDx: number
   recoilDy: number
@@ -67,20 +74,73 @@ interface Anim {
 }
 
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
-/** 0→1→0 */
-const pulse = (t: number) => (t < 0 || t > 1 ? 0 : Math.sin(t * Math.PI))
+
+/**
+ * 近战出手的位移曲线。返回 -0.2 ~ 1 之间的「推进量」。
+ *
+ * 对称的 sin() 推拉看着很呆 —— 出去和回来一样快，像个活塞。
+ * 真正的一击是三段：**先微微后坐蓄力，然后爆发前冲，最后慢慢收势**。
+ *   0 ~ 22%   往回拉到 -0.2（蓄力）
+ *   22 ~ 40%  猛冲到 1（这一段最短，所以最快）
+ *   40 ~ 100% 缓缓收回 0
+ */
+function strikeCurve(t: number): number {
+  if (t < 0 || t > 1) return 0
+  if (t < 0.22) return -0.2 * easeOut(t / 0.22)
+  if (t < 0.4) {
+    const k = (t - 0.22) / 0.18
+    return -0.2 + 1.2 * (k * k) // 二次加速 —— 越到接触点越快
+  }
+  const k = (t - 0.4) / 0.6
+  return 1 - easeOut(k)
+}
+
+/** 放箭：没有前冲，只有一下向后的后坐。 */
+function shootCurve(t: number): number {
+  if (t < 0 || t > 1) return 0
+  if (t < 0.15) return -easeOut(t / 0.15)
+  return -(1 - easeOut((t - 0.15) / 0.85))
+}
+
+/** 受击：一顿，然后慢慢站回来。 */
+function recoilCurve(t: number): number {
+  if (t < 0 || t > 1) return 0
+  if (t < 0.12) return easeOut(t / 0.12)
+  return 1 - easeOut((t - 0.12) / 0.88)
+}
+
+/** 挥击时身体的转动。跟着位移走，接触瞬间转到最大。 */
+function swingCurve(t: number): number {
+  if (t < 0 || t > 1) return 0
+  if (t < 0.22) return -0.35 * easeOut(t / 0.22) // 反向蓄力
+  if (t < 0.4) return -0.35 + 1.35 * ((t - 0.22) / 0.18) ** 2
+  return 1 - easeOut((t - 0.4) / 0.6)
+}
 
 function weaponTypeOf(name: string): WeaponType {
   return WEAPONS.find((w) => w.name === name)?.type ?? 'BareHand'
 }
 
+/** 抠好底、裁好边、并且知道「脚」在哪的一张小人。 */
+interface Token {
+  canvas: HTMLCanvasElement
+  /** 锚点在裁剪后图里的归一化坐标。画的时候让它落在格子的地面点上。 */
+  anchorX: number
+  anchorY: number
+}
+
 /**
- * 抠掉纯黑底，**并裁到内容的外接框**。
+ * 抠掉纯黑底、裁到内容外接框、并**算出人站在哪**。
  *
- * 裁剪是必须的：七张小人是分别生成的，主体在画面里的大小和位置各不相同
- * （有的占 40%，有的占 35%，都不居中）。不裁的话棋盘上的人会一个大一个小。
+ * 裁剪是必须的：七张小人分别生成，主体大小与位置各不相同。
+ *
+ * 但只裁不够 —— 外接框会被**伸出去的兵器**撑大。双手剑往右上挑一大截，
+ * 长枪更夸张，于是「框的中心」离人差着半个身子，小人就会飘在血环上方。
+ * 所以锚点这样求：
+ *   横向  取 alpha 加权重心 —— 躯干像素密集，细长的剑刃权重很小
+ *   纵向  在重心那一列附近往下找最后一个不透明像素，那就是脚
  */
-function keyAndCrop(img: HTMLImageElement): HTMLCanvasElement {
+function keyAndCrop(img: HTMLImageElement): Token {
   const w = img.naturalWidth
   const h = img.naturalHeight
   const src = document.createElement('canvas')
@@ -97,6 +157,8 @@ function keyAndCrop(img: HTMLImageElement): HTMLCanvasElement {
   let minY = h
   let maxX = -1
   let maxY = -1
+  let sumW = 0
+  let sumXW = 0
 
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -107,30 +169,60 @@ function keyAndCrop(img: HTMLImageElement): HTMLCanvasElement {
         continue
       }
       if (lum < FADE) px[i + 3] = Math.round(((lum - CUT) / (FADE - CUT)) * 255)
-      // 只有明显不透明的像素才算「内容」，免得噪点把外接框撑大
-      if (px[i + 3] > 40) {
+      const a = px[i + 3]
+      if (a > 40) {
         if (x < minX) minX = x
         if (x > maxX) maxX = x
         if (y < minY) minY = y
         if (y > maxY) maxY = y
+        sumW += a
+        sumXW += x * a
       }
     }
   }
   sg.putImageData(data, 0, 0)
 
-  if (maxX < 0) return src // 整张都是黑的，原样返回
+  const blank: Token = { canvas: src, anchorX: 0.5, anchorY: 0.5 }
+  if (maxX < 0 || sumW === 0) return blank
 
   const pad = Math.round(Math.max(maxX - minX, maxY - minY) * 0.04)
-  const cx = Math.max(0, minX - pad)
-  const cy = Math.max(0, minY - pad)
-  const cw = Math.min(w - cx, maxX - minX + 1 + pad * 2)
-  const ch = Math.min(h - cy, maxY - minY + 1 + pad * 2)
+  const cx0 = Math.max(0, minX - pad)
+  const cy0 = Math.max(0, minY - pad)
+  const cw = Math.min(w - cx0, maxX - minX + 1 + pad * 2)
+  const ch = Math.min(h - cy0, maxY - minY + 1 + pad * 2)
+
+  // 横向：alpha 加权重心 —— 躯干压得过剑刃
+  const centroidX = sumXW / sumW
+
+  // 纵向：重心那一列附近最靠下的不透明像素 = 脚
+  const band = Math.max(2, Math.round((maxX - minX) * 0.12))
+  const lo = Math.max(0, Math.round(centroidX) - band)
+  const hi = Math.min(w - 1, Math.round(centroidX) + band)
+  let feetY = maxY
+  for (let y = h - 1; y >= 0; y--) {
+    let hit = false
+    for (let x = lo; x <= hi; x++) {
+      if (px[(y * w + x) * 4 + 3] > 40) {
+        hit = true
+        break
+      }
+    }
+    if (hit) {
+      feetY = y
+      break
+    }
+  }
 
   const out = document.createElement('canvas')
   out.width = cw
   out.height = ch
-  out.getContext('2d')!.drawImage(src, cx, cy, cw, ch, 0, 0, cw, ch)
-  return out
+  out.getContext('2d')!.drawImage(src, cx0, cy0, cw, ch, 0, 0, cw, ch)
+
+  return {
+    canvas: out,
+    anchorX: Math.min(1, Math.max(0, (centroidX - cx0) / cw)),
+    anchorY: Math.min(1, Math.max(0, (feetY - cy0) / ch)),
+  }
 }
 
 function load(src: string): Promise<HTMLImageElement> {
@@ -141,6 +233,46 @@ function load(src: string): Promise<HTMLImageElement> {
     i.src = src
   })
 }
+
+/**
+ * 一次性特效。
+ *
+ * 这是攻击动画真正好看的地方 —— **不是靠动小人**。
+ * 素材是一张静态站姿图，胳膊不会动；光靠平移旋转身体，看着像人在翻倒，
+ * 不像在挥剑。2D 游戏卖「打中了」这件事，靠的是刀光、命中爆点、屏幕震动，
+ * 身体只需要一点点位移做配合。
+ */
+type Fx =
+  | {
+      kind: 'slash'
+      born: number
+      ttl: number
+      x: number
+      y: number
+      angle: number
+      dir: number
+      reach: number
+    }
+  | {
+      kind: 'shot'
+      born: number
+      ttl: number
+      x0: number
+      y0: number
+      x1: number
+      y1: number
+      heavy: boolean
+    }
+  | {
+      kind: 'impact'
+      born: number
+      ttl: number
+      x: number
+      y: number
+      power: number
+      angle: number
+    }
+  | { kind: 'dust'; born: number; ttl: number; x: number; y: number }
 
 interface Props {
   fighters: readonly FighterMark[]
@@ -155,9 +287,13 @@ interface Props {
 export function BattleArena({ fighters, events, width, height, activeId }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const artRef = useRef<Map<string, CanvasImageSource>>(new Map())
+  const artRef = useRef<Map<string, HTMLImageElement>>(new Map())
+  const tokRef = useRef<Map<string, Token>>(new Map())
   const animRef = useRef<Map<string, Anim>>(new Map())
   const seenRef = useRef(0)
+  const fxRef = useRef<Fx[]>([])
+  /** 重击时整块沙场抖一下 */
+  const shakeRef = useRef({ at: -1e9, amp: 0 })
   // 绘制循环跑在 rAF 里，读的必须是「最新」的 props —— 所以镜到 ref。
   // 写 ref 要放在 effect 里，渲染期写是非法的。
   const fightersRef = useRef(fighters)
@@ -177,7 +313,7 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
     for (const [type, src] of Object.entries(TOKEN_ART)) {
       void load(src)
         .then((img) => {
-          if (alive) artRef.current.set(type, keyAndCrop(img))
+          if (alive) tokRef.current.set(type, keyAndCrop(img))
         })
         // 某个小人还没生成不该让整场战斗黑屏 —— 退化成圆点
         .catch(() => {})
@@ -208,6 +344,8 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
             lungeAt: -1e9,
             lungeDx: 0,
             lungeDy: 0,
+            ranged: false,
+            swingDir: 1,
             recoilAt: -1e9,
             recoilDx: 0,
             recoilDy: 0,
@@ -243,6 +381,7 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
     if (events.length < seenRef.current) {
       seenRef.current = 0
       animRef.current.clear()
+      fxRef.current = []
       return
     }
     const now = performance.now()
@@ -263,7 +402,45 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
         a.lungeAt = now
         a.lungeDx = dx / len
         a.lungeDy = dy / len
+        // 弓箭手隔着十格还朝目标猛扑，看着很蠢 —— 远程只后坐，不前冲
+        const wt = weaponTypeOf(e.weapon)
+        a.ranged = wt === 'Arrow' || wt === 'Spire'
+        a.swingDir = -a.swingDir
         if (Math.abs(dx) > 0.01) a.faceTarget = dx > 0 ? 1 : -1
+
+        const angle = Math.atan2(dy, dx)
+        if (a.ranged) {
+          // 远程：让弹丸真的飞过去。之前远程攻击画面上什么都不发生。
+          fxRef.current.push({
+            kind: 'shot',
+            born: now + 90, // 等拉弓的后坐做完再放
+            ttl: 60 + len * 26,
+            x0: from[0] + 0.5,
+            y0: from[1] + 0.2,
+            x1: to[0] + 0.5,
+            y1: to[1] + 0.2,
+            heavy: wt === 'Spire',
+          })
+        } else {
+          // 近战：一道刀光扫过去。接触点对齐突进最快的那一刻。
+          fxRef.current.push({
+            kind: 'slash',
+            born: now + T.strike * 0.24,
+            ttl: 200,
+            x: from[0] + 0.5,
+            y: from[1] + 0.2,
+            angle,
+            dir: a.swingDir,
+            reach: Math.min(len, 1.5),
+          })
+          fxRef.current.push({
+            kind: 'dust',
+            born: now + T.strike * 0.24,
+            ttl: 320,
+            x: from[0] + 0.5,
+            y: from[1] + 0.5,
+          })
+        }
       } else if (e.type === 'damage') {
         const from = posOf(e.attackerId)
         const to = posOf(e.targetId)
@@ -276,6 +453,20 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
         a.recoilAt = now
         a.recoilDx = dx / len
         a.recoilDy = dy / len
+
+        const hurt = fightersRef.current.find((x) => x.id === e.targetId)
+        const power = hurt && hurt.maxHp > 0 ? Math.min(1, e.amount / (hurt.maxHp * 0.22)) : 0.5
+        fxRef.current.push({
+          kind: 'impact',
+          born: now,
+          ttl: 260,
+          x: to[0] + 0.5,
+          y: to[1] + 0.15,
+          power,
+          angle: Math.atan2(dy, dx),
+        })
+        // 打得越狠抖得越厉害；小刮蹭不抖
+        if (power > 0.35) shakeRef.current = { at: now, amp: 2 + power * 5 }
       } else if (e.type === 'death') {
         const f = fightersRef.current.find((x) => x.id === e.fighterId)
         if (f) animOf(f).deathAt = now
@@ -306,6 +497,17 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
       g.setTransform(dpr, 0, 0, dpr, 0, 0)
       g.clearRect(0, 0, W, H)
 
+      // 重击时整块沙场抖一下 —— 冲击感有一半来自这个
+      const shake = shakeRef.current
+      const sAge = (performance.now() - shake.at) / 180
+      if (sAge >= 0 && sAge < 1) {
+        const damp = (1 - sAge) ** 2
+        g.translate(
+          Math.sin(sAge * 47) * shake.amp * damp,
+          Math.cos(sAge * 61) * shake.amp * damp * 0.6,
+        )
+      }
+
       // 格子保持正方形，整块居中
       const cell = Math.min(W / width, H / height)
       const gw = cell * width
@@ -314,7 +516,7 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
       const oy = (H - gh) / 2
 
       // 地面
-      const floor = artRef.current.get('floor') as HTMLImageElement | undefined
+      const floor = artRef.current.get('floor')
       if (floor) {
         g.save()
         g.beginPath()
@@ -373,11 +575,15 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
         a.face += (a.faceTarget - a.face) * 0.18
 
         const bob = f.alive ? Math.sin((now / T.bobPeriod + a.phase) * Math.PI * 2) * 0.035 : 0
-        const lu = pulse((now - a.lungeAt) / T.lunge)
-        const re = pulse((now - a.recoilAt) / T.recoil)
 
-        const cx = ox + (a.x + 0.5 + a.lungeDx * lu * 0.3 + a.recoilDx * re * 0.16) * cell
-        const cy = oy + (a.y + 0.5 + a.lungeDy * lu * 0.3 + a.recoilDy * re * 0.16 + bob) * cell
+        const atkT = (now - a.lungeAt) / (a.ranged ? T.shoot : T.strike)
+        const lu = a.ranged ? shootCurve(atkT) : strikeCurve(atkT)
+        const swing = a.ranged ? 0 : swingCurve(atkT) * a.swingDir * 0.3
+        const re = recoilCurve((now - a.recoilAt) / T.recoil)
+
+        const reach = a.ranged ? 0.16 : 0.42
+        const cx = ox + (a.x + 0.5 + a.lungeDx * lu * reach + a.recoilDx * re * 0.2) * cell
+        const cy = oy + (a.y + 0.5 + a.lungeDy * lu * reach + a.recoilDy * re * 0.2 + bob) * cell
 
         const dt = a.deathAt > -1e8 ? Math.min(1, (now - a.deathAt) / T.death) : 0
         const dead = !f.alive
@@ -386,23 +592,25 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
         const scale = dead ? 1 - easeOut(dt) * 0.14 : 1
 
         const r = cell * 0.34
+        // 地面点 —— 血环、影子、脚都锚在这里
+        const groundY = cy + r * 0.72
 
         // 影子
         g.globalAlpha = alpha * 0.42
         g.fillStyle = '#000'
         g.beginPath()
-        g.ellipse(cx, cy + r * 0.72, r * 1.0, r * 0.4, 0, 0, Math.PI * 2)
+        g.ellipse(cx, groundY, r * 1.0, r * 0.4, 0, 0, Math.PI * 2)
         g.fill()
         g.globalAlpha = 1
 
         // 行动中的人加一圈光（画在脚下，别盖住小人）
         if (f.id === activeRef.current && f.alive) {
-          const gl = g.createRadialGradient(cx, cy + r * 0.4, r * 0.2, cx, cy + r * 0.4, r * 2.1)
+          const gl = g.createRadialGradient(cx, groundY, r * 0.2, cx, groundY, r * 2.1)
           gl.addColorStop(0, 'rgba(192,138,62,.34)')
           gl.addColorStop(1, 'rgba(192,138,62,0)')
           g.fillStyle = gl
           g.beginPath()
-          g.arc(cx, cy + r * 0.4, r * 2.1, 0, Math.PI * 2)
+          g.arc(cx, groundY, r * 2.1, 0, Math.PI * 2)
           g.fill()
         }
 
@@ -412,13 +620,13 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
           g.lineWidth = Math.max(2, r * 0.22)
           g.strokeStyle = 'rgba(0,0,0,.5)'
           g.beginPath()
-          g.ellipse(cx, cy + r * 0.72, r * 1.02, r * 0.42, 0, 0, Math.PI * 2)
+          g.ellipse(cx, groundY, r * 1.02, r * 0.42, 0, 0, Math.PI * 2)
           g.stroke()
           g.strokeStyle = SIDE_COLOR[f.side]
           g.beginPath()
           g.ellipse(
             cx,
-            cy + r * 0.72,
+            groundY,
             r * 1.02,
             r * 0.42,
             0,
@@ -428,24 +636,29 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
           g.stroke()
         }
 
-        // 小人。素材面朝右，往左就镜像。
-        const tok = artRef.current.get(weaponTypeOf(f.weaponName)) as HTMLCanvasElement | undefined
+        // 小人。锚点是脚，落在血环所在的地面点上；素材面朝右，往左就镜像。
+        // 镜像时锚点自动保持 —— 缩放是绕着 translate 后的原点做的。
+        const tok = tokRef.current.get(weaponTypeOf(f.weaponName))
         g.save()
         g.globalAlpha = alpha
-        g.translate(cx, cy)
-        if (tilt) g.rotate(tilt)
-        g.scale((a.face < 0 ? -1 : 1) * scale, scale)
+        g.translate(cx, groundY)
+        // 死亡侧倒；挥击时身体跟着转，光靠平移看着像个活塞
+        if (tilt || swing) g.rotate(tilt + swing * (a.face < 0 ? -1 : 1))
+        // 突进的一瞬间稍微拉长，收势时略压 —— 一点点挤压拉伸就够
+        const sx = 1 + Math.max(0, lu) * 0.06
+        const sy = 1 - Math.max(0, lu) * 0.04
+        g.scale((a.face < 0 ? -1 : 1) * scale * sx, scale * sy)
         if (tok) {
           // 按高度定尺寸并保持宽高比，但**宽度也要封顶** ——
           // 弓箭手和长枪手横向比拳斗士宽得多，只卡高度的话人会伸到场外去。
-          let th = cell * 1.35
-          let tw = th * (tok.width / tok.height)
-          const maxW = cell * 1.7
+          let th = cell * 1.5
+          let tw = th * (tok.canvas.width / tok.canvas.height)
+          const maxW = cell * 1.9
           if (tw > maxW) {
             th *= maxW / tw
             tw = maxW
           }
-          g.drawImage(tok, -tw / 2, -th * 0.62, tw, th)
+          g.drawImage(tok.canvas, -tok.anchorX * tw, -tok.anchorY * th, tw, th)
         } else {
           g.fillStyle = SIDE_COLOR[f.side]
           g.beginPath()
@@ -455,13 +668,22 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
         g.restore()
         g.globalAlpha = 1
 
-        // 挨打的一瞬泛红
+        // 挨打：一下泛红 + 一圈迅速扩散的冲击环
         if (re > 0.02 && f.alive) {
-          g.globalAlpha = re * 0.45
+          g.globalAlpha = re * 0.5
           g.fillStyle = '#c4574a'
           g.beginPath()
-          g.ellipse(cx, cy - r * 0.1, r * 1.0, r * 1.25, 0, 0, Math.PI * 2)
+          g.ellipse(cx, groundY - r * 0.85, r * 0.95, r * 1.15, 0, 0, Math.PI * 2)
           g.fill()
+          g.globalAlpha = 1
+
+          const shock = 1 - re // re 从 1 掉到 0，所以 shock 从 0 涨到 1
+          g.globalAlpha = re * 0.55
+          g.strokeStyle = '#e8b9ac'
+          g.lineWidth = Math.max(1, r * 0.14 * re)
+          g.beginPath()
+          g.arc(cx, groundY - r * 0.7, r * (0.5 + shock * 1.3), 0, Math.PI * 2)
+          g.stroke()
           g.globalAlpha = 1
         }
 
@@ -471,9 +693,112 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
           g.font = `${fs}px "Noto Serif SC", serif`
           g.textAlign = 'center'
           g.fillStyle = 'rgba(0,0,0,.9)'
-          g.fillText(f.name, cx + 1, cy + r * 1.85 + 1)
+          g.fillText(f.name, cx + 1, groundY + r * 1.15 + 1)
           g.fillStyle = f.side === 'blue' ? '#a9c3ee' : '#e8a79d'
-          g.fillText(f.name, cx, cy + r * 1.85)
+          g.fillText(f.name, cx, groundY + r * 1.15)
+        }
+      }
+
+      // ── 特效层 ──────────────────────────────────────
+      const px = (gx: number) => ox + gx * cell
+      const py = (gy: number) => oy + gy * cell
+      fxRef.current = fxRef.current.filter((fx) => now - fx.born < fx.ttl)
+
+      for (const fx of fxRef.current) {
+        const t = (now - fx.born) / fx.ttl
+        if (t < 0) continue // 还没到出场时间
+
+        if (fx.kind === 'slash') {
+          // 一道扫过去的月牙。前半程画出来，后半程淡掉。
+          const sweep = Math.PI * 0.95
+          const start = fx.angle - (sweep / 2) * fx.dir
+          const grow = easeOut(Math.min(1, t / 0.45))
+          const fade = t < 0.45 ? 1 : 1 - (t - 0.45) / 0.55
+          const rad = cell * (0.55 + fx.reach * 0.42)
+
+          g.save()
+          g.globalCompositeOperation = 'lighter'
+          for (let layer = 0; layer < 2; layer++) {
+            g.strokeStyle = layer === 0 ? 'rgba(255,246,225,.85)' : 'rgba(226,166,80,.5)'
+            g.lineWidth = cell * (layer === 0 ? 0.07 : 0.17)
+            g.lineCap = 'round'
+            g.globalAlpha = fade * (layer === 0 ? 1 : 0.7)
+            g.beginPath()
+            g.arc(px(fx.x), py(fx.y), rad, start, start + sweep * grow * fx.dir, fx.dir < 0)
+            g.stroke()
+          }
+          g.restore()
+        } else if (fx.kind === 'shot') {
+          // 弹丸真的飞过去，后面拖一条淡尾
+          const k = easeOut(t)
+          const x = px(fx.x0 + (fx.x1 - fx.x0) * k)
+          const y = py(fx.y0 + (fx.y1 - fx.y0) * k)
+          const tailK = Math.max(0, k - 0.12)
+          const tx = px(fx.x0 + (fx.x1 - fx.x0) * tailK)
+          const ty = py(fx.y0 + (fx.y1 - fx.y0) * tailK)
+          g.save()
+          g.globalAlpha = 1 - t * 0.3
+          g.strokeStyle = fx.heavy ? '#c9a06a' : '#e6d59a'
+          g.lineWidth = cell * (fx.heavy ? 0.09 : 0.055)
+          g.lineCap = 'round'
+          g.beginPath()
+          g.moveTo(tx, ty)
+          g.lineTo(x, y)
+          g.stroke()
+          g.restore()
+        } else if (fx.kind === 'impact') {
+          // 命中爆点：一圈亮核 + 几道放射线，很快消失
+          const k = easeOut(t)
+          const fade = 1 - t
+          const x = px(fx.x)
+          const y = py(fx.y)
+          g.save()
+          g.globalCompositeOperation = 'lighter'
+          g.globalAlpha = fade * 0.9
+          const core = g.createRadialGradient(x, y, 0, x, y, cell * (0.15 + k * 0.5) * fx.power)
+          core.addColorStop(0, 'rgba(255,238,206,.95)')
+          core.addColorStop(0.5, 'rgba(226,140,90,.45)')
+          core.addColorStop(1, 'rgba(226,140,90,0)')
+          g.fillStyle = core
+          g.beginPath()
+          g.arc(x, y, cell * (0.15 + k * 0.5) * fx.power, 0, Math.PI * 2)
+          g.fill()
+
+          const spikes = 5 + Math.round(fx.power * 4)
+          g.strokeStyle = 'rgba(255,226,190,.9)'
+          g.lineWidth = Math.max(1, cell * 0.035)
+          g.lineCap = 'round'
+          g.globalAlpha = fade * 0.85
+          for (let i = 0; i < spikes; i++) {
+            const ang = fx.angle + (i / spikes) * Math.PI * 2 + i * 0.7
+            const r0 = cell * 0.1 + k * cell * 0.18 * fx.power
+            const r1 = r0 + cell * (0.18 + fx.power * 0.34) * (1 - t * 0.5)
+            g.beginPath()
+            g.moveTo(x + Math.cos(ang) * r0, y + Math.sin(ang) * r0)
+            g.lineTo(x + Math.cos(ang) * r1, y + Math.sin(ang) * r1)
+            g.stroke()
+          }
+          g.restore()
+        } else if (fx.kind === 'dust') {
+          // 蹬地扬起的一点沙
+          const k = easeOut(t)
+          g.save()
+          g.globalAlpha = (1 - t) * 0.28
+          g.fillStyle = '#c9ab7d'
+          for (let i = 0; i < 4; i++) {
+            const ang = Math.PI + i * 0.5 - 0.75
+            const d = cell * (0.1 + k * 0.4)
+            g.beginPath()
+            g.arc(
+              px(fx.x) + Math.cos(ang) * d,
+              py(fx.y) + Math.sin(ang) * d * 0.35,
+              cell * 0.06 * (1 - t),
+              0,
+              Math.PI * 2,
+            )
+            g.fill()
+          }
+          g.restore()
         }
       }
     }

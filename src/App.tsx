@@ -2,7 +2,6 @@ import { useEffect } from 'react'
 
 import { Button } from './components/Button'
 import { BattlePage } from './pages/BattlePage'
-import { BattleSetupPage } from './pages/BattleSetupPage'
 import { CalendarPage } from './pages/CalendarPage'
 import { CollectionPage } from './pages/CollectionPage'
 import { FighterDetailPage } from './pages/FighterDetailPage'
@@ -76,8 +75,6 @@ export default function App() {
       return <CollectionPage />
     case 'fighter-detail':
       return <FighterDetailPage />
-    case 'battle-setup':
-      return <BattleSetupPage />
     case 'battle':
       return <BattlePage />
     case 'calendar':

@@ -240,7 +240,7 @@ export function CalendarPage() {
                   </span>
                   {isToday && g.open && (
                     <Button
-                      onClick={() => navigate('battle-setup', { match: m })}
+                      onClick={() => navigate('home')}
                       className="shrink-0 !px-3 !py-1 text-xs"
                     >
                       报名
