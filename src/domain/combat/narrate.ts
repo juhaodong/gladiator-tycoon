@@ -10,6 +10,7 @@ import {
   BLOCK_PHRASES,
   BODY_PARTS_BY_TIER,
   DEATH_PHRASES,
+  DROP_PHRASES,
   DODGE_PHRASES,
   MISS_PHRASES,
   NEAR_DEATH_PHRASES,
@@ -271,10 +272,13 @@ export function narrateBattle(
         weaponInHand.set(e.fighterId, e.toWeapon)
         push({
           kind: 'prose',
-          text: fill(pick(SWITCH_PHRASES, `sw${index}`), {
-            名: nameOf(e.fighterId),
-            兵: e.toWeapon,
-          }),
+          text: e.dropped
+            ? fill(pick(DROP_PHRASES, `drop${index}`), { 名: nameOf(e.fighterId) })
+            : fill(pick(SWITCH_PHRASES, `sw${index}`), {
+                名: nameOf(e.fighterId),
+                兵: e.toWeapon,
+              }),
+          tone: e.dropped ? 'muted' : undefined,
         })
         break
 

@@ -5,6 +5,7 @@
 import { addModifier, attackOf } from './stats'
 import type { SkillTiming } from '../../data/skills'
 import { getSkill } from '../../data/skills'
+import { WEAPONS, type WeaponType } from '../../data/weapons'
 import type { BattleEvent } from '../../models/Battle'
 import type { FighterBattleState, Modifier } from './types'
 import type { Rng } from '../rng'
@@ -49,6 +50,38 @@ function buff(
   })
 }
 
+/** 远程武器 —— 投射类，够不到就摔不了人。 */
+function isRanged(t: WeaponType): boolean {
+  return t === 'Arrow' || t === 'Spire'
+}
+
+/**
+ * 丢掉手里的主武器，改用拳头。副武器还在腰上，之后可以花一个回合抽出来。
+ *
+ * 发 weapon-switch 事件（带 dropped 标记）—— 沙场上的小人和战斗纪事
+ * 都靠这个事件更新，不发的话画面上他还举着一把已经掉了的剑。
+ */
+function dropWeapon(ctx: SkillContext, f: FighterBattleState, text: string): void {
+  if (f.weapon.type === 'BareHand') return
+  const bare = WEAPONS[0]
+  f.weapon = {
+    proficiency: bare.proficiency,
+    name: bare.name,
+    type: bare.type,
+    rear: bare.rear,
+    far: bare.far,
+    toughness: bare.toughness,
+    damage: bare.damage,
+  }
+  ctx.events.push({
+    type: 'weapon-switch',
+    fighterId: f.id,
+    toWeapon: bare.name,
+    dropped: true,
+  })
+  ctx.events.push({ type: 'skill-trigger', fighterId: f.id, skillName: '脱手', text })
+}
+
 // ============ 具体 effect ============
 
 const heavyStrike: SkillFn = (ctx) => {
@@ -60,13 +93,26 @@ const heavyStrike: SkillFn = (ctx) => {
   if (attacker) attacker.combo += 0 // 沉重打击不直接给 combo，但攻击方得"再行动"待 engine 处理
 }
 
+/**
+ * 擒抱：扑上去把人按倒。
+ *
+ * 两条限制：
+ * 1. **手里拿着远程武器就扑不了。**timing 是 Hitted，弓箭手在十格外命中
+ *    同样会触发 —— 隔着半个场子把人摔倒显然说不通。
+ * 2. **扑上去就得撒手。**两只手都在按人，握不住兵器。
+ *    这让擒抱变成一个真正的取舍：换来一次击倒，代价是自己空着手，
+ *    要么改用拳头，要么花一个回合抽副武器。
+ */
 const grapple: SkillFn = (ctx) => {
   const { defender, attacker, self } = ctx
   if (!defender || !attacker) return
   if (defender.stun) return
+  if (isRanged(attacker.weapon.type)) return
+
   defender.stun = true
   emit(ctx, self.id, '擒抱', `${attacker.name} 将 ${defender.name} 按倒在地。`)
   ctx.events.push({ type: 'state-change', fighterId: defender.id, change: 'stun' })
+  dropWeapon(ctx, attacker, `${attacker.name} 双手按住对手，兵器脱手落地。`)
 }
 
 const quickPunch: SkillFn = (ctx) => {
@@ -166,7 +212,15 @@ const disarm: SkillFn = (ctx) => {
   const { defender, self } = ctx
   if (!defender) return
   if (defender.weapon.type === 'BareHand') return
-  if (!defender.secondWeapon) return
+
+  // 没有副武器就是真的空手了。
+  // 原来这里直接 return —— 而「对手没有备用兵器」恰恰是缴械最该生效的时候。
+  if (!defender.secondWeapon) {
+    emit(ctx, self.id, '缴械', `${defender.name} 的兵器被打飞，两手空空。`)
+    dropWeapon(ctx, defender, `${defender.name} 空着两手，只剩拳头。`)
+    return
+  }
+
   const tmp = defender.weapon
   defender.weapon = defender.secondWeapon
   defender.secondWeapon = tmp

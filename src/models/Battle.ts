@@ -95,6 +95,8 @@ export type BattleEvent =
       toWeapon: string
       ammo?: number
       shieldHp?: number
+      /** 不是主动换的，是被迫丢了手里的家伙（擒抱、缴械） */
+      dropped?: boolean
     }
   | { type: 'weapon-state'; fighterId: string; ammo?: number; shieldHp?: number }
   | { type: 'death'; fighterId: string }

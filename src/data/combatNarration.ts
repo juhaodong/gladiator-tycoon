@@ -133,6 +133,16 @@ export const REST_PHRASES = [
 /** 换兵器。 */
 export const SWITCH_PHRASES = ['{名} 弃了手里的家伙，抽出{兵}。', '{名} 反手换上{兵}。'] as const
 
+/**
+ * 兵器脱手（擒抱、缴械）。
+ * 不能复用换兵器那几句 —— 「反手换上徒手」读起来像是他自己挑的。
+ */
+export const DROP_PHRASES = [
+  '{名} 手里的家伙脱了手，落在沙地上。',
+  '{名} 兵器撒了手。',
+  '{名} 空着两手，只剩拳头。',
+] as const
+
 /** 死。这几句要收着写 —— 越平静越重。 */
 export const DEATH_PHRASES = [
   '{名} 倒在沙地上，不动了。',

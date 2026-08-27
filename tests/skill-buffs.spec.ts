@@ -113,8 +113,10 @@ function fire(name: string, self: FighterBattleState, defender?: FighterBattleSt
       events: [],
     } as never)
   }
-  // 把 modifier 搬回原对象，方便断言
+  // withSkill 是副本，把技能改到的东西搬回原对象方便断言
   self.modifiers = withSkill.modifiers
+  self.weapon = withSkill.weapon
+  self.movePointsRemaining = withSkill.movePointsRemaining
 }
 
 describe('加属性的技能真的加了战力', () => {
@@ -179,5 +181,93 @@ describe('减属性的技能真的削了战力', () => {
     fire('震慑', me, foe)
     expect([0, 1, 2, 3, 4, 5].every((i) => propAt(foe, i) >= 0)).toBe(true)
     expect(attackOf(foe)).toBeGreaterThanOrEqual(0)
+  })
+})
+
+describe('擒抱', () => {
+  it('拿远程武器时扑不了人 —— 隔着半个场子摔不倒对手', () => {
+    const bow = WEAPONS[6]
+    const me = state({
+      weapon: {
+        proficiency: bow.proficiency,
+        name: bow.name,
+        type: bow.type,
+        rear: bow.rear,
+        far: bow.far,
+        toughness: bow.toughness,
+        damage: bow.damage,
+      },
+    })
+    const foe = state({ id: 'y', side: 'red' })
+    fire('擒抱', me, foe)
+    expect(foe.stun).toBe(false)
+    // 也不该因此丢了自己的弓
+    expect(me.weapon.type).toBe('Arrow')
+  })
+
+  it('近战能扑倒，但自己的兵器脱手', () => {
+    const me = state() // 默认短剑
+    const foe = state({ id: 'y', side: 'red' })
+    expect(me.weapon.type).toBe('Single')
+    fire('擒抱', me, foe)
+    expect(foe.stun).toBe(true)
+    expect(me.weapon.type).toBe('BareHand')
+  })
+
+  it('本来就赤手空拳的，扑倒之后没什么可丢', () => {
+    const bare = WEAPONS[0]
+    const me = state({
+      weapon: {
+        proficiency: bare.proficiency,
+        name: bare.name,
+        type: bare.type,
+        rear: bare.rear,
+        far: bare.far,
+        toughness: bare.toughness,
+        damage: bare.damage,
+      },
+    })
+    const foe = state({ id: 'y', side: 'red' })
+    fire('擒抱', me, foe)
+    expect(foe.stun).toBe(true)
+    expect(me.weapon.type).toBe('BareHand')
+  })
+
+  it('对手已经倒地就不重复扑', () => {
+    const me = state()
+    const foe = state({ id: 'y', side: 'red', stun: true })
+    fire('擒抱', me, foe)
+    // 没触发 → 兵器还在手上
+    expect(me.weapon.type).toBe('Single')
+  })
+})
+
+describe('缴械', () => {
+  it('有副武器就换副武器', () => {
+    const spear = WEAPONS[4]
+    const me = state()
+    const foe = state({
+      id: 'y',
+      side: 'red',
+      secondWeapon: {
+        proficiency: spear.proficiency,
+        name: spear.name,
+        type: spear.type,
+        rear: spear.rear,
+        far: spear.far,
+        toughness: spear.toughness,
+        damage: spear.damage,
+      },
+    })
+    fire('缴械', me, foe)
+    expect(foe.weapon.type).toBe('Long')
+  })
+
+  it('没有副武器就打成空手 —— 那才是缴械最该生效的时候', () => {
+    const me = state()
+    const foe = state({ id: 'y', side: 'red' })
+    expect(foe.secondWeapon).toBeUndefined()
+    fire('缴械', me, foe)
+    expect(foe.weapon.type).toBe('BareHand')
   })
 })
