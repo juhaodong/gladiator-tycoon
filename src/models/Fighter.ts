@@ -15,6 +15,15 @@ export interface StoryRef {
   describe: string
 }
 
+export interface FighterRecord {
+  fights: number
+  wins: number
+  /** 为经理挣到的赛事奖金累计 */
+  goldEarned: number
+}
+
+export const EMPTY_RECORD: FighterRecord = { fights: 0, wins: 0, goldEarned: 0 }
+
 export interface Fighter {
   id: string
   name: string
@@ -41,6 +50,17 @@ export interface Fighter {
   status: FighterStatus
   injuryDaysLeft?: number
 
+  /**
+   * 战绩。讣告要用（docs/06 §4.3 要求「完整生平摘要 + 收入贡献」），
+   * 老存档没有这个字段 —— 读的时候一律走 `fighterRecord(f)` 兜默认值。
+   */
+  record?: FighterRecord
+
   strategist: StrategistType
   recruitedAt: number // 招募时的 dayIndex
+}
+
+/** 读战绩的唯一入口 —— 兼容没有 record 字段的老存档。 */
+export function fighterRecord(f: Fighter): FighterRecord {
+  return f.record ?? EMPTY_RECORD
 }

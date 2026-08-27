@@ -97,6 +97,23 @@ export interface BattleResult {
   totalTurns: number
 }
 
+/**
+ * 一名阵亡斗士的完整档案 + 死因。战后从存档里移除之前先抄一份出来，
+ * 讣告要靠它 —— 人已经不在 save.fighters 里了。详见 docs/06 §4.3。
+ */
+export interface FallenFighter {
+  fighter: Fighter
+  /** 死在第几日 */
+  dayIndex: number
+  killerName?: string
+  weapon?: string
+  skillName?: string
+  /** 致命一击那一句战斗纪事 */
+  fatalLine?: string
+  /** 玩家是否已经为 ta 办过身后事 */
+  buried?: boolean
+}
+
 export interface BattleReplay {
   id: string
   ownerId: string
