@@ -242,7 +242,8 @@ async function runTurn(
       const dy = Math.abs(to[1] - from[1])
       const straight = Math.abs(dx - dy)
       const diag = Math.min(dx, dy)
-      const cost = straight * GAME_CONSTANTS.MOVE_COST_STRAIGHT + diag * GAME_CONSTANTS.MOVE_COST_DIAGONAL
+      const cost =
+        straight * GAME_CONSTANTS.MOVE_COST_STRAIGHT + diag * GAME_CONSTANTS.MOVE_COST_DIAGONAL
       if (cost > self.movePointsRemaining) {
         // 决策非法（理论上规则型不会，但兜底）
         break
@@ -292,15 +293,28 @@ function events(ctx: BattleContext): BattleEvent[] {
 
 // ============ 初始化 / 结束 ============
 
-function initFighterState(f: Fighter, side: Side): FighterBattleState {
+/**
+ * 入场时的衍生值。docs/02 §4。
+ *
+ * 单独导出是因为 **UI 在 battle-begin 到达之前也要画血条**。
+ * 让页面自己抄一遍公式的话必然会漂 —— 之前战斗页就抄成了 `体质 × 20`，
+ * 和这里的算法根本不是一回事。
+ */
+export function deriveVitals(f: Fighter) {
   const con = f.properties[0]
   const wil = f.properties[5]
   const agi = f.properties[1]
   const wilCoef = 1 - (20 - wil) / 100
-  const maxHp = Math.round((200 + con * 10) * wilCoef)
-  const maxSt = Math.round((30 + con * 3) * wilCoef)
-  const baseAttack = con * 2 + agi * 0.5
-  const movePoints = 6 + agi
+  return {
+    maxHp: Math.round((200 + con * 10) * wilCoef),
+    maxSt: Math.round((30 + con * 3) * wilCoef),
+    baseAttack: con * 2 + agi * 0.5,
+    movePoints: 6 + agi,
+  }
+}
+
+function initFighterState(f: Fighter, side: Side): FighterBattleState {
+  const { maxHp, maxSt, baseAttack, movePoints } = deriveVitals(f)
 
   const wDef = WEAPONS[f.preferredWeapon]
   const weapon: WeaponState = {

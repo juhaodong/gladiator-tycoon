@@ -9,7 +9,12 @@ import { LLMStrategist } from '../domain/combat/llm'
 import { buildSystemPrompt } from '../domain/combat/llm/prompt'
 import { summarizeFallen } from '../domain/combat/postmortem'
 import type { NarrationActor } from '../domain/combat/narrate'
-import { settleBattle, type BattleSettlement, type ScheduledMatch } from '../domain/progression'
+import {
+  arenaGrid,
+  settleBattle,
+  type BattleSettlement,
+  type ScheduledMatch,
+} from '../domain/progression'
 import { Rng, hashSeed, randomSeed } from '../domain/rng'
 import { fighterRecord, type Fighter } from '../models/Fighter'
 import type { Save } from '../models/Save'
@@ -52,12 +57,10 @@ export class BattleService {
     if (blueRoster.length === 0) throw new Error('请选择至少一个出战斗士')
     const seed = input.seed ?? randomSeed()
 
-    const cfg = {
-      width: GAME_CONSTANTS.GRID_SIZE_DEFAULT[0],
-      height: GAME_CONSTANTS.GRID_SIZE_DEFAULT[1],
-      roundLimit: input.match.def.roundLimit,
-      seed,
-    }
+    // 场地大小由竞技场等级决定 —— docs/05 §3.1。
+    // 这是「升级竞技场」唯一看得见的回报：场子越大，弓箭手越吃香。
+    const [gw, gh] = arenaGrid(input.save.facilities)
+    const cfg = { width: gw, height: gh, roundLimit: input.match.def.roundLimit, seed }
 
     const strategists = buildStrategists(blueRoster, input.redRoster, input.save, cfg)
 
