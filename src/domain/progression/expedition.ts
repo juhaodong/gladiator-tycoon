@@ -4,13 +4,17 @@
 // 所以它**必须落库**（`Save.expeditions`）—— 它是唯一跨天的玩家承诺。
 
 import {
+  CAPTIVE_RARE_WEIGHTS,
   EXPEDITIONS,
   SQUAD_QUALITY,
   type ExpeditionDef,
   type ExpeditionKind,
 } from '../../data/expeditions'
+import type { RareType } from '../../data/rares'
 import type { Fighter } from '../../models/Fighter'
 import type { Rng } from '../rng'
+
+import { brokerPrice } from './roster'
 
 /** 一支在外面的队伍。落在 Save.expeditions 里。 */
 export interface ActiveExpedition {
@@ -104,6 +108,14 @@ export interface ExpeditionOutcome {
   injured: readonly string[]
   /** 没回来的 */
   died: readonly string[]
+  /** 押回来、进了名册的俘虏 */
+  captives: readonly Fighter[]
+  /**
+   * 抓回来了但**没有床位**的，当场卖给了中介。
+   * 不这么处理的话只有两条路：凭空塞人（宿舍上限就成了摆设），
+   * 或者悄悄丢掉（玩家会以为是 bug）。折成钱是唯一说得通的第三条。
+   */
+  sold: readonly { name: string; price: number }[]
 }
 
 export interface ResolveExpeditionsInput {
@@ -111,6 +123,10 @@ export interface ResolveExpeditionsInput {
   fighters: readonly Fighter[]
   dayIndex: number
   rng: Rng
+  /** 还能塞下几个俘虏。满了的话抓回来的当场折成钱。 */
+  freeBeds?: number
+  /** 造一个指定稀有度的俘虏。由调用方注入 —— domain 不认识 generateFighter 的随机源。 */
+  spawnCaptive?: (rare: RareType) => Fighter
 }
 
 export interface ResolveExpeditionsOutput {
@@ -137,6 +153,7 @@ export function resolveExpeditions(input: ResolveExpeditionsInput): ResolveExped
   const remaining: ActiveExpedition[] = []
   const outcomes: ExpeditionOutcome[] = []
   let fighters = [...input.fighters]
+  let beds = input.freeBeds ?? 0
   let lifestock = 0
   let gold = 0
   let influence = 0
@@ -165,6 +182,8 @@ export function resolveExpeditions(input: ResolveExpeditionsInput): ResolveExped
         prestige: 0,
         injured: [],
         died: [],
+        captives: [],
+        sold: [],
       })
       continue
     }
@@ -183,6 +202,23 @@ export function resolveExpeditions(input: ResolveExpeditionsInput): ResolveExped
 
     // 死掉的人**不带回收成** —— 他们的那一份留在外面了
     const survivors = squad.length - died.length
+
+    // 俘虏。每个活着回来的人各掷一次。
+    const captives: Fighter[] = []
+    const sold: { name: string; price: number }[] = []
+    if (def.captiveChance > 0 && input.spawnCaptive) {
+      for (let i = 0; i < survivors; i++) {
+        if (input.rng.next() >= def.captiveChance) continue
+        const c = input.spawnCaptive(rollCaptiveRare(input.rng))
+        if (beds > 0) {
+          captives.push(c)
+          beds--
+        } else {
+          // 没床了 —— 当场出手，折成钱。宿舍上限不能是摆设。
+          sold.push({ name: c.name, price: brokerPrice(c) })
+        }
+      }
+    }
     const gotLifestock = Math.round(survivors * def.days * def.lifestockPerHeadDay * q)
     const gotGold = Math.round(survivors * def.days * def.goldPerHeadDay * q)
 
@@ -195,8 +231,10 @@ export function resolveExpeditions(input: ResolveExpeditionsInput): ResolveExped
       return f
     })
 
+    fighters = [...fighters, ...captives]
+
     lifestock += gotLifestock
-    gold += gotGold
+    gold += gotGold + sold.reduce((s, x) => s + x.price, 0)
     influence += def.influence * survivors
     prestige += def.prestige * survivors
 
@@ -210,10 +248,23 @@ export function resolveExpeditions(input: ResolveExpeditionsInput): ResolveExped
       prestige: def.prestige * survivors,
       injured,
       died,
+      captives,
+      sold,
     })
   }
 
   return { remaining, outcomes, fighters, lifestock, gold, influence, prestige }
+}
+
+/** 按权重掷一个俘虏的稀有度。 */
+function rollCaptiveRare(rng: Rng): RareType {
+  const total = CAPTIVE_RARE_WEIGHTS.reduce((s, w) => s + w.weight, 0)
+  let roll = rng.int(1, total)
+  for (const w of CAPTIVE_RARE_WEIGHTS) {
+    if (roll <= w.weight) return w.type
+    roll -= w.weight
+  }
+  return CAPTIVE_RARE_WEIGHTS[0].type
 }
 
 /** 一趟远征的预估收成，派人之前给玩家看。 */
@@ -225,5 +276,7 @@ export function projectExpedition(def: ExpeditionDef, squad: readonly Fighter[])
     gold: Math.round(squad.length * def.days * def.goldPerHeadDay * q),
     influence: def.influence * squad.length,
     prestige: def.prestige * squad.length,
+    /** 期望抓回几个人。给期望值而不是概率 —— 玩家关心的是「能不能补上一个人」 */
+    captives: def.captiveChance * squad.length,
   }
 }

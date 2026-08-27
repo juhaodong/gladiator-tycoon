@@ -458,6 +458,23 @@ export function HomePage() {
                         {e.influence > 0 && <>、影响力 +{e.influence}</>}
                         {e.prestige > 0 && <>、声望 +{e.prestige}</>}。
                       </div>
+                      {e.captives.length > 0 && (
+                        <div>
+                          押回来{' '}
+                          <span className="text-ink-900">
+                            {e.captives
+                              .map((c) => `${c.name}·${c.familyName}（${c.rare}）`)
+                              .join('、')}
+                          </span>
+                          —— 已经入册。
+                        </div>
+                      )}
+                      {e.sold.length > 0 && (
+                        <div className="text-ink-500">
+                          {e.sold.map((x) => x.name).join('、')} 没有床位，当场卖给了中介（+
+                          {e.sold.reduce((s, x) => s + x.price, 0)} 金币）。
+                        </div>
+                      )}
                       {e.injured.length > 0 && (
                         <div className="text-blood-700">{e.injured.join('、')} 带着伤回来。</div>
                       )}

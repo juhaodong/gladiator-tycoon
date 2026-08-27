@@ -18,6 +18,7 @@ import { PROPERTY_NAMES } from '../data/properties'
 import { getRare } from '../data/rares'
 import { WEAPONS } from '../data/weapons'
 import { fighterStory } from '../domain/fighter/generate'
+import { nicknameOf } from '../domain/fighter/nickname'
 import { marketStock, type MarketSlot } from '../domain/progression'
 import { barracksOf } from '../services/SaveService'
 import { recruitService } from '../services'
@@ -124,6 +125,7 @@ export function RecruitPage() {
                       {slot.fighter.rare}
                     </span>
                   </div>
+                  <div className="text-xs text-blood-700">「{nicknameOf(slot.fighter)}」</div>
                   <div className="mt-0.5 text-xs text-ink-500">
                     {slot.fighter.cultureName} · 惯用{WEAPONS[slot.fighter.preferredWeapon].name}
                   </div>

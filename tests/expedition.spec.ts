@@ -3,7 +3,9 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { EXPEDITIONS } from '../src/data/expeditions'
+import { CAPTIVE_RARE_WEIGHTS, EXPEDITIONS } from '../src/data/expeditions'
+import { MARKET } from '../src/data/market'
+import type { RareType } from '../src/data/rares'
 import { generateFighter } from '../src/domain/fighter/generate'
 import {
   advanceDay,
@@ -271,3 +273,100 @@ describe('素质系数要落在有意义的区间', () => {
     expect(squadQuality(genius)).toBeGreaterThan(1.3)
   })
 })
+
+describe('抓俘虏', () => {
+  const captive = (rare: RareType) => generateFighter(new Rng(99), { rare })
+
+  it('护商不抓人 —— 跟着商队走的人不干这个', () => {
+    const fs = roster(2)
+    const out = resolveExpeditions({
+      expeditions: [
+        { id: 'x', kind: 'escort', fighterIds: fs.map((f) => f.id), startedDay: 1, returnsDay: 2 },
+      ],
+      fighters: fs,
+      dayIndex: 2,
+      rng: rigged(0),
+      freeBeds: 10,
+      spawnCaptive: captive,
+    })
+    expect(out.outcomes[0].captives).toHaveLength(0)
+  })
+
+  it('劫掠必中时每个活人押回一个', () => {
+    const fs = roster(4)
+    const out = resolveExpeditions({
+      expeditions: [
+        { id: 'x', kind: 'raid', fighterIds: fs.map((f) => f.id), startedDay: 1, returnsDay: 2 },
+      ],
+      fighters: fs,
+      dayIndex: 2,
+      // next() 恒为 0：死亡判定也必中，所以先用一个「不死但抓得到」的序列
+      rng: {
+        next: seq(SAFE_THEN_CAPTURE),
+        int: () => 1,
+      } as unknown as Rng,
+      freeBeds: 10,
+      spawnCaptive: captive,
+    })
+    expect(out.outcomes[0].died).toHaveLength(0)
+    expect(out.outcomes[0].captives.length).toBeGreaterThan(0)
+    expect(out.fighters.length).toBeGreaterThan(fs.length)
+  })
+
+  it('**没床位就当场折成钱** —— 宿舍上限不能是摆设', () => {
+    const fs = roster(4)
+    const out = resolveExpeditions({
+      expeditions: [
+        { id: 'x', kind: 'raid', fighterIds: fs.map((f) => f.id), startedDay: 1, returnsDay: 2 },
+      ],
+      fighters: fs,
+      dayIndex: 2,
+      rng: {
+        next: seq(SAFE_THEN_CAPTURE),
+        int: () => 1,
+      } as unknown as Rng,
+      freeBeds: 0,
+      spawnCaptive: captive,
+    })
+    expect(out.outcomes[0].captives).toHaveLength(0)
+    expect(out.outcomes[0].sold.length).toBeGreaterThan(0)
+    expect(out.gold).toBeGreaterThan(0)
+    expect(out.fighters).toHaveLength(fs.length)
+  })
+
+  it('没给 spawnCaptive 就不抓 —— domain 不认识随机源', () => {
+    const fs = roster(4)
+    const out = resolveExpeditions({
+      expeditions: [
+        { id: 'x', kind: 'raid', fighterIds: fs.map((f) => f.id), startedDay: 1, returnsDay: 2 },
+      ],
+      fighters: fs,
+      dayIndex: 2,
+      rng: rigged(0.99),
+      freeBeds: 10,
+    })
+    expect(out.outcomes[0].captives).toHaveLength(0)
+  })
+
+  it('俘虏里没有众神化身 —— 免费的路不该同时是最好的路', () => {
+    expect(CAPTIVE_RARE_WEIGHTS.find((w) => w.type === '众神化身')).toBeUndefined()
+  })
+
+  it('俘虏的稀有度明显差于奴隶市场的存货', () => {
+    const total = CAPTIVE_RARE_WEIGHTS.reduce((s, w) => s + w.weight, 0)
+    const goodCaptive = (CAPTIVE_RARE_WEIGHTS.find((w) => w.type === '天才')?.weight ?? 0) / total
+    const goodMarket =
+      (MARKET.rareWeights.find((w) => w.type === '天才')?.weight ?? 0) /
+      MARKET.rareWeights.reduce((s, w) => s + w.weight, 0)
+    expect(goodCaptive).toBeLessThan(goodMarket)
+  })
+})
+
+/** 4 人全员平安（8 次判定）之后，4 次必中的俘虏判定。 */
+const SAFE_THEN_CAPTURE = [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0, 0, 0, 0]
+
+/** 按顺序吐出一串 next() 值，用完了停在最后一个。 */
+function seq(values: number[]): () => number {
+  let i = 0
+  return () => values[Math.min(i++, values.length - 1)]
+}

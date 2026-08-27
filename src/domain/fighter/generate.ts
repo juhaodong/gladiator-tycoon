@@ -6,6 +6,7 @@ import type { PropertyVector } from '../../data/properties'
 import type { Rare, RareType } from '../../data/rares'
 
 import { RARES, getRare } from '../../data/rares'
+import { makeNickname } from './nickname'
 import { CULTURES } from '../../data/cultures'
 import { COMMON_SKILLS, getSkill } from '../../data/skills'
 import { TALENTS } from '../../data/talents'
@@ -113,12 +114,15 @@ export function generateFighter(rng: Rng, opts: GenerateOptions = {}): Fighter {
   const proficiencies = rollVector7(rng, rare.baseWeapon)
 
   const preferredWeapon = highestIndex(proficiencies)
+  const id = opts.id ?? makeId()
 
   return {
-    id: opts.id ?? makeId(),
+    id,
     name,
     familyName,
     gender,
+    // 出生时定下来就不再改。种子用 id —— 同一个人永远同一个绰号。
+    nickname: makeNickname(properties, id),
     rare: rare.type,
     cultureName: culture.name,
     properties,

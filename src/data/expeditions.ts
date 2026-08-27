@@ -11,6 +11,8 @@
 // 风险是分档的。护商几乎不会死人，劫掠会。这不是随机惩罚 ——
 // 高回报的那条路本来就该赔得起人，否则玩家永远只选最安全的一档。
 
+import type { RareType } from './rares'
+
 export type ExpeditionKind = 'escort' | 'garrison' | 'raid'
 
 export interface ExpeditionDef {
@@ -34,6 +36,14 @@ export interface ExpeditionDef {
   deathChance: number
   /** 门槛：低于这个影响力接不到这趟差事 */
   minInfluence: number
+  /**
+   * 每个活着回来的人**带回一个俘虏**的概率。
+   *
+   * 劫掠带回来的从来不只是货 —— 这条把远征线和名册线接上了：
+   * 「派人出去」不再只是补粮，也是一条**招人**的路，而且是免费的那条。
+   * 护商为 0：跟着商队走的人不抓人。
+   */
+  captiveChance: number
 }
 
 export const EXPEDITIONS: Record<ExpeditionKind, ExpeditionDef> = {
@@ -50,6 +60,7 @@ export const EXPEDITIONS: Record<ExpeditionKind, ExpeditionDef> = {
     injuryChance: 0.06,
     deathChance: 0,
     minInfluence: 0,
+    captiveChance: 0,
   },
   garrison: {
     kind: 'garrison',
@@ -64,6 +75,8 @@ export const EXPEDITIONS: Record<ExpeditionKind, ExpeditionDef> = {
     injuryChance: 0.14,
     deathChance: 0.02,
     minInfluence: 40,
+    // 边境上抓到的多半是逃兵和越境的，不成建制
+    captiveChance: 0.12,
   },
   raid: {
     kind: 'raid',
@@ -78,10 +91,25 @@ export const EXPEDITIONS: Record<ExpeditionKind, ExpeditionDef> = {
     injuryChance: 0.3,
     deathChance: 0.09,
     minInfluence: 90,
+    captiveChance: 0.45,
   },
 }
 
 export const EXPEDITION_ORDER: readonly ExpeditionKind[] = ['escort', 'garrison', 'raid']
+
+/**
+ * 俘虏的稀有度权重。
+ *
+ * 比奴隶市场差得多（市场 40/35/20/5，这里 78/18/4/0）——
+ * 抓回来的是村民和逃兵，不是练过的角斗士。
+ * **众神化身权重为 0**：那种人不会被随手抓走，他得花钱买或者撞大运抽到。
+ * 免费的路不该同时是最好的路。
+ */
+export const CAPTIVE_RARE_WEIGHTS: readonly { type: RareType; weight: number }[] = [
+  { type: '普通', weight: 78 },
+  { type: '优秀', weight: 18 },
+  { type: '天才', weight: 4 },
+]
 
 /**
  * 队伍素质对收成的加权。

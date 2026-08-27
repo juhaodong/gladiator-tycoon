@@ -13,6 +13,7 @@ import {
   projectExpedition,
   type ActiveExpedition,
 } from '../domain/progression'
+import { nicknameOf } from '../domain/fighter/nickname'
 import type { Save } from '../models/Save'
 import { Button } from './Button'
 
@@ -104,6 +105,11 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
                         {Math.round(d.deathChance * 100)}%
                       </span>
                     </div>
+                    {d.captiveChance > 0 && (
+                      <div className="text-ink-700">
+                        每人 {Math.round(d.captiveChance * 100)}% 押回一个俘虏
+                      </div>
+                    )}
                     {locked && <div className="text-blood-700">影响力需 {d.minInfluence}</div>}
                   </div>
                 </button>
@@ -142,6 +148,7 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
                         {isAway ? '在外面' : hurt ? '养伤中' : f.rare}
                       </span>
                     </div>
+                    <div className="text-[10px] text-blood-700">「{nicknameOf(f)}」</div>
                     <div className="mt-1 grid grid-cols-6 gap-px text-center">
                       {f.properties.map((p, i) => (
                         <span key={i} className="bg-ink-900/5 py-0.5">
@@ -171,9 +178,11 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
                 <span>金币 +{outlook.gold}</span>
                 {outlook.influence > 0 && <span>影响力 +{outlook.influence}</span>}
                 {outlook.prestige > 0 && <span>声望 +{outlook.prestige}</span>}
+                {outlook.captives > 0 && <span>俘虏 约 {outlook.captives.toFixed(1)} 人</span>}
               </div>
               <div className="mt-1 text-[11px] text-ink-500">
                 队伍素质 ×{outlook.quality.toFixed(2)}。没能回来的人不带收成。
+                {outlook.captives > 0 && ' 宿舍满了的话，抓回来的当场折成钱。'}
               </div>
             </div>
           )}

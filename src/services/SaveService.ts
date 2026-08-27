@@ -24,7 +24,8 @@ import {
 import { FACILITIES, type FacilityKey } from '../data/facilities'
 import { EXPEDITIONS, type ExpeditionKind } from '../data/expeditions'
 import { BARRACKS_TIERS, type AskKey } from '../data/roster'
-import { Rng, hashSeed } from '../domain/rng'
+import { generateFighter } from '../domain/fighter/generate'
+import { Rng, hashSeed, randomSeed } from '../domain/rng'
 import type { Fighter } from '../models/Fighter'
 import type { Save } from '../models/Save'
 import { SAVE_SCHEMA_VERSION } from '../models/Save'
@@ -147,6 +148,10 @@ export class SaveService {
       expeditions: save.expeditions,
       rng: new Rng(hashSeed(`day:${save.ownerId}:${save.manager.dayIndex}`)),
       spawnFighter,
+      // 俘虏走和招募一样的生成器，只是稀有度由远征那边定
+      spawnCaptive: (rare) =>
+        generateFighter(new Rng(randomSeed()), { rare, recruitedAt: save.manager.dayIndex }),
+      freeBeds: barracksOf(save).free,
     })
     // 新的一天，昨天打过的场次记录作废
     const next: Save = withDebt(

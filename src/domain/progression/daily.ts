@@ -4,6 +4,7 @@
 
 import { GAME_CONSTANTS } from '../../data/constants'
 import { DAILY_SETTLEMENT } from '../../data/progression'
+import type { RareType } from '../../data/rares'
 import type { Fighter } from '../../models/Fighter'
 import type { Manager } from '../../models/Manager'
 import type { Rng } from '../rng'
@@ -89,6 +90,10 @@ export interface AdvanceDayInput {
   rng: Rng
   /** 「神秘陌生人」事件要造一只白送的斗士 */
   spawnFighter: () => Fighter
+  /** 造一个指定稀有度的俘虏。远征抓人用。 */
+  spawnCaptive?: (rare: RareType) => Fighter
+  /** 宿舍还剩几张床 —— 俘虏押回来没地方睡就当场折成钱 */
+  freeBeds?: number
 }
 
 export function advanceDay(input: AdvanceDayInput): AdvanceDayOutput {
@@ -100,6 +105,8 @@ export function advanceDay(input: AdvanceDayInput): AdvanceDayOutput {
     fighters,
     dayIndex: manager.dayIndex + 1,
     rng: input.rng,
+    freeBeds: input.freeBeds,
+    spawnCaptive: input.spawnCaptive,
   })
 
   // 仍在外面的人**不吃你的存货**（就地就食）。这是派人出去当天就有的回报，

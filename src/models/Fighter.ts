@@ -30,6 +30,12 @@ export interface Fighter {
   familyName: string
   gender: Gender
   rare: RareType
+  /**
+   * 绰号（如「沉默的磐石」）。出生时按最突出的属性算一次就固定下来 ——
+   * 属性会变，名字不该跟着漂。老存档没有这个字段，读的时候现算，
+   * 见 domain/fighter/nickname.ts。
+   */
+  nickname?: string
   cultureName: string
 
   // properties / proficiencies 都是"包含文化加成"的最终值
