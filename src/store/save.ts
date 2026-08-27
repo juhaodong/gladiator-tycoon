@@ -5,7 +5,12 @@ import type { Save, SaveSettings } from '../models/Save'
 import { battleService, recruitService, saveService } from '../services'
 import type { BattleReplay, BattleEvent, BattleResult, FallenFighter } from '../models/Battle'
 import { generateFighter } from '../domain/fighter/generate'
-import type { BattleSettlement, DailyReport, ScheduledMatch } from '../domain/progression'
+import type {
+  BattleSettlement,
+  DailyReport,
+  MarketSlot,
+  ScheduledMatch,
+} from '../domain/progression'
 import type { AskKey } from '../data/roster'
 import type { FacilityKey } from '../data/facilities'
 import { Rng, randomSeed } from '../domain/rng'
@@ -45,6 +50,8 @@ interface SaveState {
   loadFor(ownerId: string, managerName: string): Promise<void>
   recruit(): Promise<void>
   clearLastRecruit(): void
+  /** 从奴隶市场买下一个看得见的人 */
+  buyFromMarket(slot: MarketSlot): Promise<void>
 
   setStrategist(fighterId: string, type: StrategistType): Promise<void>
   setSettings(patch: Partial<SaveSettings>): Promise<void>
@@ -118,6 +125,17 @@ export const useSaveStore = create<SaveState>((set, get) => ({
 
   clearLastRecruit() {
     set({ lastRecruit: undefined })
+  },
+
+  async buyFromMarket(slot) {
+    const save = get().save
+    if (!save) return
+    try {
+      const { save: next, fighter } = await recruitService.buy(save, slot)
+      set({ save: next, lastRecruit: fighter })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
   },
 
   async setStrategist(fighterId, type) {

@@ -84,11 +84,23 @@ export class SaveService {
     await this.repo.upsert(save)
   }
 
-  async addFighter(save: Save, f: Fighter): Promise<Save> {
+  /**
+   * 入册一名斗士并扣钱。
+   *
+   * `cost` 必须能覆盖 —— 盲抽是固定的 300，奴隶市场是按稀有度明码标价的。
+   * 早先这里把 RECRUIT_COST 写死在函数体里，接市场的时候才发现所有人都按 300 收费。
+   */
+  async addFighter(
+    save: Save,
+    f: Fighter,
+    cost: number = GAME_CONSTANTS.RECRUIT_COST,
+    patch: Partial<Save> = {},
+  ): Promise<Save> {
     const next: Save = {
       ...save,
+      ...patch,
       fighters: [...save.fighters, f],
-      manager: { ...save.manager, gold: save.manager.gold - GAME_CONSTANTS.RECRUIT_COST },
+      manager: { ...save.manager, gold: save.manager.gold - cost },
     }
     await this.repo.upsert(next)
     return next
@@ -138,6 +150,7 @@ export class SaveService {
         fighters: [...fighters],
         listings: [...listings],
         playedMatchIds: [],
+        boughtMarketIds: [],
       },
       debt,
     )

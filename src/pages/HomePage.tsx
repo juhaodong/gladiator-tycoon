@@ -18,10 +18,12 @@ import { MatchDialog } from '../components/MatchDialog'
 import { ScheduleBoard } from '../components/ScheduleBoard'
 import { LOAN } from '../data/debt'
 import { FACILITIES, FACILITY_ORDER, type FacilityKey } from '../data/facilities'
+import { RARES } from '../data/rares'
 import { SEASON_DAYS } from '../data/tournaments'
 import {
   generateDaySchedule,
   levelOf,
+  marketStock,
   type ScheduledMatch,
   prestigeToNextStatus,
   seasonDay,
@@ -32,6 +34,9 @@ import { barracksOf } from '../services/SaveService'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
 import { useAuthStore } from '../store/auth'
+
+/** 稀有度由低到高，用来挑出「今天摊上最好的那个」。 */
+const RARE_ORDER = RARES.map((r) => r.type)
 
 /** 标牌位置。与 LudusPlan 的 PLOT_LAYOUT 对齐 —— 改一处要改两处。 */
 const POS: Record<FacilityKey, { x: number; y: number }> = {
@@ -69,6 +74,10 @@ export function HomePage() {
     [save],
   )
   const injured = useMemo(() => save?.fighters.filter((f) => f.status === 'injured') ?? [], [save])
+  const stock = useMemo(
+    () => (save ? marketStock(save.ownerId, save.manager.dayIndex) : []),
+    [save],
+  )
 
   // 标牌上的实况。这是「不点进去就知道院子今天什么样」的关键。
   const plots = useMemo<PlotInfo[]>(() => {
@@ -105,6 +114,16 @@ export function HomePage() {
   const openMatches = schedule.filter((m) => !played.includes(m.id)).length
   const beds = barracksOf(save)
   const listedCount = save.listings?.length ?? 0
+  // 门牌上只报「今天摊上最好的是什么」—— 那是玩家决定去不去的唯一依据。
+  // 报「4 人待售」等于没报：数字每天都一样。
+  const bought = save.boughtMarketIds ?? []
+  const onOffer = stock.filter((s) => !bought.includes(s.id))
+  const best = onOffer.reduce<(typeof onOffer)[number] | undefined>(
+    (b, s) =>
+      !b || RARE_ORDER.indexOf(s.fighter.rare) > RARE_ORDER.indexOf(b.fighter.rare) ? s : b,
+    undefined,
+  )
+  const marketHint = best ? `今日有${best.fighter.rare} · ${best.price} g` : '今天买空了'
 
   const facilityDetail = (key: FacilityKey): string | undefined => {
     if (key === 'infirmary' && injured.length > 0) {
@@ -177,8 +196,8 @@ export function HomePage() {
       <div className="absolute left-5 top-1/2 z-20 -translate-y-1/2 space-y-2">
         <Stud
           onClick={() => navigate('recruit')}
-          label="招募"
-          hint={beds.full ? '没床了' : `300 g · 空 ${beds.free} 张`}
+          label="市场"
+          hint={beds.full ? '没床了' : marketHint}
           warn={beds.full}
         />
         <Stud

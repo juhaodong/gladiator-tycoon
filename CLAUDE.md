@@ -57,7 +57,8 @@ src/
 ├── data/           # Pure typed const tables — single source of truth for game numbers.
 │                   # Every magic number lives here, never inline in domain/ or pages/.
 │                   # tournaments.ts = tiers + schedule; events.ts = random events;
-│                   # combatNarration.ts = all battle-log prose templates.
+│                   # combatNarration.ts = all battle-log prose templates;
+│                   # market.ts = slave-market stock weights + prices; debt.ts = the loan.
 ├── models/         # Plain TS interfaces for *persisted* shapes (Fighter, Manager,
 │                   # Save, BattleReplay, BattleEvent). No behaviour, no imports
 │                   # beyond data/ types. The schema that goes into Firestore.
@@ -82,6 +83,7 @@ src/
 │       ├── facilities.ts  # 7 slots, levels, upkeep. All money numbers in data/facilities.ts
 │       ├── roster.ts      # barracks beds, broker sale, market listings
 │       ├── events.ts      # rollDailyEvent — the 8 random events of docs/06 §5
+│       ├── market.ts      # marketStock — the day's 4 named fighters, derived not stored
 │       ├── schedule.ts    # generateDaySchedule / upcomingCalendar / checkEligibility
 │       └── status.ts      # prestige → socialStatus tier lookup
 ├── lib/            # Cross-cutting infra. Currently just firebase.ts (initializeApp,
@@ -118,7 +120,7 @@ Architectural rules to preserve:
 5. **Combat engine emits structured events**, doesn't manipulate the DOM. UI subscribes via `useCombatSession` and renders. The engine is async: each turn does `await strategist.decide(input)`.
 6. **Strategist interface is the only seam between engine and AI.** Engine never branches on rule-based vs. LLM. `RuleBasedStrategist` is the default; `LLMStrategist` lives in `domain/combat/llm/`.
 7. **Combat prose is generated, not hardcoded in the component.** `BattleLog` renders `NarratedLine[]` from `domain/combat/narrate.ts` and does nothing but style them. Any new sentence goes in `data/combatNarration.ts`. Template choice is **hashed on event index, never RNG** — a replay must read word-for-word identically.
-8. **The schedule is derived, not stored.** `generateDaySchedule(ownerId, dayIndex)` is a pure function; only `Save.playedMatchIds` persists. See docs/99 §7.8 before changing this.
+8. **The schedule and the market stock are derived, not stored.** `generateDaySchedule(ownerId, dayIndex)` and `marketStock(ownerId, dayIndex)` are pure functions; only `Save.playedMatchIds` / `Save.boughtMarketIds` persist. Anything derived this way must pass `id` into `generateFighter` — the default `randomUUID` would hand out a new identity on every render. See docs/99 §7.8 and §7.17 before changing this.
 
 ## Editorial conventions
 

@@ -48,6 +48,7 @@ export {
   type UpkeepLine,
   type UpgradeQuote,
 } from './facilities'
+export { marketStock, marketPrice, checkBuy, type MarketSlot, type BuyCheck } from './market'
 export {
   generateDaySchedule,
   upcomingCalendar,

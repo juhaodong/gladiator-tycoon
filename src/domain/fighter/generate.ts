@@ -3,20 +3,14 @@
 import type { Fighter, Gender } from '../../models/Fighter'
 import type { ProficiencyIndex, ProficiencyVector } from '../../data/proficiencies'
 import type { PropertyVector } from '../../data/properties'
-import type { Rare } from '../../data/rares'
+import type { Rare, RareType } from '../../data/rares'
 
-import { RARES } from '../../data/rares'
+import { RARES, getRare } from '../../data/rares'
 import { CULTURES } from '../../data/cultures'
 import { COMMON_SKILLS, getSkill } from '../../data/skills'
 import { TALENTS } from '../../data/talents'
 import { GIVEN_NAMES, FAMILY_NAMES } from '../../data/names'
-import {
-  PROFESSIONS,
-  CHILD_HOODS,
-  ADULT_HOODS,
-  REASONS,
-  CHASES,
-} from '../../data/stories'
+import { PROFESSIONS, CHILD_HOODS, ADULT_HOODS, REASONS, CHASES } from '../../data/stories'
 import type { Rng } from '../rng'
 
 function rollRare(rng: Rng): Rare {
@@ -74,10 +68,20 @@ function makeId(): string {
 
 export interface GenerateOptions {
   recruitedAt?: number
+  /**
+   * 指定稀有度，跳过 rollRare。奴隶市场用 —— 摊上的稀有度分布和盲抽不一样。
+   */
+  rare?: RareType
+  /**
+   * 指定 id。默认是 randomUUID，**不确定**；
+   * 而市场的存货是由 (ownerId, dayIndex) 推导出来的，同一天刷新一百次得是同一批人，
+   * 所以调用方要能把 id 也钉死。见 domain/progression/market.ts。
+   */
+  id?: string
 }
 
 export function generateFighter(rng: Rng, opts: GenerateOptions = {}): Fighter {
-  const rare = rollRare(rng)
+  const rare = opts.rare ? getRare(opts.rare) : rollRare(rng)
   const name = rng.pick(GIVEN_NAMES)
   const familyName = rng.pick(FAMILY_NAMES)
   const gender: Gender = rng.next() < 0.85 ? '他' : '她' // 70/30 不均，男性偏多符合罗马设定
@@ -111,7 +115,7 @@ export function generateFighter(rng: Rng, opts: GenerateOptions = {}): Fighter {
   const preferredWeapon = highestIndex(proficiencies)
 
   return {
-    id: makeId(),
+    id: opts.id ?? makeId(),
     name,
     familyName,
     gender,

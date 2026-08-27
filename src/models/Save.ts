@@ -43,6 +43,11 @@ export interface Save {
    * 只需要记住哪几场消费掉了，防止同一天反复刷同一个锦标。收工时清空。
    */
   playedMatchIds?: string[]
+  /**
+   * 今日已经从奴隶市场买走的摊位 id。存货本身不落库（由 dayIndex 推导），
+   * 只需要记住哪几个被买掉了，防止同一天把同一个人买两遍。收工时清空。
+   */
+  boughtMarketIds?: string[]
   settings: SaveSettings
   schemaVersion: number // 用于日后迁移
 }
