@@ -180,3 +180,46 @@ body::after {
   letter-spacing: 0.15em;
   font-weight: 700;
 }
+
+/* 战报落下：纸先落，章后盖 —— 结算是这个游戏的高光时刻，值得一个动作。 */
+@keyframes report-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.985);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.002);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes stamp-slam {
+  0% {
+    opacity: 0;
+    transform: rotate(-11deg) scale(2.4);
+  }
+  55% {
+    opacity: 0.75;
+    transform: rotate(-11deg) scale(0.94);
+  }
+  75% {
+    transform: rotate(-11deg) scale(1.04);
+  }
+  100% {
+    opacity: 0.68;
+    transform: rotate(-11deg) scale(1);
+  }
+}
+@keyframes tally-in {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

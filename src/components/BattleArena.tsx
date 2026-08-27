@@ -69,6 +69,14 @@ interface Anim {
   recoilDx: number
   recoilDy: number
   deathAt: number
+  /**
+   * 击倒 / 失衡的**持续**表现量，0~1 之间缓动。
+   *
+   * 一次性的文字标签不够 —— 这两个状态会跨回合存在，
+   * 玩家需要扫一眼就知道谁还趴着、谁站不稳。
+   */
+  down: number
+  unsteady: number
   /** 呼吸相位，免得所有人同步起伏 */
   phase: number
 }
@@ -273,6 +281,12 @@ type Fx =
       angle: number
     }
   | { kind: 'dust'; born: number; ttl: number; x: number; y: number }
+  /** 浮动伤害数字。power 决定字号与颜色。 */
+  | { kind: 'dmg'; born: number; ttl: number; x: number; y: number; amount: number; power: number }
+  /** 失手 / 闪开 / 盾挡 这类短标签 */
+  | { kind: 'text'; born: number; ttl: number; x: number; y: number; text: string; tone: string }
+  /** 技能触发：名字浮起 + 一圈扩散的青铜环 */
+  | { kind: 'skill'; born: number; ttl: number; x: number; y: number; name: string }
 
 interface Props {
   fighters: readonly FighterMark[]
@@ -350,6 +364,8 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
             recoilDx: 0,
             recoilDy: 0,
             deathAt: -1e9,
+            down: 0,
+            unsteady: 0,
             phase: (h % 1000) / 1000,
           }
           animRef.current.set(f.id, a)
@@ -465,8 +481,57 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
           power,
           angle: Math.atan2(dy, dx),
         })
+        fxRef.current.push({
+          kind: 'dmg',
+          born: now,
+          ttl: 950,
+          x: to[0] + 0.5,
+          y: to[1],
+          amount: Math.round(e.amount),
+          power,
+        })
         // 打得越狠抖得越厉害；小刮蹭不抖
         if (power > 0.35) shakeRef.current = { at: now, amp: 2 + power * 5 }
+      } else if (e.type === 'attack-miss' || e.type === 'dodge' || e.type === 'block') {
+        const at = posOf(e.targetId)
+        if (!at) continue
+        const label = e.type === 'attack-miss' ? '失手' : e.type === 'dodge' ? '闪' : '挡'
+        const tone =
+          e.type === 'attack-miss' ? '#a89070' : e.type === 'dodge' ? '#a9b6e8' : '#c08a3e'
+        fxRef.current.push({
+          kind: 'text',
+          born: now,
+          ttl: 760,
+          x: at[0] + 0.5,
+          y: at[1],
+          text: label,
+          tone,
+        })
+      } else if (e.type === 'state-change') {
+        const at = posOf(e.fighterId)
+        if (!at) continue
+        const label = { stun: '击倒', unstun: '起身', skip: '失衡', unskip: '稳住' }[e.change]
+        const tone = e.change === 'stun' || e.change === 'skip' ? '#c4574a' : '#a9c3ee'
+        fxRef.current.push({
+          kind: 'text',
+          born: now,
+          ttl: 820,
+          x: at[0] + 0.5,
+          y: at[1],
+          text: label,
+          tone,
+        })
+      } else if (e.type === 'skill-trigger') {
+        const at = posOf(e.fighterId)
+        if (!at) continue
+        fxRef.current.push({
+          kind: 'skill',
+          born: now,
+          ttl: 1100,
+          x: at[0] + 0.5,
+          y: at[1],
+          name: e.skillName,
+        })
       } else if (e.type === 'death') {
         const f = fightersRef.current.find((x) => x.id === e.fighterId)
         if (f) animOf(f).deathAt = now
@@ -571,10 +636,37 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
           a.y = f.pos[1]
         }
 
+        // 没在出手时，朝向最近的活敌人。
+        // 否则朝向会停在上一次出手的方向 —— 对手绕到背后了，人还傻站着朝外看。
+        const striking = now - a.lungeAt < (a.ranged ? T.shoot : T.strike)
+        if (!striking && f.alive) {
+          let near: FighterMark | undefined
+          let best = Infinity
+          for (const o of fightersRef.current) {
+            if (o.side === f.side || !o.alive || o.surrendered) continue
+            const d = Math.hypot(o.pos[0] - f.pos[0], o.pos[1] - f.pos[1])
+            if (d < best) {
+              best = d
+              near = o
+            }
+          }
+          if (near) {
+            const dx = near.pos[0] - f.pos[0]
+            if (Math.abs(dx) > 0.01) a.faceTarget = dx > 0 ? 1 : -1
+          }
+        }
         // 朝向：往目标方向缓慢逼近，翻转不生硬
         a.face += (a.faceTarget - a.face) * 0.18
 
-        const bob = f.alive ? Math.sin((now / T.bobPeriod + a.phase) * Math.PI * 2) * 0.035 : 0
+        // 击倒 / 失衡缓动，别硬切
+        a.down += ((f.stun && f.alive ? 1 : 0) - a.down) * 0.14
+        a.unsteady += ((f.skip && f.alive ? 1 : 0) - a.unsteady) * 0.14
+
+        // 呼吸；失衡时换成更快更大的晃动 —— 站不稳的人不会稳稳地喘气
+        const bob = !f.alive
+          ? 0
+          : Math.sin((now / T.bobPeriod + a.phase) * Math.PI * 2) * 0.035 +
+            Math.sin((now / 320 + a.phase) * Math.PI * 2) * 0.05 * a.unsteady
 
         const atkT = (now - a.lungeAt) / (a.ranged ? T.shoot : T.strike)
         const lu = a.ranged ? shootCurve(atkT) : strikeCurve(atkT)
@@ -588,8 +680,11 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
         const dt = a.deathAt > -1e8 ? Math.min(1, (now - a.deathAt) / T.death) : 0
         const dead = !f.alive
         const alpha = dead ? 0.4 + (1 - dt) * 0.6 : 1
-        const tilt = dead ? easeOut(dt) * 1.15 : 0
-        const scale = dead ? 1 - easeOut(dt) * 0.14 : 1
+        // 死了整个躺平；被击倒是躺一半，还会起来
+        const tilt = dead
+          ? easeOut(dt) * 1.15
+          : a.down * 0.75 + Math.sin(now / 240 + a.phase * 7) * 0.05 * a.unsteady
+        const scale = dead ? 1 - easeOut(dt) * 0.14 : 1 - a.down * 0.06
 
         const r = cell * 0.34
         // 地面点 —— 血环、影子、脚都锚在这里
@@ -696,6 +791,16 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
           g.fillText(f.name, cx + 1, groundY + r * 1.15 + 1)
           g.fillStyle = f.side === 'blue' ? '#a9c3ee' : '#e8a79d'
           g.fillText(f.name, cx, groundY + r * 1.15)
+
+          // 持续状态在名字下面挂一行 —— 跨回合的东西不能只靠一闪而过的标签
+          const tag = f.stun ? '倒地' : f.skip ? '失衡' : f.surrendered ? '已降' : ''
+          if (tag) {
+            g.font = `${Math.max(8, cell * 0.155)}px "Noto Serif SC", serif`
+            g.fillStyle = 'rgba(0,0,0,.9)'
+            g.fillText(tag, cx + 1, groundY + r * 1.15 + fs * 1.05 + 1)
+            g.fillStyle = '#c4574a'
+            g.fillText(tag, cx, groundY + r * 1.15 + fs * 1.05)
+          }
         }
       }
 
@@ -778,6 +883,79 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
             g.lineTo(x + Math.cos(ang) * r1, y + Math.sin(ang) * r1)
             g.stroke()
           }
+          g.restore()
+        } else if (fx.kind === 'dmg') {
+          // 浮起来的伤害数字。打得越重字越大、越红、弹得越高。
+          const rise = easeOut(Math.min(1, t / 0.55))
+          const fade = t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45
+          // 出场瞬间一个小回弹，读起来才有「砸上去」的劲
+          const pop = t < 0.12 ? 1.35 - (t / 0.12) * 0.35 : 1
+          const size = cell * (0.26 + fx.power * 0.24) * pop
+          const x = px(fx.x)
+          const y = py(fx.y) - cell * (0.35 + rise * 0.85)
+
+          g.save()
+          g.globalAlpha = fade
+          g.font = `700 ${size}px "Noto Serif SC", serif`
+          g.textAlign = 'center'
+          const label = String(fx.amount)
+          g.lineWidth = Math.max(2, size * 0.18)
+          g.strokeStyle = 'rgba(0,0,0,.92)'
+          g.strokeText(label, x, y)
+          g.fillStyle = fx.power > 0.75 ? '#ffe9c8' : fx.power > 0.4 ? '#f0b48c' : '#e2c9a8'
+          g.fillText(label, x, y)
+          g.restore()
+        } else if (fx.kind === 'text') {
+          const rise = easeOut(Math.min(1, t / 0.6))
+          const fade = t < 0.5 ? 1 : 1 - (t - 0.5) / 0.5
+          g.save()
+          g.globalAlpha = fade
+          g.font = `600 ${cell * 0.24}px "Noto Serif SC", serif`
+          g.textAlign = 'center'
+          const x = px(fx.x)
+          const y = py(fx.y) - cell * (0.3 + rise * 0.6)
+          g.lineWidth = Math.max(2, cell * 0.05)
+          g.strokeStyle = 'rgba(0,0,0,.9)'
+          g.strokeText(fx.text, x, y)
+          g.fillStyle = fx.tone
+          g.fillText(fx.text, x, y)
+          g.restore()
+        } else if (fx.kind === 'skill') {
+          // 技能：一圈扩散的青铜环 + 名字浮起。要和伤害数字明显不同。
+          const x = px(fx.x)
+          const y = py(fx.y) + cell * 0.2
+          const ringT = Math.min(1, t / 0.45)
+          const fade = 1 - t
+
+          g.save()
+          g.globalCompositeOperation = 'lighter'
+          g.globalAlpha = (1 - ringT) * 0.8
+          g.strokeStyle = '#e2c07a'
+          g.lineWidth = Math.max(1.5, cell * 0.07 * (1 - ringT))
+          g.beginPath()
+          g.ellipse(
+            x,
+            y,
+            cell * (0.3 + ringT * 1.1),
+            cell * (0.12 + ringT * 0.45),
+            0,
+            0,
+            Math.PI * 2,
+          )
+          g.stroke()
+          g.restore()
+
+          const rise = easeOut(Math.min(1, t / 0.5))
+          g.save()
+          g.globalAlpha = fade < 0.35 ? fade / 0.35 : 1
+          g.font = `700 ${cell * 0.25}px "Noto Serif SC", serif`
+          g.textAlign = 'center'
+          const ty = py(fx.y) - cell * (0.95 + rise * 0.5)
+          g.lineWidth = Math.max(2, cell * 0.055)
+          g.strokeStyle = 'rgba(0,0,0,.95)'
+          g.strokeText(fx.name, x, ty)
+          g.fillStyle = '#e2c07a'
+          g.fillText(fx.name, x, ty)
           g.restore()
         } else if (fx.kind === 'dust') {
           // 蹬地扬起的一点沙
