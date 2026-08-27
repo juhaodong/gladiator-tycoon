@@ -1,18 +1,26 @@
-import { useMemo, useState } from 'react'
+// 战斗页 = 剧场。
+//
+//   中间   沙场，撑满左侧主体
+//   右侧   纪事，固定一栏，旧行往上淡出
+//   顶部   两侧状态条（点开是完整属性卡）
+//   底部   播放控制
+//
+// 页面不滚动，滚动只发生在纪事栏与对话框里。
 
-import { BattleEndModal } from '../components/BattleEndModal'
-import { BattleGrid } from '../components/BattleGrid'
-import { BattleLog } from '../components/BattleLog'
-import { Button } from '../components/Button'
-import type { Floater } from '../components/DamageFloater'
-import { FighterStatusCard } from '../components/FighterStatusCard'
-import { ThoughtBubble } from '../components/ThoughtBubble'
-import { GAME_CONSTANTS } from '../data/constants'
-import { getCulture } from '../data/cultures'
-import type { ProficiencyIndex } from '../data/proficiencies'
+import { useEffect, useMemo, useState } from 'react'
+
+import { PROPERTY_NAMES } from '../data/properties'
 import { WEAPONS } from '../data/weapons'
+import { deriveVitals } from '../domain/combat'
+import { BattleArena } from '../components/BattleArena'
+import { BattleEndModal } from '../components/BattleEndModal'
+import { BattleLog } from '../components/BattleLog'
+import { DeathLetterModal } from '../components/DeathLetterModal'
+import { FighterStatusCard } from '../components/FighterStatusCard'
+import type { NarrationActor } from '../domain/combat/narrate'
 import { useCombatSession, type FighterMark } from '../hooks/useCombatSession'
 import type { Fighter } from '../models/Fighter'
+import { canAffordFuneral } from '../services/SaveService'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
 
@@ -21,21 +29,24 @@ const EMPTY_FIGHTERS: readonly FighterMark[] = []
 
 export function BattlePage() {
   const battle = useSaveStore((s) => s.battleSession)
+  const pendingFallen = useSaveStore((s) => s.pendingFallen)
+  const save = useSaveStore((s) => s.save)
   const clearBattle = useSaveStore((s) => s.clearBattle)
+  const buryFallen = useSaveStore((s) => s.buryFallen)
+  const match = useUIStore((s) => s.selectedMatch)
   const navigate = useUIStore((s) => s.navigate)
 
   const [endModalDismissed, setEndModalDismissed] = useState(false)
-  const [blueExpandedId, setBlueExpandedId] = useState<string | null>(null)
-  const [redExpandedId, setRedExpandedId] = useState<string | null>(null)
+  const [inspectId, setInspectId] = useState<string | null>(null)
 
   const initialFighters = useMemo<FighterMark[]>(() => {
     if (!battle) return []
-    // 战斗运行中 battle.blueRoster / redRoster 已经存在；结束后 replay.* 也能取
     const blueRoster = battle.blueRoster ?? battle.replay?.blueRoster ?? []
     const redRoster = battle.redRoster ?? battle.replay?.redRoster ?? []
-    const blue = blueRoster.map((f) => initialMark(f, 'blue'))
-    const red = redRoster.map((f) => initialMark(f, 'red'))
-    return [...blue, ...red]
+    return [
+      ...blueRoster.map((f) => initialMark(f, 'blue')),
+      ...redRoster.map((f) => initialMark(f, 'red')),
+    ]
   }, [battle])
 
   const initialRedIds = useMemo(
@@ -49,269 +60,200 @@ export function BattlePage() {
     initialFighters: battle ? initialFighters : EMPTY_FIGHTERS,
   })
 
-  const nameById = useMemo(() => {
-    const m = new Map<string, string>()
-    for (const f of initialFighters) m.set(f.id, f.name)
+  const narrationActors = useMemo(() => {
+    const m = new Map<string, NarrationActor>()
+    for (const f of initialFighters) m.set(f.id, { name: f.name, side: f.side, maxHp: f.maxHp })
     return m
   }, [initialFighters])
 
-  // 最近一个 action-announce 用作 AVG 思考气泡
-  const latestAnnounce = useMemo(() => {
-    const idx = session.visibleEvents.findLastIndex((e) => e.type === 'action-announce')
-    if (idx < 0) return undefined
-    const e = session.visibleEvents[idx]
-    return e.type === 'action-announce' ? { index: idx, event: e } : undefined
-  }, [session.visibleEvents])
+  // 讣告队列的队首。战斗结束弹窗关掉之后才开始一封封送。
+  const nextFallen = endModalDismissed ? pendingFallen[0] : undefined
 
-  // 红方最近一句话 —— 战斗结束弹窗会把它当 NPC 的绝唱
+  useEffect(() => {
+    if (!endModalDismissed) return
+    if (!battle || battle.running) return
+    if (pendingFallen.length > 0) return
+    clearBattle()
+    navigate('home')
+    // pendingFallen.length 必须在依赖里：埋完最后一封讣告队列才空，
+    // 而「队列空了」正是这个 effect 该回主页的时机。漏掉它就卡在战斗页。
+  }, [endModalDismissed, battle, pendingFallen.length, clearBattle, navigate])
+
+  // 红方最近一句话 —— 结束弹窗把它当 NPC 的绝唱
   const enemyLastLine = useMemo(() => {
     const idx = session.visibleEvents.findLastIndex(
       (e) => e.type === 'action-announce' && initialRedIds.has(e.fighterId) && !!e.reasoning,
     )
     if (idx < 0) return undefined
     const e = session.visibleEvents[idx]
-    if (e.type !== 'action-announce' || !e.reasoning) return undefined
-    return { reasoning: e.reasoning, fighterId: e.fighterId }
+    return e.type === 'action-announce'
+      ? { fighterId: e.fighterId, reasoning: e.reasoning }
+      : undefined
   }, [session.visibleEvents, initialRedIds])
 
-  // 浮字 + 战场抖动 —— 全部从 currentIndex 派生：每个新 event 触发一个浮字，
-  // CSS animation 1.4s 后自然 fade 到 opacity:0。下个 event 到来时 React 用
-  // floater.id 的新值 unmount 旧浮字、mount 新的。无需 effect 维护数组。
-  const currentFloater = useMemo<Floater | null>(() => {
-    if (session.currentIndex <= 0) return null
-    const last = session.visibleEvents[session.currentIndex - 1]
-    if (!last) return null
-    const findPos = (id: string) => session.fighters.find((f) => f.id === id)?.pos
-    const key = `f_${session.currentIndex}`
-    switch (last.type) {
-      case 'damage': {
-        const pos = findPos(last.targetId)
-        return pos
-          ? { id: key, pos, text: `−${Math.round(last.amount)}`, kind: 'damage' }
-          : null
-      }
-      case 'attack-miss': {
-        const pos = findPos(last.targetId)
-        return pos ? { id: key, pos, text: 'MISS', kind: 'miss' } : null
-      }
-      case 'dodge': {
-        const pos = findPos(last.targetId)
-        return pos ? { id: key, pos, text: 'DODGE', kind: 'dodge' } : null
-      }
-      case 'block': {
-        const pos = findPos(last.targetId)
-        return pos ? { id: key, pos, text: 'BLOCK', kind: 'block' } : null
-      }
-      case 'skill-trigger': {
-        const pos = findPos(last.fighterId)
-        return pos ? { id: key, pos, text: `✦ ${last.skillName}`, kind: 'skill' } : null
-      }
-      default:
-        return null
-    }
-  }, [session.currentIndex, session.visibleEvents, session.fighters])
-
-  // shakeKey 在重击 / 死亡时变化，触发 BattleGrid 重 mount + CSS shake 动画。
-  const shakeKey = useMemo(() => {
-    if (session.currentIndex <= 0) return 0
-    const last = session.visibleEvents[session.currentIndex - 1]
-    if (!last) return 0
-    if (last.type === 'damage' && last.amount > 20) return session.currentIndex
-    if (last.type === 'death') return session.currentIndex
-    return 0
-  }, [session.currentIndex, session.visibleEvents])
-
   if (!battle) {
-    return (
-      <div className="mx-auto max-w-3xl px-6 py-12 text-center text-stone-400">
-        没有正在进行的战斗。
-        <Button onClick={() => navigate('home')} className="ml-3">
-          返回主页
-        </Button>
-      </div>
-    )
+    return <div className="grid h-screen place-items-center text-stone-400">没有进行中的战斗。</div>
   }
 
-  const beginEvt = events.find((e) => e.type === 'battle-begin')
-  const w =
-    beginEvt && beginEvt.type === 'battle-begin'
-      ? beginEvt.width
-      : GAME_CONSTANTS.GRID_SIZE_DEFAULT[0]
-  const h =
-    beginEvt && beginEvt.type === 'battle-begin'
-      ? beginEvt.height
-      : GAME_CONSTANTS.GRID_SIZE_DEFAULT[1]
-  const roundLimit = GAME_CONSTANTS.ROUND_LIMIT_DAILY
-
   const result = battle.result
-  // 战斗结束 = events 不再增长（!battle.running）+ replay 已经追到末尾
   const ended = !battle.running && !!result && session.currentIndex >= session.total
-  const winner = result?.winner
-  const mvpName = result?.mvpId ? nameById.get(result.mvpId) : undefined
+  const blue = session.fighters.filter((f) => f.side === 'blue')
+  const red = session.fighters.filter((f) => f.side === 'red')
+  const inspected = session.fighters.find((f) => f.id === inspectId)
 
-  const blueFighters = session.fighters.filter((f) => f.side === 'blue')
-  const redFighters = session.fighters.filter((f) => f.side === 'red')
-
-  // 各方默认展开第一个；玩家点别人切过去，互斥单选
-  const blueExpanded = blueExpandedId ?? blueFighters[0]?.id ?? null
-  const redExpanded = redExpandedId ?? redFighters[0]?.id ?? null
-
-  const announceFighter = latestAnnounce
-    ? session.fighters.find((f) => f.id === latestAnnounce.event.fighterId)
-    : undefined
+  // 场地尺寸从 battle-begin 事件读 —— 它随竞技场等级变
+  const begin = events.find((e) => e.type === 'battle-begin')
+  const gridW = begin?.type === 'battle-begin' ? begin.width : 20
+  const gridH = begin?.type === 'battle-begin' ? begin.height : 14
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-3 px-4 py-4">
-      {/* 顶部：标题 + 回合指示 + 控制条 */}
-      <header className="flex items-center justify-between gap-4 rounded-md border border-stone-700 bg-stone-800/40 px-4 py-2">
-        <div className="flex items-baseline gap-4">
-          <h1 className="font-serif text-xl text-bronze-400">竞技场</h1>
-          <div className="flex items-baseline gap-2 font-mono text-sm">
-            <span className="text-bronze-400">
-              第 <span className="text-lg font-semibold">{session.round || 1}</span>
-              <span className="text-stone-500"> / {roundLimit}</span>
-            </span>
-            <span className="text-stone-600">·</span>
-            <span className="text-stone-300">Turn {session.turn}</span>
-          </div>
+    <div className="relative h-screen w-screen overflow-hidden bg-sand-950">
+      {/* ── 沙场 ─────────────────────────────── */}
+      <div className="absolute inset-y-0 left-0 right-[25rem]">
+        <BattleArena
+          fighters={session.fighters}
+          events={session.visibleEvents}
+          width={gridW}
+          height={gridH}
+          activeId={session.activeFighterId}
+        />
+      </div>
+
+      {/* ── 顶部：两侧状态 ───────────────────── */}
+      <div className="pointer-events-none absolute left-4 top-4 z-20 flex flex-col gap-1.5">
+        {blue.map((f) => (
+          <Strip
+            key={f.id}
+            f={f}
+            detailed={blue.length <= 2}
+            active={f.id === session.activeFighterId}
+            onClick={() => setInspectId(f.id)}
+          />
+        ))}
+      </div>
+      <div className="pointer-events-none absolute right-[26rem] top-4 z-20 flex flex-col items-end gap-1.5">
+        {red.map((f) => (
+          <Strip
+            key={f.id}
+            f={f}
+            mirror
+            detailed={red.length <= 2}
+            active={f.id === session.activeFighterId}
+            onClick={() => setInspectId(f.id)}
+          />
+        ))}
+      </div>
+
+      <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2 text-center">
+        <div className="font-serif text-lg tracking-widest text-bronze-400 drop-shadow-[0_2px_5px_rgba(0,0,0,.95)]">
+          {match?.def.label ?? '竞技场'}
         </div>
-        <div className="flex items-center gap-2 text-sm">
-          <span className="flex items-center gap-1.5 text-stone-400 tabular-nums">
-            {battle.running && (
-              <span
-                className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-bronze-400"
-                title="LLM 仍在思考中"
-              />
-            )}
-            {session.currentIndex} / {session.total}
-            {battle.running && (
-              <span className="text-[10px] text-bronze-400/80">· 直播中</span>
-            )}
-          </span>
+        <div className="text-[10px] uppercase tracking-[0.3em] text-ink-300/70">
+          第 {session.round || 1} 回合 · {gridW} × {gridH}
+        </div>
+      </div>
+
+      {/* ── 右侧：纪事 ───────────────────────── */}
+      <aside className="absolute inset-y-0 right-0 z-20 flex w-[25rem] flex-col border-l border-bronze-600/25 bg-sand-950/92 backdrop-blur-sm">
+        <div className="border-b border-bronze-600/20 px-4 py-2.5 font-serif text-sm tracking-widest text-bronze-400">
+          纪事
+        </div>
+        <div className="min-h-0 flex-1">
+          <BattleLog
+            events={session.visibleEvents}
+            actors={narrationActors}
+            bare
+            heightClass="h-full"
+          />
+        </div>
+      </aside>
+
+      {/* ── 底部：播放控制 ───────────────────── */}
+      <div
+        className="absolute bottom-5 left-1/2 z-20 -translate-x-1/2"
+        style={{ marginLeft: '-12.5rem' }}
+      >
+        <div className="flex items-center gap-3 rounded-sm border border-bronze-600/35 bg-sand-950/92 px-4 py-2.5 backdrop-blur-sm">
           {session.playing ? (
-            <Button variant="secondary" onClick={session.pause}>
+            <Ctl onClick={session.pause} primary>
               暂停
-            </Button>
+            </Ctl>
           ) : (
-            <Button variant="secondary" onClick={session.play} disabled={ended}>
+            <Ctl onClick={session.play} disabled={ended} primary>
               播放
-            </Button>
+            </Ctl>
           )}
           <select
             value={session.speed}
             onChange={(e) => session.setSpeed(Number(e.target.value))}
-            className="rounded-sm border border-stone-700 bg-stone-800 px-2 py-1 text-stone-200"
+            className="rounded-sm border border-bronze-600/35 bg-transparent px-1.5 py-1 text-xs text-parchment-100"
           >
+            <option value={0.5}>0.5×</option>
             <option value={1}>1×</option>
             <option value={2}>2×</option>
             <option value={4}>4×</option>
-            <option value={8}>8×</option>
-            <option value={16}>16×</option>
           </select>
-          <Button variant="secondary" onClick={session.skipToEnd}>
-            跳到结束
-          </Button>
+          <div className="relative h-1 w-48 rounded-sm bg-black/60">
+            <div
+              className="absolute inset-y-0 left-0 rounded-sm bg-bronze-600"
+              style={{
+                width: `${session.total ? (session.currentIndex / session.total) * 100 : 0}%`,
+              }}
+            />
+          </div>
+          <span className="font-serif text-xs tabular-nums text-ink-300">
+            {session.currentIndex} / {session.total}
+          </span>
+          <Ctl onClick={session.skipToEnd}>跳到结束</Ctl>
+          {ended && <Ctl onClick={session.reset}>重看</Ctl>}
         </div>
-      </header>
-
-      {/* 三栏主区 */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_minmax(0,1fr)_320px]">
-        {/* 左：蓝方面板 */}
-        <aside className="space-y-3">
-          <SidePanelTitle side="blue" count={blueFighters.length} />
-          {blueFighters.map((f) => (
-            <FighterStatusCard
-              key={f.id}
-              fighter={f}
-              active={f.id === session.activeFighterId}
-              expanded={f.id === blueExpanded}
-              onToggle={() => setBlueExpandedId(f.id)}
-            />
-          ))}
-        </aside>
-
-        {/* 中：战场 + 思考 + 日志 */}
-        <main className="flex min-w-0 flex-col items-stretch gap-3">
-          <div className="flex justify-center">
-            <BattleGrid
-              width={w}
-              height={h}
-              fighters={session.fighters}
-              highlight={session.highlight}
-              activeFighterId={session.activeFighterId}
-              floaters={currentFloater ? [currentFloater] : []}
-              shakeKey={shakeKey}
-            />
-          </div>
-
-          {/* 思考独白 + 滚动日志合并在一个面板里 */}
-          <div className="overflow-hidden rounded-md border border-stone-700 bg-stone-950 shadow-md shadow-black/30">
-            <div className="min-h-[110px] border-b border-stone-800 bg-stone-900/40 px-3 py-3">
-              {announceFighter && latestAnnounce ? (
-                <ThoughtBubble
-                  key={latestAnnounce.index}
-                  fighterName={announceFighter.name}
-                  cultureName={announceFighter.cultureName}
-                  side={announceFighter.side}
-                  weaponName={announceFighter.weaponName}
-                  action={latestAnnounce.event.action}
-                  reasoning={latestAnnounce.event.reasoning}
-                  bare
-                />
-              ) : (
-                <div className="py-3 text-center font-serif text-sm text-stone-600">
-                  等待第一次出招……
-                </div>
-              )}
-            </div>
-            <BattleLog
-              events={session.visibleEvents}
-              nameById={nameById}
-              bare
-              heightClass="h-[420px]"
-            />
-          </div>
-        </main>
-
-        {/* 右：红方面板 */}
-        <aside className="space-y-3">
-          <SidePanelTitle side="red" count={redFighters.length} />
-          {redFighters.map((f) => (
-            <FighterStatusCard
-              key={f.id}
-              fighter={f}
-              active={f.id === session.activeFighterId}
-              expanded={f.id === redExpanded}
-              onToggle={() => setRedExpandedId(f.id)}
-            />
-          ))}
-        </aside>
       </div>
+
+      {/* ── 属性卡（点状态条弹出） ───────────── */}
+      {inspected && (
+        <div
+          className="absolute inset-0 z-40 grid place-items-center bg-sand-950/70 px-4 backdrop-blur-[2px]"
+          onClick={() => setInspectId(null)}
+        >
+          <div className="w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            <FighterStatusCard fighter={inspected} expanded active={false} />
+            <button
+              onClick={() => setInspectId(null)}
+              className="mt-2 w-full text-center text-xs text-ink-300 underline decoration-dotted hover:text-bronze-400"
+            >
+              关闭
+            </button>
+          </div>
+        </div>
+      )}
 
       {ended && result && (
         <BattleEndModal
           open={!endModalDismissed}
-          winner={winner ?? 'draw'}
-          mvpName={mvpName}
-          blue={blueFighters.map(toSimpleFighter)}
-          red={redFighters.map(toSimpleFighter)}
+          winner={result.winner}
+          mvpName={
+            result.mvpId ? session.fighters.find((f) => f.id === result.mvpId)?.name : undefined
+          }
+          blue={blue.map(toSimpleFighter)}
+          red={red.map(toSimpleFighter)}
           totalRounds={session.round || 1}
           totalTurns={result.totalTurns}
           deaths={result.deaths.length}
           injured={result.injured.length}
+          settlement={battle.settlement}
+          statusUp={battle.statusUp}
           enemyLastLine={enemyLastLine?.reasoning}
           enemyLineFighter={
             enemyLastLine
-              ? toSimpleFighter(
-                  redFighters.find((f) => f.id === enemyLastLine.fighterId) ??
-                    redFighters[0],
-                )
+              ? toSimpleFighter(red.find((f) => f.id === enemyLastLine.fighterId) ?? red[0])
               : undefined
           }
           onClose={() => {
             setEndModalDismissed(true)
-            clearBattle()
-            navigate('home')
+            if (pendingFallen.length === 0) {
+              clearBattle()
+              navigate('home')
+            }
           }}
           onReplay={() => {
             setEndModalDismissed(false)
@@ -319,7 +261,157 @@ export function BattlePage() {
           }}
         />
       )}
+
+      {nextFallen && save && (
+        <DeathLetterModal
+          fallen={nextFallen}
+          remaining={pendingFallen.length - 1}
+          canAffordFuneral={canAffordFuneral(save)}
+          onFuneral={() => void buryFallen(true)}
+          onDismiss={() => void buryFallen(false)}
+        />
+      )}
     </div>
+  )
+}
+
+/**
+ * 顶部的一条状态。5v5 时十条叠起来也放得下；
+ * 人少（≤2）时展开六维 —— 1v1 的时候屏幕上全是空地，没理由把属性藏起来。
+ */
+function Strip({
+  f,
+  mirror,
+  detailed,
+  active,
+  onClick,
+}: {
+  f: FighterMark
+  mirror?: boolean
+  detailed?: boolean
+  active?: boolean
+  onClick(): void
+}) {
+  const hp = f.maxHp > 0 ? Math.max(0, f.hp / f.maxHp) : 0
+  const st = f.maxSt > 0 ? Math.max(0, f.st / f.maxSt) : 0
+  const dim = !f.alive || f.surrendered
+  // 六维的增减来自身上挂着的 modifier
+  const delta = f.modifiers.reduce((sum, m) => sum + (m.props ?? 0), 0)
+  return (
+    <button
+      onClick={onClick}
+      className={`pointer-events-auto block rounded-sm border bg-sand-950/85 px-2.5 py-1.5 text-left backdrop-blur-sm transition ${
+        active
+          ? 'border-bronze-400'
+          : f.side === 'blue'
+            ? 'border-blue-800/60'
+            : 'border-blood-700/60'
+      } ${dim ? 'opacity-45' : 'hover:border-bronze-400'}`}
+    >
+      <span className={`flex items-center gap-2 ${mirror ? 'flex-row-reverse' : ''}`}>
+        <span
+          className="h-2.5 w-2.5 shrink-0 rounded-full"
+          style={{ background: f.side === 'blue' ? '#5b7fbf' : '#a13a30' }}
+        />
+        <span
+          className={`w-24 truncate font-serif text-xs text-parchment-100 ${mirror ? 'text-right' : ''}`}
+        >
+          {f.name}
+        </span>
+        <span className="w-24 space-y-0.5">
+          <span className="block h-1.5 overflow-hidden rounded-sm bg-black/60">
+            <span
+              className="block h-full bg-gradient-to-r from-blood-600 to-blood-400"
+              style={{ width: `${hp * 100}%` }}
+            />
+          </span>
+          <span className="block h-1 overflow-hidden rounded-sm bg-black/60">
+            <span className="block h-full bg-[#6e9a52]" style={{ width: `${st * 100}%` }} />
+          </span>
+        </span>
+        <span className="w-24 shrink-0 text-[10px] tabular-nums text-ink-300">
+          {!f.alive ? '阵亡' : f.surrendered ? '投降' : `${Math.round(f.hp)} · ${f.weaponName}`}
+        </span>
+      </span>
+
+      {detailed && f.alive && <Props f={f} delta={delta} mirror={mirror} />}
+
+      {/* 身上挂着什么 —— 这是 modifier 系统最该被看见的地方 */}
+      {detailed && f.modifiers.length > 0 && (
+        <span className={`mt-1 flex flex-wrap gap-1 ${mirror ? 'justify-end' : ''}`}>
+          {f.modifiers.map((m, i) => (
+            <span
+              key={i}
+              className={`rounded-[1px] border px-1 text-[9px] ${
+                (m.props ?? 0) < 0
+                  ? 'border-blood-600/50 text-blood-400'
+                  : 'border-bronze-600/50 text-bronze-400'
+              }`}
+            >
+              {m.source}
+              {m.props ? ` ${m.props > 0 ? '+' : ''}${m.props}` : ''}
+              {m.damageMult && m.damageMult !== 1 ? ` ×${m.damageMult}` : ''}
+              {m.move ? ` 移${m.move > 0 ? '+' : ''}${m.move}` : ''}
+            </span>
+          ))}
+        </span>
+      )}
+    </button>
+  )
+}
+
+/** 六维一行。带增减时显示实际值并标出加了多少。 */
+function Props({ f, delta, mirror }: { f: FighterMark; delta: number; mirror?: boolean }) {
+  return (
+    <div
+      className={`mt-1 flex gap-2 border-t border-bronze-600/20 pt-1 ${
+        mirror ? 'justify-end' : ''
+      }`}
+    >
+      {f.properties.map((base, i) => {
+        const v = Math.max(0, base + delta)
+        return (
+          <span key={i} className="text-center leading-tight">
+            <span className="block text-[8px] tracking-wider text-ink-500">
+              {PROPERTY_NAMES[i]}
+            </span>
+            <span
+              className={`block font-serif text-[13px] tabular-nums ${
+                delta > 0 ? 'text-bronze-400' : delta < 0 ? 'text-blood-400' : 'text-parchment-100'
+              }`}
+            >
+              {v}
+            </span>
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+function Ctl({
+  children,
+  onClick,
+  primary,
+  disabled,
+}: {
+  children: React.ReactNode
+  onClick(): void
+  primary?: boolean
+  disabled?: boolean
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`rounded-sm px-3 py-1 text-xs tracking-wider transition disabled:cursor-not-allowed disabled:opacity-40 ${
+        primary
+          ? 'bg-bronze-600 text-parchment-50 hover:bg-bronze-400'
+          : 'border border-bronze-600/40 text-parchment-100 hover:border-bronze-400'
+      }`}
+    >
+      {children}
+    </button>
   )
 }
 
@@ -336,86 +428,34 @@ function toSimpleFighter(f: FighterMark) {
   }
 }
 
-function SidePanelTitle({ side, count }: { side: 'blue' | 'red'; count: number }) {
-  const accent = side === 'blue' ? 'border-blue-700 text-blue-300' : 'border-blood-700 text-blood-600'
-  const label = side === 'blue' ? '蓝方' : '红方'
-  return (
-    <div
-      className={`flex items-baseline justify-between rounded-sm border-l-4 bg-stone-800/40 px-3 py-1 ${accent}`}
-    >
-      <span className="font-serif text-sm font-semibold tracking-wider">{label}</span>
-      <span className="text-[10px] text-stone-500">{count} 人</span>
-    </div>
-  )
-}
-
-function hpOf(f: Fighter): number {
-  const con = f.properties[0]
-  const wil = f.properties[5]
-  const wilCoef = 1 - (20 - wil) / 100
-  return Math.round((200 + con * 10) * wilCoef)
-}
-
-function maxStOf(f: Fighter): number {
-  const con = f.properties[0]
-  const wil = f.properties[5]
-  const wilCoef = 1 - (20 - wil) / 100
-  return Math.round((30 + con * 3) * wilCoef)
-}
-
-function pickSecondaryWeapon(profs: readonly number[], primary: number): number {
-  let bestIdx = primary
-  let bestVal = -1
-  for (let i = 0; i < profs.length; i++) {
-    if (i === primary) continue
-    if (profs[i] > bestVal) {
-      bestVal = profs[i]
-      bestIdx = i
-    }
-  }
-  return bestIdx
-}
-
 function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
-  const culture = (() => {
-    try {
-      return getCulture(f.cultureName)
-    } catch {
-      return null
-    }
-  })()
-  const giftedSkills = culture?.giftedSkills ?? []
-
-  const second = pickSecondaryWeapon(f.proficiencies, f.preferredWeapon) as ProficiencyIndex
-  const hasSecond = second !== f.preferredWeapon
-  const mainWeapon = WEAPONS[f.preferredWeapon]
-
+  // battle-begin 到达之前的占位。公式与武器都从 domain 拿 —— 别在这儿抄。
+  const { maxHp, maxSt } = deriveVitals(f)
   return {
     id: f.id,
-    name: `${f.name}·${f.familyName}`,
+    name: f.name,
     side,
     cultureName: f.cultureName,
     rare: f.rare,
-    pos: [0, 0],
-    hp: hpOf(f),
-    maxHp: hpOf(f),
-    st: maxStOf(f),
-    maxSt: maxStOf(f),
+    pos: side === 'blue' ? [1, 1] : [2, 2],
+    hp: maxHp,
+    maxHp,
+    st: maxSt,
+    maxSt,
     combo: 0,
-    weaponName: mainWeapon.name,
+    // 引擎装备的就是 preferredWeapon（engine.ts initFighterState）。
+    // 这里必须一致，否则沙场上会先画错兵器的小人。
+    weaponName: WEAPONS[f.preferredWeapon].name,
     stun: false,
     skip: false,
     alive: true,
     surrendered: false,
+    modifiers: [],
     properties: f.properties,
     proficiencies: f.proficiencies,
     preferredWeapon: f.preferredWeapon,
     skills: f.skills,
-    giftedSkills,
-    secondWeaponName: hasSecond ? WEAPONS[second].name : undefined,
-    secondWeaponProf: hasSecond ? f.proficiencies[second] : undefined,
+    giftedSkills: [],
     mainWeaponProf: f.proficiencies[f.preferredWeapon],
-    mainWeaponAmmo: mainWeapon.count,
-    mainWeaponShieldHp: mainWeapon.hp,
   }
 }

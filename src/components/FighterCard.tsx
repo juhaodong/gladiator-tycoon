@@ -3,6 +3,7 @@ import { getRare } from '../data/rares'
 import { WEAPONS } from '../data/weapons'
 import { getCulture } from '../data/cultures'
 import type { Fighter } from '../models/Fighter'
+import { nicknameOf } from '../domain/fighter/nickname'
 import { SkillBadge } from './SkillBadge'
 
 interface Props {
@@ -33,20 +34,18 @@ export function FighterCard({ fighter, onClick, compact = false }: Props) {
     >
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="font-serif text-lg font-semibold tracking-wide">
+          <span className="text-blood-700">「{nicknameOf(fighter)}」</span>
+          <br />
           {fighter.name}·{fighter.familyName}
         </h3>
-        <span
-          className={`shrink-0 rounded-sm px-1.5 py-0.5 text-xs ${rare.badgeClass}`}
-        >
+        <span className={`shrink-0 rounded-sm px-1.5 py-0.5 text-xs ${rare.badgeClass}`}>
           {rare.type}
         </span>
       </div>
 
       <div className="mt-0.5 text-xs text-stone-600">
         {culture.name} · {fighter.profession.name} · {fighter.gender}
-        {fighter.status === 'injured' && (
-          <span className="ml-2 text-blood-700">受伤</span>
-        )}
+        {fighter.status === 'injured' && <span className="ml-2 text-blood-700">受伤</span>}
       </div>
 
       {!compact && (

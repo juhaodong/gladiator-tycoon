@@ -6,8 +6,22 @@
   --color-parchment-200: #e6d59a;
   --color-blood-600: #8a1c1c;
   --color-blood-700: #6e1414;
+  /* 深底上的警示色。blood-600 在深棕上几乎读不出来，只适合压在羊皮纸上。 */
+  --color-blood-400: #c4574a;
   --color-bronze-400: #c08a3e;
   --color-bronze-600: #8a5a1f;
+
+  /* 羊皮纸上的字。stone-* 在米黄底上发灰发脏，得用真正的棕墨色。 */
+  --color-ink-900: #241a10;
+  --color-ink-700: #4a3826;
+  --color-ink-500: #7a6244;
+  --color-ink-300: #a89070;
+
+  /* 暖调地色。Tailwind 的 stone-900 偏冷，衬不住青铜与血红。 */
+  --color-sand-950: #14100c;
+  --color-sand-900: #1d1712;
+  --color-sand-800: #2a2119;
+  --color-sand-700: #3b2f23;
 }
 
 html,
@@ -17,11 +31,22 @@ body,
 }
 
 body {
-  @apply bg-stone-900 text-stone-100;
+  @apply text-parchment-50;
   margin: 0;
+  background-color: var(--color-sand-950);
+  /* 火把打在沙场上的光：顶上一圈暖光，底下一层血色 */
+  background-image:
+    radial-gradient(ellipse 110% 70% at 50% -15%, rgba(192, 138, 62, 0.16), transparent 62%),
+    radial-gradient(ellipse 90% 50% at 50% 115%, rgba(110, 20, 20, 0.12), transparent 60%);
+  background-attachment: fixed;
   font-family:
-    ui-sans-serif, system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei', sans-serif;
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei',
+    sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -55,15 +80,167 @@ body {
 }
 
 @keyframes screen-shake {
-  0%, 100% { transform: translate(0, 0); }
-  20% { transform: translate(-4px, 2px); }
-  40% { transform: translate(4px, -2px); }
-  60% { transform: translate(-3px, -2px); }
-  80% { transform: translate(3px, 2px); }
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  20% {
+    transform: translate(-4px, 2px);
+  }
+  40% {
+    transform: translate(4px, -2px);
+  }
+  60% {
+    transform: translate(-3px, -2px);
+  }
+  80% {
+    transform: translate(3px, 2px);
+  }
 }
 
 @keyframes skill-flash {
-  0% { box-shadow: 0 0 0 0 rgba(192, 138, 62, 0); }
-  40% { box-shadow: 0 0 0 8px rgba(192, 138, 62, 0.55); }
-  100% { box-shadow: 0 0 0 16px rgba(192, 138, 62, 0); }
+  0% {
+    box-shadow: 0 0 0 0 rgba(192, 138, 62, 0);
+  }
+  40% {
+    box-shadow: 0 0 0 8px rgba(192, 138, 62, 0.55);
+  }
+  100% {
+    box-shadow: 0 0 0 16px rgba(192, 138, 62, 0);
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────
+   材质
+   docs/00 §美术与基调：深底色 + 青铜/血红/羊皮纸点缀。
+   规矩是「被人书写的物件」才用羊皮纸 —— 名帖、告示、简报、讣告；
+   经理面板是刻在石上的账，走石板 + 青铜包边。
+   ───────────────────────────────────────────────────────────── */
+
+/* 全局颗粒。压得很低，只是让纯色不那么"数字"。 */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+#root {
+  position: relative;
+  z-index: 1;
+}
+
+/* 羊皮纸。米黄底 + 棕墨字 + 一点纤维纹理 + 压出来的投影。 */
+.parchment {
+  color: var(--color-ink-900);
+  background-color: var(--color-parchment-100);
+  background-image:
+    repeating-linear-gradient(92deg, rgba(122, 98, 68, 0.05) 0 2px, transparent 2px 7px),
+    radial-gradient(ellipse 80% 60% at 20% 10%, rgba(255, 252, 240, 0.7), transparent 70%),
+    radial-gradient(ellipse 70% 70% at 88% 92%, rgba(150, 118, 70, 0.18), transparent 70%);
+  border: 1px solid rgba(90, 64, 30, 0.4);
+  box-shadow:
+    0 1px 0 rgba(255, 250, 235, 0.5) inset,
+    0 14px 34px -16px rgba(0, 0, 0, 0.85);
+}
+
+/* 石板。经理面板与日历外框用它 —— 比羊皮纸沉，但比纯黑暖。 */
+.tablet {
+  background-color: var(--color-sand-800);
+  background-image:
+    linear-gradient(180deg, rgba(192, 138, 62, 0.07), transparent 45%),
+    radial-gradient(ellipse 90% 70% at 50% 0%, rgba(255, 235, 200, 0.05), transparent 70%);
+  border: 1px solid rgba(138, 90, 31, 0.35);
+  box-shadow:
+    0 1px 0 rgba(192, 138, 62, 0.12) inset,
+    0 18px 40px -22px rgba(0, 0, 0, 0.9);
+}
+
+/* 青铜细线，用来分栏 */
+.rule-bronze {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(192, 138, 62, 0.45) 15%,
+    rgba(192, 138, 62, 0.45) 85%,
+    transparent
+  );
+}
+
+/* 盖章。用在「已打过」这类既成事实上。 */
+.stamp {
+  color: var(--color-blood-600);
+  border: 2px solid var(--color-blood-600);
+  border-radius: 3px;
+  transform: rotate(-11deg);
+  opacity: 0.62;
+  letter-spacing: 0.15em;
+  font-weight: 700;
+}
+
+/* 战报落下：纸先落，章后盖 —— 结算是这个游戏的高光时刻，值得一个动作。 */
+@keyframes report-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.985);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.002);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes stamp-slam {
+  0% {
+    opacity: 0;
+    transform: rotate(-11deg) scale(2.4);
+  }
+  55% {
+    opacity: 0.75;
+    transform: rotate(-11deg) scale(0.94);
+  }
+  75% {
+    transform: rotate(-11deg) scale(1.04);
+  }
+  100% {
+    opacity: 0.68;
+    transform: rotate(-11deg) scale(1);
+  }
+}
+@keyframes tally-in {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 到期在即的借据。搏动的是**光晕**，不是整块牌子 ——
+   animate-pulse 会把半透明面板淡到看不见，越急越读不出数字，正好反了。 */
+@keyframes debt-throb {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(158, 42, 42, 0);
+  }
+  50% {
+    box-shadow: 0 0 18px 3px rgba(158, 42, 42, 0.55);
+  }
+}
+.debt-urgent {
+  animation: debt-throb 1.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .debt-urgent {
+    animation: none;
+    box-shadow: 0 0 14px 2px rgba(158, 42, 42, 0.45);
+  }
 }

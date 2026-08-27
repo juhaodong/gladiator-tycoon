@@ -3,20 +3,15 @@
 import type { Fighter, Gender } from '../../models/Fighter'
 import type { ProficiencyIndex, ProficiencyVector } from '../../data/proficiencies'
 import type { PropertyVector } from '../../data/properties'
-import type { Rare } from '../../data/rares'
+import type { Rare, RareType } from '../../data/rares'
 
-import { RARES } from '../../data/rares'
+import { RARES, getRare } from '../../data/rares'
+import { makeNickname } from './nickname'
 import { CULTURES } from '../../data/cultures'
 import { COMMON_SKILLS, getSkill } from '../../data/skills'
 import { TALENTS } from '../../data/talents'
 import { GIVEN_NAMES, FAMILY_NAMES } from '../../data/names'
-import {
-  PROFESSIONS,
-  CHILD_HOODS,
-  ADULT_HOODS,
-  REASONS,
-  CHASES,
-} from '../../data/stories'
+import { PROFESSIONS, CHILD_HOODS, ADULT_HOODS, REASONS, CHASES } from '../../data/stories'
 import type { Rng } from '../rng'
 
 function rollRare(rng: Rng): Rare {
@@ -65,6 +60,19 @@ function highestIndex(arr: ProficiencyVector): ProficiencyIndex {
   return best as ProficiencyIndex
 }
 
+/**
+ * 抽一个不撞车的名字。
+ *
+ * 先把已用的滤掉再抽，而不是「抽了发现重名就再抽一次」——
+ * 后者在名字快用完时会退化成一串无效重试，而且次数还不确定。
+ * 池子真的被占满了就只能允许重名：那时候玩家有 100 个斗士，重名是他自找的。
+ */
+function pickName(rng: Rng, avoid?: ReadonlySet<string>): string {
+  if (!avoid || avoid.size === 0) return rng.pick(GIVEN_NAMES)
+  const free = GIVEN_NAMES.filter((n) => !avoid.has(n))
+  return free.length > 0 ? rng.pick(free) : rng.pick(GIVEN_NAMES)
+}
+
 function makeId(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
     return globalThis.crypto.randomUUID()
@@ -74,11 +82,31 @@ function makeId(): string {
 
 export interface GenerateOptions {
   recruitedAt?: number
+  /**
+   * 指定稀有度，跳过 rollRare。奴隶市场用 —— 摊上的稀有度分布和盲抽不一样。
+   */
+  rare?: RareType
+  /**
+   * 名册上已经有的名字。抽到重名就重抽 ——
+   * 100 个名字、13 个人，按生日悖论有一半以上的概率撞名，
+   * 而院子里站着两个「海拉」是分不清的。
+   *
+   * **只在「现抽」的地方传**（招募、俘虏、随机事件）。
+   * 奴隶市场的存货是由 (ownerId, dayIndex) **推导**出来的，
+   * 传进去会让摊子随名册变化 —— 那就不确定了。见 docs/99 §7.23。
+   */
+  avoidNames?: ReadonlySet<string>
+  /**
+   * 指定 id。默认是 randomUUID，**不确定**；
+   * 而市场的存货是由 (ownerId, dayIndex) 推导出来的，同一天刷新一百次得是同一批人，
+   * 所以调用方要能把 id 也钉死。见 domain/progression/market.ts。
+   */
+  id?: string
 }
 
 export function generateFighter(rng: Rng, opts: GenerateOptions = {}): Fighter {
-  const rare = rollRare(rng)
-  const name = rng.pick(GIVEN_NAMES)
+  const rare = opts.rare ? getRare(opts.rare) : rollRare(rng)
+  const name = pickName(rng, opts.avoidNames)
   const familyName = rng.pick(FAMILY_NAMES)
   const gender: Gender = rng.next() < 0.85 ? '他' : '她' // 70/30 不均，男性偏多符合罗马设定
 
@@ -109,12 +137,15 @@ export function generateFighter(rng: Rng, opts: GenerateOptions = {}): Fighter {
   const proficiencies = rollVector7(rng, rare.baseWeapon)
 
   const preferredWeapon = highestIndex(proficiencies)
+  const id = opts.id ?? makeId()
 
   return {
-    id: makeId(),
+    id,
     name,
     familyName,
     gender,
+    // 出生时定下来就不再改。种子用 id —— 同一个人永远同一个绰号。
+    nickname: makeNickname(properties, id),
     rare: rare.type,
     cultureName: culture.name,
     properties,

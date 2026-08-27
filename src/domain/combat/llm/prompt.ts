@@ -6,12 +6,7 @@ import { getCulture } from '../../../data/cultures'
 import { WEAPONS } from '../../../data/weapons'
 import type { Fighter } from '../../../models/Fighter'
 import { chebyshev } from '../grid'
-import type {
-  BattleConfig,
-  FighterBattleState,
-  GameAction,
-  TurnDecisionInput,
-} from '../types'
+import type { BattleConfig, FighterBattleState, GameAction, TurnDecisionInput } from '../types'
 
 export interface AliasMap {
   // 短名 → fighter.id，便于 LLM 引用
@@ -19,7 +14,10 @@ export interface AliasMap {
   byId: Map<string, string>
 }
 
-export function buildAliasMap(self: FighterBattleState, others: readonly FighterBattleState[]): AliasMap {
+export function buildAliasMap(
+  self: FighterBattleState,
+  others: readonly FighterBattleState[],
+): AliasMap {
   const byAlias = new Map<string, string>()
   const byId = new Map<string, string>()
   byAlias.set('SELF', self.id)
@@ -118,9 +116,18 @@ export function buildUserMessage(
     .map((t) => `(${t.pos[0]},${t.pos[1]}) cost ${t.cost}`)
     .join(' / ')
 
+  // 把身上挂着的增减原样告诉 LLM —— 它得知道自己现在是不是被强化/削弱了
   const buffStr =
-    self.buffs.length > 0
-      ? `buffs: ${self.buffs.map((b) => `${b.name}(+${b.effect})`).join(', ')}`
+    self.modifiers.length > 0
+      ? `buffs: ${self.modifiers
+          .map((m) => {
+            const parts: string[] = []
+            if (m.props) parts.push(`属性${m.props > 0 ? '+' : ''}${m.props}`)
+            if (m.move) parts.push(`移动${m.move > 0 ? '+' : ''}${m.move}`)
+            if (m.damageMult && m.damageMult !== 1) parts.push(`伤害×${m.damageMult}`)
+            return `${m.source}(${parts.join(' ') || '—'})`
+          })
+          .join(', ')}`
       : ''
 
   const stateLines: string[] = []
@@ -184,9 +191,7 @@ function renderAsciiGrid(
   put(self, '@')
   // 简单坐标边框
   const header = '   ' + Array.from({ length: w }, (_, i) => (i % 10).toString()).join('')
-  const body = grid
-    .map((row, y) => `${y.toString().padStart(2, ' ')} ${row.join('')}`)
-    .join('\n')
+  const body = grid.map((row, y) => `${y.toString().padStart(2, ' ')} ${row.join('')}`).join('\n')
   return `${header}\n${body}\n(@ = 你，A = 友军，E = 敌人，· = 空地)`
 }
 

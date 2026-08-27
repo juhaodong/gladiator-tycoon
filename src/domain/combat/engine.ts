@@ -2,6 +2,7 @@
 // 引擎纯函数 + 异步 — 给定相同 seed + 规则型 Strategist 100% 复盘。
 
 import { GAME_CONSTANTS } from '../../data/constants'
+import { moveMaxOf, tickModifiers } from './stats'
 import { WEAPONS } from '../../data/weapons'
 import type { Fighter } from '../../models/Fighter'
 import type { BattleEvent, BattleResult, Side } from '../../models/Battle'
@@ -122,7 +123,8 @@ export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput>
     for (const f of fighters) {
       if (f.alive && !f.surrendered) {
         setStamina(f, f.st + GAME_CONSTANTS.STAMINA_RECOVERY_PER_ROUND, ctx.events)
-        f.movePointsRemaining = f.movePointsMax
+        f.movePointsRemaining = moveMaxOf(f)
+        tickModifiers(f)
       }
     }
 
@@ -242,7 +244,8 @@ async function runTurn(
       const dy = Math.abs(to[1] - from[1])
       const straight = Math.abs(dx - dy)
       const diag = Math.min(dx, dy)
-      const cost = straight * GAME_CONSTANTS.MOVE_COST_STRAIGHT + diag * GAME_CONSTANTS.MOVE_COST_DIAGONAL
+      const cost =
+        straight * GAME_CONSTANTS.MOVE_COST_STRAIGHT + diag * GAME_CONSTANTS.MOVE_COST_DIAGONAL
       if (cost > self.movePointsRemaining) {
         // 决策非法（理论上规则型不会，但兜底）
         break
@@ -292,15 +295,28 @@ function events(ctx: BattleContext): BattleEvent[] {
 
 // ============ 初始化 / 结束 ============
 
-function initFighterState(f: Fighter, side: Side): FighterBattleState {
+/**
+ * 入场时的衍生值。docs/02 §4。
+ *
+ * 单独导出是因为 **UI 在 battle-begin 到达之前也要画血条**。
+ * 让页面自己抄一遍公式的话必然会漂 —— 之前战斗页就抄成了 `体质 × 20`，
+ * 和这里的算法根本不是一回事。
+ */
+export function deriveVitals(f: Fighter) {
   const con = f.properties[0]
   const wil = f.properties[5]
   const agi = f.properties[1]
   const wilCoef = 1 - (20 - wil) / 100
-  const maxHp = Math.round((200 + con * 10) * wilCoef)
-  const maxSt = Math.round((30 + con * 3) * wilCoef)
-  const baseAttack = con * 2 + agi * 0.5
-  const movePoints = 6 + agi
+  return {
+    maxHp: Math.round((200 + con * 10) * wilCoef),
+    maxSt: Math.round((30 + con * 3) * wilCoef),
+    baseAttack: con * 2 + agi * 0.5,
+    movePoints: 6 + agi,
+  }
+}
+
+function initFighterState(f: Fighter, side: Side): FighterBattleState {
+  const { maxHp, maxSt, movePoints } = deriveVitals(f)
 
   const wDef = WEAPONS[f.preferredWeapon]
   const weapon: WeaponState = {
@@ -346,12 +362,10 @@ function initFighterState(f: Fighter, side: Side): FighterBattleState {
     maxHp,
     st: maxSt,
     maxSt,
-    baseAttack,
-    movePointsMax: movePoints,
     movePointsRemaining: movePoints,
     weapon,
     secondWeapon,
-    buffs: [],
+    modifiers: [],
     combo: 0,
     stun: false,
     skip: false,
@@ -381,8 +395,16 @@ function placeFighters(
   rng: Rng,
 ): void {
   const used = new Set<string>()
-  const blueCols = [0, 1, 2, 3, 4]
-  const redCols = [cfg.width - 5, cfg.width - 4, cfg.width - 3, cfg.width - 2, cfg.width - 1]
+
+  // 出场带宽度按场地推：两边各留一条，中间**至少空出 STARTING_GAP_TILES 格**。
+  //
+  // 原来两边都写死 5 列，12 宽的小场地上就成了「蓝 0-4、红 7-11」——
+  // 最近处只隔 3 格，近战一个回合就贴上来了，弓箭手连一箭都放不出。
+  // GAME_CONSTANTS.STARTING_GAP_TILES 一直定义着却没人用，就是为了这件事。
+  const gap = GAME_CONSTANTS.STARTING_GAP_TILES
+  const band = Math.max(1, Math.min(5, Math.floor((cfg.width - gap) / 2)))
+  const blueCols = Array.from({ length: band }, (_, i) => i)
+  const redCols = Array.from({ length: band }, (_, i) => cfg.width - 1 - i)
 
   function place(team: FighterBattleState[], cols: number[]) {
     for (const f of team) {

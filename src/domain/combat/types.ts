@@ -18,11 +18,26 @@ export interface WeaponState {
   hp?: number // 盾耐久（剩余）
 }
 
-export interface Buff {
-  name: string
-  effect: number // 伤害倍率项；最终乘 (1 + effect)
-  duration: number
-  count: number
+/**
+ * 一条有来源、有时限的属性增减。
+ *
+ * 技能不再直接改 properties —— 那样派生值（攻击力、移动力）会和属性脱节，
+ * 而且没有过期、没有来源、UI 也答不出「他为什么这么强」。
+ * 现在一律 push 一条 modifier，实际数值由 stats.ts 算出来。
+ */
+export interface Modifier {
+  /** 谁给的。技能名，直接显示给玩家。 */
+  source: string
+  /** 六维统一增减 */
+  props?: number
+  /** 移动点上限增减 */
+  move?: number
+  /** 伤害倍率，多条相乘。1 = 无影响。 */
+  damageMult?: number
+  /** 闪避加成（0.2 = +20 个百分点的闪避判定） */
+  dodge?: number
+  /** 还剩几回合；不填 = 整场有效 */
+  roundsLeft?: number
 }
 
 export interface FighterBattleState {
@@ -36,16 +51,20 @@ export interface FighterBattleState {
   cultureName: string
   skills: readonly string[]
 
-  // 6 项属性（战斗中可被技能修改）
-  properties: number[] // 长度 6；用普通 number[] 因为会原地修改
+  /**
+   * 六维**底子**。整场不变 —— 技能的增减走 modifiers。
+   * 要读实际值请用 stats.ts 的 propAt / propsOf，别直接读这个。
+   */
+  properties: number[]
 
-  // 衍生值
+  // 衍生值。
+  // 注意这里**没有 baseAttack / movePointsMax** —— 它们由 stats.ts 现算，
+  // 存下来就一定会和 modifiers 脱节。
   hp: number
   maxHp: number
   st: number
   maxSt: number
-  baseAttack: number
-  movePointsMax: number
+  /** 本回合还剩多少移动点。上限见 stats.ts 的 moveMaxOf。 */
   movePointsRemaining: number
 
   // 装备
@@ -53,7 +72,8 @@ export interface FighterBattleState {
   secondWeapon?: WeaponState
 
   // 状态机
-  buffs: Buff[]
+  /** 生效中的属性增减。读实际数值一律走 stats.ts。 */
+  modifiers: Modifier[]
   combo: number
   stun: boolean
   skip: boolean

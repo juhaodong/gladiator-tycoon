@@ -1,7 +1,12 @@
-// 战斗结束时浮起的电影感弹窗：胜负 + MVP + 双方最终状态 + 对手的最后一句话。
+// 战报。一场打完之后落在桌上的那张纸。
+//
+// 这是整个循环的兑现时刻 —— 之前它是一块深色面板，和讣告、简报、
+// 设施对话框都不是一套语言，读起来也平。现在跟其余「被人书写的物件」
+// 统一走羊皮纸，纸落下、章盖上，赢的钱用大字写。
 
 import { useEffect } from 'react'
 
+import { socialStatusTitle, type BattleSettlement } from '../domain/progression'
 import type { BattleResult, Side } from '../models/Battle'
 import { Button } from './Button'
 
@@ -26,9 +31,10 @@ interface Props {
   totalTurns: number
   deaths: number
   injured: number
-  /** 对手最后一句话（reasoning），用作 NPC 的"绝唱" */
   enemyLastLine?: string
   enemyLineFighter?: SimpleFighter
+  settlement?: BattleSettlement
+  statusUp?: number
   onClose(): void
   onReplay(): void
 }
@@ -45,6 +51,8 @@ export function BattleEndModal({
   injured,
   enemyLastLine,
   enemyLineFighter,
+  settlement,
+  statusUp,
   onClose,
   onReplay,
 }: Props) {
@@ -59,180 +67,220 @@ export function BattleEndModal({
 
   if (!open) return null
 
-  const verdict =
-    winner === 'draw' ? '和  局' : winner === 'blue' ? '你  赢  了' : '惜  败'
-  const verdictColor =
-    winner === 'blue'
-      ? 'text-bronze-400 drop-shadow-[0_0_12px_rgba(192,138,62,0.6)]'
-      : winner === 'red'
-        ? 'text-blood-600 drop-shadow-[0_0_12px_rgba(110,20,20,0.6)]'
-        : 'text-stone-300'
+  const won = winner === 'blue'
+  const drew = winner === 'draw'
+  const verdict = drew ? '和　局' : won ? '你　赢　了' : '惜　败'
+  const stamp = drew ? '和' : won ? '胜' : '负'
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/80 px-4 py-8 backdrop-blur-sm animate-[fade-in_220ms_ease-out]"
+      className="absolute inset-0 z-50 grid place-items-center overflow-y-auto bg-sand-950/85 px-4 py-8 backdrop-blur-[3px]"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-2xl overflow-hidden rounded-lg border-2 border-bronze-600/70 bg-gradient-to-br from-stone-900 via-stone-900 to-stone-950 shadow-2xl shadow-black/60"
+        className="parchment relative w-full max-w-2xl overflow-hidden rounded-sm"
+        style={{ animation: 'report-drop 340ms cubic-bezier(.2,.8,.3,1) both' }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 装饰条 */}
-        <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-bronze-400 to-transparent" />
-        <div className="absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-transparent via-bronze-400 to-transparent" />
+        <div
+          className={`h-1.5 ${
+            won
+              ? 'bg-gradient-to-r from-bronze-600 via-bronze-400 to-bronze-600'
+              : 'bg-gradient-to-r from-blood-700 via-blood-600 to-blood-700'
+          }`}
+        />
 
-        {/* 大标题 */}
-        <div className="px-8 pt-8 pb-4 text-center">
-          <div className="text-[10px] uppercase tracking-[0.4em] text-stone-500">
-            FINIS
+        {/* 盖章 */}
+        <div
+          className={`pointer-events-none absolute right-7 top-16 grid h-24 w-24 place-items-center rounded-full border-4 font-serif text-4xl ${
+            won ? 'border-bronze-600 text-bronze-600' : 'border-blood-600 text-blood-600'
+          }`}
+          style={{ animation: 'stamp-slam 520ms 260ms cubic-bezier(.2,.9,.3,1) both' }}
+        >
+          {stamp}
+        </div>
+
+        <div className="px-9 pb-7 pt-8">
+          {/* 判决 */}
+          <div className="text-center">
+            <div className="text-[10px] uppercase tracking-[0.5em] text-ink-500">Finis</div>
+            <h2
+              className={`mt-2 font-serif text-5xl font-bold tracking-[0.22em] ${
+                won ? 'text-ink-900' : drew ? 'text-ink-700' : 'text-blood-700'
+              }`}
+            >
+              {verdict}
+            </h2>
+            <div className="mx-auto mt-4 flex max-w-xs items-center gap-3">
+              <span className="h-px flex-1 bg-ink-900/25" />
+              <span className="text-[11px] tabular-nums tracking-widest text-ink-500">
+                {totalRounds} 回合 · {totalTurns} 手
+              </span>
+              <span className="h-px flex-1 bg-ink-900/25" />
+            </div>
+            {mvpName && (
+              <div className="mt-3 inline-flex items-center gap-2 rounded-sm border border-bronze-600/50 bg-bronze-600/10 px-3 py-1">
+                <span className="text-[10px] uppercase tracking-[0.25em] text-ink-500">
+                  全场最勇
+                </span>
+                <span className="font-serif text-base text-bronze-600">{mvpName}</span>
+              </div>
+            )}
           </div>
-          <h2
-            className={`mt-1 font-serif text-5xl font-bold tracking-[0.4em] ${verdictColor}`}
-          >
-            {verdict}
-          </h2>
-          {mvpName && (
-            <div className="mt-3 text-sm">
-              <span className="text-stone-500">MVP</span>
-              <span className="ml-2 font-serif text-bronze-400">{mvpName}</span>
+
+          {/* 战利品 —— 这一场到底赚了多少，用大字写 */}
+          {settlement && (
+            <div
+              className="mt-7 border-y-2 border-double border-ink-900/25 py-4"
+              style={{ animation: 'tally-in 300ms 200ms both' }}
+            >
+              <div className="flex items-end justify-between gap-6">
+                <div>
+                  <div className="text-[10px] uppercase tracking-[0.3em] text-ink-500">
+                    赛事结算
+                  </div>
+                  <ul className="mt-1.5 space-y-0.5 text-xs text-ink-700">
+                    {settlement.lines.map((l, i) => (
+                      <li key={i} className="flex gap-4 tabular-nums">
+                        <span className="min-w-24">{l.label}</span>
+                        {l.gold !== undefined && l.gold !== 0 && (
+                          <span className={l.gold > 0 ? '' : 'text-blood-700'}>
+                            {l.gold > 0 ? '+' : ''}
+                            {l.gold} 金
+                          </span>
+                        )}
+                        {l.prestige !== undefined && l.prestige !== 0 && (
+                          <span className={l.prestige > 0 ? '' : 'text-blood-700'}>
+                            {l.prestige > 0 ? '+' : ''}
+                            {l.prestige} 声望
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="shrink-0 text-right">
+                  <div
+                    className={`font-serif text-4xl tabular-nums leading-none ${
+                      settlement.gold > 0 ? 'text-ink-900' : 'text-ink-300'
+                    }`}
+                  >
+                    {settlement.gold > 0 ? '+' : ''}
+                    {settlement.gold.toLocaleString()}
+                    <span className="ml-1 text-base text-ink-500">金币</span>
+                  </div>
+                  <div
+                    className={`mt-1 text-sm tabular-nums ${
+                      settlement.prestige > 0
+                        ? 'text-bronze-600'
+                        : settlement.prestige < 0
+                          ? 'text-blood-700'
+                          : 'text-ink-300'
+                    }`}
+                  >
+                    {settlement.prestige > 0 ? '+' : ''}
+                    {settlement.prestige} 声望
+                  </div>
+                </div>
+              </div>
+
+              {statusUp !== undefined && (
+                <div className="mt-3 border-t border-ink-900/15 pt-2 text-center font-serif text-sm text-bronze-600">
+                  社会地位晋升 —— 第 {statusUp} 级「{socialStatusTitle(statusUp)}」
+                </div>
+              )}
             </div>
           )}
-        </div>
 
-        {/* 对手最后一句话 */}
-        {enemyLastLine && enemyLineFighter && (
-          <div className="mx-8 mb-5 rounded-md border border-stone-700/60 bg-stone-950/60 px-4 py-3">
-            <div className="flex items-baseline justify-between text-[10px] text-stone-500">
-              <span>
-                <span className="text-stone-400">{enemyLineFighter.name}</span>
-                <span className="ml-1">· {enemyLineFighter.cultureName}</span>
-                <span className="ml-1 text-stone-600">
-                  ·{' '}
-                  {!enemyLineFighter.alive
-                    ? '临终遗言'
-                    : enemyLineFighter.surrendered
-                      ? '俯首之言'
-                      : '最后一句'}
-                </span>
-              </span>
-            </div>
-            <p className="mt-1 font-serif text-base leading-relaxed text-parchment-100">
-              <span className="text-bronze-400">「</span>
-              {enemyLastLine}
-              <span className="text-bronze-400">」</span>
-            </p>
+          {/* 双方 */}
+          <div className="mt-6 grid grid-cols-2 gap-6">
+            <Tally side="blue" fighters={blue} />
+            <Tally side="red" fighters={red} />
           </div>
-        )}
 
-        {/* 双方对照 */}
-        <div className="grid grid-cols-1 gap-3 px-8 sm:grid-cols-2">
-          <FighterSummary side="blue" fighters={blue} />
-          <FighterSummary side="red" fighters={red} />
-        </div>
+          {(deaths > 0 || injured > 0) && (
+            <div className="mt-4 flex justify-center gap-6 text-xs">
+              {deaths > 0 && <span className="text-blood-700">阵亡 {deaths}</span>}
+              {injured > 0 && <span className="text-ink-500">重伤 {injured}</span>}
+            </div>
+          )}
 
-        {/* 战况数字 */}
-        <div className="mt-5 grid grid-cols-4 gap-2 border-y border-stone-800 bg-stone-950/40 px-8 py-3 text-center">
-          <Stat label="回合" value={totalRounds} />
-          <Stat label="Turn" value={totalTurns} />
-          <Stat label="阵亡" value={deaths} highlight={deaths > 0} />
-          <Stat label="重伤" value={injured} />
-        </div>
+          {/* 对手的最后一句 */}
+          {enemyLastLine && enemyLineFighter && (
+            <blockquote className="mt-6 border-l-2 border-blood-700/50 pl-4">
+              <p className="font-serif text-base leading-7 text-ink-800">「{enemyLastLine}」</p>
+              <footer className="mt-1 text-[11px] text-ink-500">
+                {enemyLineFighter.name} · {enemyLineFighter.cultureName} ·{' '}
+                {!enemyLineFighter.alive
+                  ? '临终遗言'
+                  : enemyLineFighter.surrendered
+                    ? '俯首之言'
+                    : '最后一句'}
+              </footer>
+            </blockquote>
+          )}
 
-        {/* 按钮 */}
-        <div className="flex justify-center gap-3 px-8 py-5">
-          <Button variant="secondary" onClick={onReplay}>
-            重看一遍
-          </Button>
-          <Button onClick={onClose}>返回主页</Button>
+          <div className="mt-8 flex justify-center gap-3">
+            <button
+              onClick={onReplay}
+              className="rounded-sm border border-ink-900/25 px-5 py-2 font-serif text-sm tracking-widest text-ink-700 transition hover:border-ink-900/50 hover:text-ink-900"
+            >
+              重看一遍
+            </button>
+            <Button onClick={onClose}>回 院 子</Button>
+          </div>
         </div>
       </div>
     </div>
   )
 }
 
-function FighterSummary({
-  side,
-  fighters,
-}: {
-  side: Side
-  fighters: readonly SimpleFighter[]
-}) {
-  const sideLabel = side === 'blue' ? '蓝方' : '红方'
-  const sideAccent = side === 'blue' ? 'border-blue-800/60' : 'border-blood-700/60'
-  const sideTagCls =
-    side === 'blue' ? 'bg-blue-800 text-blue-50' : 'bg-blood-700 text-parchment-100'
-
+function Tally({ side, fighters }: { side: Side; fighters: readonly SimpleFighter[] }) {
+  const isBlue = side === 'blue'
   return (
-    <div className={`rounded-md border bg-stone-900/40 p-3 ${sideAccent}`}>
+    <div>
       <div className="mb-2 flex items-baseline justify-between">
         <span
-          className={`rounded-sm px-1.5 py-0.5 text-[10px] font-medium ${sideTagCls}`}
+          className={`rounded-[1px] px-1.5 py-0.5 text-[10px] tracking-widest text-parchment-50 ${
+            isBlue ? 'bg-[#3d5a8c]' : 'bg-blood-700'
+          }`}
         >
-          {sideLabel}
+          {isBlue ? '我方' : '客队'}
         </span>
-        <span className="text-[10px] text-stone-500">{fighters.length} 人</span>
+        <span className="text-[10px] text-ink-500">{fighters.length} 人</span>
       </div>
       <ul className="space-y-1.5">
         {fighters.map((f) => {
           const ratio = f.maxHp > 0 ? Math.max(0, f.hp / f.maxHp) : 0
-          const statusText = !f.alive ? '阵亡' : f.surrendered ? '投降' : ''
-          const statusCls = !f.alive
-            ? 'text-blood-600'
-            : f.surrendered
-              ? 'text-stone-400'
-              : 'text-bronze-400'
           return (
-            <li key={f.id} className="text-[11px]">
-              <div className="flex items-baseline justify-between">
-                <span className="truncate font-serif text-stone-100">{f.name}</span>
-                <span className={statusCls}>
-                  {statusText || `${Math.round(f.hp)} / ${f.maxHp}`}
+            <li key={f.id}>
+              <div className="flex items-baseline justify-between gap-2 text-xs">
+                <span className="truncate font-serif text-ink-900">{f.name}</span>
+                <span
+                  className={`shrink-0 tabular-nums ${
+                    !f.alive ? 'text-blood-700' : f.surrendered ? 'text-ink-500' : 'text-ink-700'
+                  }`}
+                >
+                  {!f.alive ? '阵亡' : f.surrendered ? '投降' : `${Math.round(f.hp)}`}
                 </span>
               </div>
-              {!f.alive ? null : (
-                <div className="relative mt-0.5 h-1 overflow-hidden rounded-sm bg-stone-950">
+              {f.alive && (
+                <div className="mt-0.5 h-1 overflow-hidden rounded-[1px] bg-ink-900/15">
                   <div
-                    className={`absolute inset-y-0 left-0 ${
-                      ratio > 0.5
-                        ? 'bg-bronze-500'
-                        : ratio > 0.2
-                          ? 'bg-bronze-400'
-                          : 'bg-blood-600'
+                    className={`h-full ${
+                      ratio > 0.5 ? 'bg-bronze-600' : ratio > 0.2 ? 'bg-bronze-400' : 'bg-blood-600'
                     }`}
                     style={{ width: `${ratio * 100}%` }}
                   />
                 </div>
               )}
-              <div className="mt-0.5 text-[9px] text-stone-500">
+              <div className="mt-0.5 text-[10px] text-ink-500">
                 {f.cultureName} · {f.rare}
               </div>
             </li>
           )
         })}
       </ul>
-    </div>
-  )
-}
-
-function Stat({
-  label,
-  value,
-  highlight,
-}: {
-  label: string
-  value: number
-  highlight?: boolean
-}) {
-  return (
-    <div>
-      <div className="text-[9px] uppercase tracking-wider text-stone-500">{label}</div>
-      <div
-        className={`font-serif text-lg tabular-nums ${
-          highlight ? 'text-blood-600' : 'text-stone-100'
-        }`}
-      >
-        {value}
-      </div>
     </div>
   )
 }

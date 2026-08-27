@@ -6,19 +6,11 @@ import type { FighterBattleState } from './types'
 
 const ST_FLOOR = -50
 
-export function adjustStamina(
-  f: FighterBattleState,
-  delta: number,
-  events: BattleEvent[],
-): void {
+export function adjustStamina(f: FighterBattleState, delta: number, events: BattleEvent[]): void {
   setStamina(f, f.st + delta, events)
 }
 
-export function setStamina(
-  f: FighterBattleState,
-  newSt: number,
-  events: BattleEvent[],
-): void {
+export function setStamina(f: FighterBattleState, newSt: number, events: BattleEvent[]): void {
   const next = Math.max(ST_FLOOR, Math.min(f.maxSt, newSt))
   if (next === f.st) return
   f.st = next
