@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 
 import type { ProficiencyIndex } from '../data/proficiencies'
 import type { RareType } from '../data/rares'
+import type { Modifier } from '../domain/combat/types'
 import type { BattleEvent, Pos } from '../models/Battle'
 
 export interface FighterMark {
@@ -23,6 +24,8 @@ export interface FighterMark {
   weaponName: string
   stun: boolean
   skip: boolean
+  /** 身上挂着的属性增减 —— UI 要能回答「他为什么这么强」。类型直接复用 domain 的，别另抄一份。 */
+  modifiers: readonly Modifier[]
   alive: boolean
   surrendered: boolean
 
@@ -84,7 +87,36 @@ function applyEvent(prev: ReplayState, e: BattleEvent): ReplayState {
       return { ...prev, fighters: placed }
     }
     case 'round-begin':
-      return { ...prev, round: e.round }
+      // 回合切换时给限时增减减一，归零的清掉 —— 与 engine 的 tickModifiers 同步
+      return {
+        ...prev,
+        round: e.round,
+        fighters: prev.fighters.map((f) =>
+          f.modifiers.length === 0
+            ? f
+            : {
+                ...f,
+                modifiers: f.modifiers
+                  .map((m) =>
+                    m.roundsLeft === undefined ? m : { ...m, roundsLeft: m.roundsLeft - 1 },
+                  )
+                  .filter((m) => m.roundsLeft === undefined || m.roundsLeft > 0),
+              },
+        ),
+      }
+
+    case 'skill-trigger': {
+      // 技能挂上来的属性增减。事件流是回放的唯一真相 ——
+      // 界面上的实时属性就是靠累加这些算出来的。
+      if (!e.modifier) return prev
+      const { target, ...m } = e.modifier
+      return {
+        ...prev,
+        fighters: prev.fighters.map((f) =>
+          f.id === target ? { ...f, modifiers: [...f.modifiers, m] } : f,
+        ),
+      }
+    }
     case 'turn-begin':
       return {
         ...prev,
@@ -174,9 +206,12 @@ export function useCombatSession(input: UseCombatSessionInput): CombatSession {
   useEffect(() => {
     if (!playing) return
     if (currentIndex >= input.events.length) return
-    const id = window.setTimeout(() => {
-      setCurrentIndex((i) => Math.min(i + 1, input.events.length))
-    }, Math.max(30, baseTick / speed))
+    const id = window.setTimeout(
+      () => {
+        setCurrentIndex((i) => Math.min(i + 1, input.events.length))
+      },
+      Math.max(30, baseTick / speed),
+    )
     return () => window.clearTimeout(id)
   }, [playing, currentIndex, speed, baseTick, input.events.length])
 

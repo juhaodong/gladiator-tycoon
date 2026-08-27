@@ -9,6 +9,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 
+import { PROPERTY_NAMES } from '../data/properties'
 import { WEAPONS } from '../data/weapons'
 import { deriveVitals } from '../domain/combat'
 import { BattleArena } from '../components/BattleArena'
@@ -121,6 +122,7 @@ export function BattlePage() {
           <Strip
             key={f.id}
             f={f}
+            detailed={blue.length <= 2}
             active={f.id === session.activeFighterId}
             onClick={() => setInspectId(f.id)}
           />
@@ -132,6 +134,7 @@ export function BattlePage() {
             key={f.id}
             f={f}
             mirror
+            detailed={red.length <= 2}
             active={f.id === session.activeFighterId}
             onClick={() => setInspectId(f.id)}
           />
@@ -269,54 +272,117 @@ export function BattlePage() {
   )
 }
 
-/** 顶部的一条状态。5v5 时十条叠起来也放得下。 */
+/**
+ * 顶部的一条状态。5v5 时十条叠起来也放得下；
+ * 人少（≤2）时展开六维 —— 1v1 的时候屏幕上全是空地，没理由把属性藏起来。
+ */
 function Strip({
   f,
   mirror,
+  detailed,
   active,
   onClick,
 }: {
   f: FighterMark
   mirror?: boolean
+  detailed?: boolean
   active?: boolean
   onClick(): void
 }) {
   const hp = f.maxHp > 0 ? Math.max(0, f.hp / f.maxHp) : 0
   const st = f.maxSt > 0 ? Math.max(0, f.st / f.maxSt) : 0
   const dim = !f.alive || f.surrendered
+  // 六维的增减来自身上挂着的 modifier
+  const delta = f.modifiers.reduce((sum, m) => sum + (m.props ?? 0), 0)
   return (
     <button
       onClick={onClick}
-      className={`pointer-events-auto flex items-center gap-2 rounded-sm border bg-sand-950/85 px-2.5 py-1.5 backdrop-blur-sm transition ${
-        mirror ? 'flex-row-reverse' : ''
-      } ${active ? 'border-bronze-400' : f.side === 'blue' ? 'border-blue-800/60' : 'border-blood-700/60'} ${
-        dim ? 'opacity-45' : 'hover:border-bronze-400'
+      className={`pointer-events-auto block rounded-sm border bg-sand-950/85 px-2.5 py-1.5 text-left backdrop-blur-sm transition ${
+        active
+          ? 'border-bronze-400'
+          : f.side === 'blue'
+            ? 'border-blue-800/60'
+            : 'border-blood-700/60'
+      } ${dim ? 'opacity-45' : 'hover:border-bronze-400'}`}
+    >
+      <span className={`flex items-center gap-2 ${mirror ? 'flex-row-reverse' : ''}`}>
+        <span
+          className="h-2.5 w-2.5 shrink-0 rounded-full"
+          style={{ background: f.side === 'blue' ? '#5b7fbf' : '#a13a30' }}
+        />
+        <span
+          className={`w-24 truncate font-serif text-xs text-parchment-100 ${mirror ? 'text-right' : ''}`}
+        >
+          {f.name}
+        </span>
+        <span className="w-24 space-y-0.5">
+          <span className="block h-1.5 overflow-hidden rounded-sm bg-black/60">
+            <span
+              className="block h-full bg-gradient-to-r from-blood-600 to-blood-400"
+              style={{ width: `${hp * 100}%` }}
+            />
+          </span>
+          <span className="block h-1 overflow-hidden rounded-sm bg-black/60">
+            <span className="block h-full bg-[#6e9a52]" style={{ width: `${st * 100}%` }} />
+          </span>
+        </span>
+        <span className="w-24 shrink-0 text-[10px] tabular-nums text-ink-300">
+          {!f.alive ? '阵亡' : f.surrendered ? '投降' : `${Math.round(f.hp)} · ${f.weaponName}`}
+        </span>
+      </span>
+
+      {detailed && f.alive && <Props f={f} delta={delta} mirror={mirror} />}
+
+      {/* 身上挂着什么 —— 这是 modifier 系统最该被看见的地方 */}
+      {detailed && f.modifiers.length > 0 && (
+        <span className={`mt-1 flex flex-wrap gap-1 ${mirror ? 'justify-end' : ''}`}>
+          {f.modifiers.map((m, i) => (
+            <span
+              key={i}
+              className={`rounded-[1px] border px-1 text-[9px] ${
+                (m.props ?? 0) < 0
+                  ? 'border-blood-600/50 text-blood-400'
+                  : 'border-bronze-600/50 text-bronze-400'
+              }`}
+            >
+              {m.source}
+              {m.props ? ` ${m.props > 0 ? '+' : ''}${m.props}` : ''}
+              {m.damageMult && m.damageMult !== 1 ? ` ×${m.damageMult}` : ''}
+              {m.move ? ` 移${m.move > 0 ? '+' : ''}${m.move}` : ''}
+            </span>
+          ))}
+        </span>
+      )}
+    </button>
+  )
+}
+
+/** 六维一行。带增减时显示实际值并标出加了多少。 */
+function Props({ f, delta, mirror }: { f: FighterMark; delta: number; mirror?: boolean }) {
+  return (
+    <div
+      className={`mt-1 flex gap-2 border-t border-bronze-600/20 pt-1 ${
+        mirror ? 'justify-end' : ''
       }`}
     >
-      <span
-        className="h-2.5 w-2.5 shrink-0 rounded-full"
-        style={{ background: f.side === 'blue' ? '#5b7fbf' : '#a13a30' }}
-      />
-      <span
-        className={`w-24 truncate font-serif text-xs text-parchment-100 ${mirror ? 'text-right' : ''}`}
-      >
-        {f.name}
-      </span>
-      <span className="w-24 space-y-0.5">
-        <span className="block h-1.5 overflow-hidden rounded-sm bg-black/60">
-          <span
-            className="block h-full bg-gradient-to-r from-blood-600 to-blood-400"
-            style={{ width: `${hp * 100}%` }}
-          />
-        </span>
-        <span className="block h-1 overflow-hidden rounded-sm bg-black/60">
-          <span className="block h-full bg-[#6e9a52]" style={{ width: `${st * 100}%` }} />
-        </span>
-      </span>
-      <span className="w-24 shrink-0 text-[10px] tabular-nums text-ink-300">
-        {!f.alive ? '阵亡' : f.surrendered ? '投降' : `${Math.round(f.hp)} · ${f.weaponName}`}
-      </span>
-    </button>
+      {f.properties.map((base, i) => {
+        const v = Math.max(0, base + delta)
+        return (
+          <span key={i} className="text-center leading-tight">
+            <span className="block text-[8px] tracking-wider text-ink-500">
+              {PROPERTY_NAMES[i]}
+            </span>
+            <span
+              className={`block font-serif text-[13px] tabular-nums ${
+                delta > 0 ? 'text-bronze-400' : delta < 0 ? 'text-blood-400' : 'text-parchment-100'
+              }`}
+            >
+              {v}
+            </span>
+          </span>
+        )
+      })}
+    </div>
   )
 }
 
@@ -381,6 +447,7 @@ function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
     skip: false,
     alive: true,
     surrendered: false,
+    modifiers: [],
     properties: f.properties,
     proficiencies: f.proficiencies,
     preferredWeapon: f.preferredWeapon,

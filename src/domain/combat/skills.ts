@@ -2,10 +2,11 @@
 // MVP 实现了对战斗体验最重要的若干 effect；其余仅产出 skill-trigger 日志事件（仍按 chance 滚检定）。
 // 缺失的 effect 在 TODO 中标注，Phase 2.5+ 补全。
 
+import { addModifier, attackOf } from './stats'
 import type { SkillTiming } from '../../data/skills'
 import { getSkill } from '../../data/skills'
 import type { BattleEvent } from '../../models/Battle'
-import type { FighterBattleState, Buff } from './types'
+import type { FighterBattleState, Modifier } from './types'
 import type { Rng } from '../rng'
 import { adjustStamina } from './stamina'
 
@@ -23,6 +24,29 @@ type SkillFn = (ctx: SkillContext) => void
 
 function emit(ctx: SkillContext, fighterId: string, skillName: string, text: string) {
   ctx.events.push({ type: 'skill-trigger', fighterId, skillName, text })
+}
+
+/**
+ * 挂一条属性增减，**并把它写进事件流**。
+ *
+ * 两件事必须一起做：事件流是回放的唯一真相，
+ * 只改状态不发事件的话，UI 永远算不出「他身上现在有什么」。
+ */
+function buff(
+  ctx: SkillContext,
+  target: FighterBattleState,
+  skillName: string,
+  m: Omit<Modifier, 'source'>,
+  text: string,
+) {
+  addModifier(target, { source: skillName, ...m })
+  ctx.events.push({
+    type: 'skill-trigger',
+    fighterId: ctx.self.id,
+    skillName,
+    text,
+    modifier: { target: target.id, source: skillName, ...m },
+  })
 }
 
 // ============ 具体 effect ============
@@ -51,22 +75,31 @@ const quickPunch: SkillFn = (ctx) => {
   const con = attacker.properties[0]
   defender.hp = Math.max(0, defender.hp - con)
   defender.properties[1] = Math.max(0, defender.properties[1] - 1)
-  emit(ctx, self.id, '快速拳击', `${attacker.name} 一记冷拳让 ${defender.name} 步伐凌乱（-${con} HP）。`)
+  emit(
+    ctx,
+    self.id,
+    '快速拳击',
+    `${attacker.name} 一记冷拳让 ${defender.name} 步伐凌乱（-${con} HP）。`,
+  )
 }
 
 const shieldBreak: SkillFn = (ctx) => {
-  const { defender, attacker, self } = ctx
+  const { defender, attacker } = ctx
   if (!defender || !attacker) return
   if (defender.weapon.type !== 'Shield') return
-  const buff: Buff = { name: 'BuffDamageUp', effect: 0.4, duration: 1, count: 0 }
-  attacker.buffs.push(buff)
-  emit(ctx, self.id, '碎盾攻击', `盾面出现裂痕，${attacker.name} 的下一击势如破竹。`)
+  buff(
+    ctx,
+    attacker,
+    '碎盾攻击',
+    { damageMult: 1.4, roundsLeft: 1 },
+    `盾面出现裂痕，${attacker.name} 的下一击势如破竹。`,
+  )
 }
 
 const fatalStrike: SkillFn = (ctx) => {
   const { defender, attacker, self } = ctx
   if (!defender || !attacker) return
-  const extra = Math.round(attacker.baseAttack)
+  const extra = Math.round(attackOf(attacker))
   defender.hp = Math.max(0, defender.hp - extra)
   emit(ctx, self.id, '致命攻击', `致命一击！${defender.name} 再失 ${extra} HP。`)
   ctx.events.push({
@@ -79,11 +112,16 @@ const fatalStrike: SkillFn = (ctx) => {
 }
 
 const ghostCombo: SkillFn = (ctx) => {
-  const { attacker, self } = ctx
+  const { attacker } = ctx
   if (!attacker) return
   if (attacker.combo < 7) return
-  attacker.buffs.push({ name: 'DoubleDamage', effect: 1.0, duration: 1, count: 0 })
-  emit(ctx, self.id, '幽灵连击', `连击进入幽灵之境，${attacker.name} 下一击翻倍。`)
+  buff(
+    ctx,
+    attacker,
+    '幽灵连击',
+    { damageMult: 2, roundsLeft: 1 },
+    `连击进入幽灵之境，${attacker.name} 下一击翻倍。`,
+  )
 }
 
 const mercifulEnd: SkillFn = (ctx) => {
@@ -119,10 +157,9 @@ const followUp: SkillFn = (ctx) => {
 }
 
 const stunningStrike: SkillFn = (ctx) => {
-  const { defender, self } = ctx
+  const { defender } = ctx
   if (!defender) return
-  for (let i = 0; i < 6; i++) defender.properties[i] = Math.max(0, defender.properties[i] - 1)
-  emit(ctx, self.id, '眩晕重击', `${defender.name} 头晕目眩，状态下降。`)
+  buff(ctx, defender, '眩晕重击', { props: -1 }, `${defender.name} 头晕目眩，状态下降。`)
 }
 
 const disarm: SkillFn = (ctx) => {
@@ -151,38 +188,34 @@ const crippleStrike: SkillFn = (ctx) => {
 }
 
 const swift: SkillFn = (ctx) => {
-  ctx.self.movePointsMax += 4
   ctx.self.movePointsRemaining += 4
-  emit(ctx, ctx.self.id, '迅捷', `${ctx.self.name} 步伐如风。`)
+  buff(ctx, ctx.self, '迅捷', { move: 4 }, `${ctx.self.name} 步伐如风。`)
 }
 
 const cornered: SkillFn = (ctx) => {
   const f = ctx.self
   f.hp = Math.min(f.maxHp, f.hp + 50)
-  for (let i = 0; i < 6; i++) f.properties[i] += 2
-  emit(ctx, f.id, '绝境之虎', `${f.name} 困兽之斗，力量爆发！`)
+  buff(ctx, f, '绝境之虎', { props: 2 }, `${f.name} 困兽之斗，力量爆发！`)
 }
 
 const omnipotent: SkillFn = (ctx) => {
   const f = ctx.self
   f.hp = Math.min(f.maxHp, f.hp + 50)
-  for (let i = 0; i < 6; i++) f.properties[i] += 3
-  emit(ctx, f.id, '全能之神', `神明垂青，${f.name} 状态全面跃升！`)
+  buff(ctx, f, '全能之神', { props: 3 }, `神明垂青，${f.name} 状态全面跃升！`)
 }
 
 const bloodthirst: SkillFn = (ctx) => {
   const f = ctx.self
   const bonus = Math.floor((f.maxHp - f.hp) / 30)
   if (bonus <= 0) return
-  for (let i = 0; i < 6; i++) f.properties[i] += bonus
-  emit(ctx, f.id, '嗜血渴望', `失血让 ${f.name} 越战越凶（+${bonus} 全属性）。`)
+  buff(ctx, f, '嗜血渴望', { props: bonus }, `失血让 ${f.name} 越战越凶（+${bonus} 全属性）。`)
 }
 
 const intimidate: SkillFn = (ctx) => {
   // 此 effect 需要"对手列表"，由 engine 在 timing=Rest 触发时把每个敌人当 defender 传入
   const enemy = ctx.defender
   if (!enemy) return
-  for (let i = 0; i < 6; i++) enemy.properties[i] = Math.max(0, enemy.properties[i] - 3)
+  buff(ctx, enemy, '震慑', { props: -3 }, `${enemy.name} 被气势压住，状态下滑。`)
   emit(ctx, ctx.self.id, '震慑', `${ctx.self.name} 一声怒吼，全场为之一颤。`)
 }
 
@@ -213,7 +246,7 @@ const dodgeCounter: SkillFn = (ctx) => {
 
 const evasion: SkillFn = (ctx) => {
   // MVP: 闪避后下一次 dodge 检定 +20pp，记一个临时 buff
-  ctx.self.buffs.push({ name: 'EvasionBoost', effect: 0.2, duration: 1, count: 0 })
+  addModifier(ctx.self, { source: '快速回避', dodge: 0.2, roundsLeft: 1 })
   emit(ctx, ctx.self.id, '快速回避', `${ctx.self.name} 步法连绵不断。`)
 }
 
@@ -240,12 +273,17 @@ const nimbleSteps: SkillFn = (ctx) => {
 }
 
 const drainAvatar: SkillFn = (ctx) => {
-  const { attacker, defender, self } = ctx
+  const { attacker, defender } = ctx
   if (!attacker || !defender) return
-  const heal = Math.floor(attacker.baseAttack * 2 * 0.1)
+  const heal = Math.floor(attackOf(attacker) * 2 * 0.1)
   attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal)
-  attacker.buffs.push({ name: 'DoubleDamage', effect: 1.0, duration: 1, count: 0 })
-  emit(ctx, self.id, '毁灭化身', `${attacker.name} 吸取鲜血并陷入狂暴。`)
+  buff(
+    ctx,
+    attacker,
+    '毁灭化身',
+    { damageMult: 2, roundsLeft: 1 },
+    `${attacker.name} 吸取鲜血并陷入狂暴。`,
+  )
 }
 
 // 默认仅日志
@@ -285,10 +323,7 @@ const REGISTRY: Record<string, SkillFn> = {
 
 // 解析当前 fighter 在指定 timing 上的技能触发列表（按 chance 滚检定）。
 // engine 调用方式：对每个 fighter、对每个 timing 调一次 trySkillsAtTiming。
-export function trySkillsAtTiming(
-  timing: SkillTiming,
-  ctx: SkillContext,
-): void {
+export function trySkillsAtTiming(timing: SkillTiming, ctx: SkillContext): void {
   for (const skillName of ctx.self.skills) {
     const def = getSkill(skillName)
     if (def.timing !== timing) continue

@@ -63,7 +63,25 @@ export type BattleEvent =
       total: number
     }
   | { type: 'damage'; attackerId: string; targetId: string; amount: number; remainingHp: number }
-  | { type: 'skill-trigger'; fighterId: string; skillName: string; text: string }
+  | {
+      type: 'skill-trigger'
+      fighterId: string
+      skillName: string
+      text: string
+      /**
+       * 这次触发挂上去的属性增减（如果有）。
+       * UI 靠它还原「他身上现在有什么」—— 事件流是回放的唯一真相来源，
+       * 不带上的话界面永远算不出实时属性。
+       */
+      modifier?: {
+        target: string
+        source: string
+        props?: number
+        move?: number
+        damageMult?: number
+        roundsLeft?: number
+      }
+    }
   | {
       type: 'state-change'
       fighterId: string

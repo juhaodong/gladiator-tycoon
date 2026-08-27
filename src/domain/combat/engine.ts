@@ -2,6 +2,7 @@
 // 引擎纯函数 + 异步 — 给定相同 seed + 规则型 Strategist 100% 复盘。
 
 import { GAME_CONSTANTS } from '../../data/constants'
+import { moveMaxOf, tickModifiers } from './stats'
 import { WEAPONS } from '../../data/weapons'
 import type { Fighter } from '../../models/Fighter'
 import type { BattleEvent, BattleResult, Side } from '../../models/Battle'
@@ -122,7 +123,8 @@ export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput>
     for (const f of fighters) {
       if (f.alive && !f.surrendered) {
         setStamina(f, f.st + GAME_CONSTANTS.STAMINA_RECOVERY_PER_ROUND, ctx.events)
-        f.movePointsRemaining = f.movePointsMax
+        f.movePointsRemaining = moveMaxOf(f)
+        tickModifiers(f)
       }
     }
 
@@ -314,7 +316,7 @@ export function deriveVitals(f: Fighter) {
 }
 
 function initFighterState(f: Fighter, side: Side): FighterBattleState {
-  const { maxHp, maxSt, baseAttack, movePoints } = deriveVitals(f)
+  const { maxHp, maxSt, movePoints } = deriveVitals(f)
 
   const wDef = WEAPONS[f.preferredWeapon]
   const weapon: WeaponState = {
@@ -360,12 +362,10 @@ function initFighterState(f: Fighter, side: Side): FighterBattleState {
     maxHp,
     st: maxSt,
     maxSt,
-    baseAttack,
-    movePointsMax: movePoints,
     movePointsRemaining: movePoints,
     weapon,
     secondWeapon,
-    buffs: [],
+    modifiers: [],
     combo: 0,
     stun: false,
     skip: false,

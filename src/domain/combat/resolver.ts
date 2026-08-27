@@ -6,6 +6,7 @@ import type { BattleEvent } from '../../models/Battle'
 import type { Rng } from '../rng'
 import { chebyshev, lineOfSight } from './grid'
 import { adjustStamina } from './stamina'
+import { attackOf, damageMultOf, propAt } from './stats'
 import type { FighterBattleState, BattleContext, WeaponState } from './types'
 import { trySkillsAtTiming } from './skills'
 
@@ -136,8 +137,8 @@ export function resolveAttack(input: AttackInput): void {
     const blockHit = rollHit(attacker, defender, rng)
     if (!blockHit.hit) absorbed = true
   } else {
-    const dodgeBoost = consumeBuff(defender, 'EvasionBoost')
-    dodgeChance = defender.properties[4] * 0.7 + defender.properties[3] * 0.7 + dodgeBoost * 100
+    const dodgeBoost = consumeDodgeBuff(defender)
+    dodgeChance = propAt(defender, 4) * 0.7 + propAt(defender, 3) * 0.7 + dodgeBoost * 100
     dodgeRoll = rng.float(0, 100)
     if (dodgeRoll < dodgeChance) dodged = true
   }
@@ -215,8 +216,7 @@ export function resolveAttack(input: AttackInput): void {
   const dmg = Math.max(1, Math.round(damageDetail.total))
   defender.hp = Math.max(0, defender.hp - dmg)
   attacker.combo += 1
-  consumeBuff(attacker, 'DoubleDamage')
-  consumeBuff(attacker, 'BuffDamageUp')
+  consumeDamageBuffs(attacker)
 
   ctx.events.push({
     type: 'damage',
@@ -268,22 +268,16 @@ interface HitRoll {
   dodgeProb: number
 }
 
-function rollHit(
-  attacker: FighterBattleState,
-  defender: FighterBattleState,
-  rng: Rng,
-): HitRoll {
-  const agiA = attacker.properties[1]
-  const intA = attacker.properties[4]
-  const agiD = defender.properties[1]
-  const intD = defender.properties[4]
-  const wisD = defender.properties[3]
+function rollHit(attacker: FighterBattleState, defender: FighterBattleState, rng: Rng): HitRoll {
+  const agiA = propAt(attacker, 1)
+  const intA = propAt(attacker, 4)
+  const agiD = propAt(defender, 1)
+  const intD = propAt(defender, 4)
+  const wisD = propAt(defender, 3)
 
-  const hitProb =
-    5 + agiA * 2 + rng.range(-agiA * 1.5 + intA * 0.2, agiA * 1.5 + intA * 0.2)
+  const hitProb = 5 + agiA * 2 + rng.range(-agiA * 1.5 + intA * 0.2, agiA * 1.5 + intA * 0.2)
 
-  const dodgeProb =
-    agiD + intD * 0.2 + rng.range(-agiD + wisD * 0.1, agiD + wisD * 0.1)
+  const dodgeProb = agiD + intD * 0.2 + rng.range(-agiD + wisD * 0.1, agiD + wisD * 0.1)
 
   return { hit: hitProb > dodgeProb, hitProb, dodgeProb }
 }
@@ -301,9 +295,9 @@ function computeDamage(
   defender: FighterBattleState,
   rng: Rng,
 ): DamageRoll {
-  const con = attacker.properties[0]
-  const wis = attacker.properties[3]
-  const ba = attacker.baseAttack
+  const con = propAt(attacker, 0)
+  const wis = propAt(attacker, 3)
+  const ba = attackOf(attacker)
   const armourDiff = attacker.weapon.toughness - defender.weapon.toughness
   const weaponPart = attacker.weapon.damage * (1 + armourDiff * 0.01)
 
@@ -316,8 +310,7 @@ function computeDamage(
     total *= Math.pow(0.95, drop)
   }
 
-  let buffMult = 1
-  for (const b of attacker.buffs) buffMult *= 1 + b.effect
+  const buffMult = damageMultOf(attacker)
   total *= buffMult
 
   return {
@@ -335,13 +328,31 @@ function round1(n: number): number {
 
 // ---------- 工具 ----------
 
-function consumeBuff(f: FighterBattleState, name: string): number {
-  const i = f.buffs.findIndex((b) => b.name === name)
-  if (i < 0) return 0
-  const b = f.buffs[i]
-  const effect = b.effect
-  f.buffs.splice(i, 1)
-  return effect
+/**
+ * 取走所有**一次性**的伤害增减，返回它们的乘积。
+ *
+ * 按名字取会出事 —— 之前是写死 'DoubleDamage' / 'BuffDamageUp' 这些内部代号，
+ * 技能改个来源名就静默失效了。现在按「带 damageMult 且有时限」这个**性质**取。
+ */
+function consumeDamageBuffs(f: FighterBattleState): number {
+  let mult = 1
+  f.modifiers = f.modifiers.filter((m) => {
+    if (m.damageMult === undefined || m.roundsLeft === undefined) return true
+    mult *= m.damageMult
+    return false
+  })
+  return mult
+}
+
+/** 同上，取走一次性的闪避加成。 */
+function consumeDodgeBuff(f: FighterBattleState): number {
+  let boost = 0
+  f.modifiers = f.modifiers.filter((m) => {
+    if (m.dodge === undefined) return true
+    boost += m.dodge
+    return false
+  })
+  return boost
 }
 
 function autoSwitchToFallback(f: FighterBattleState, events: BattleEvent[]): void {
@@ -375,5 +386,5 @@ function autoSwitchToFallback(f: FighterBattleState, events: BattleEvent[]): voi
 export function shouldSurrender(f: FighterBattleState, rng: Rng): boolean {
   if (f.hp >= f.maxHp * GAME_CONSTANTS.SURRENDER_HP_THRESHOLD) return false
   // 原型: Random(0, 50) > 意志 × 2
-  return rng.float(0, 50) > f.properties[5] * 2
+  return rng.float(0, 50) > propAt(f, 5) * 2
 }
