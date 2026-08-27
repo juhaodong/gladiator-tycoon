@@ -2,6 +2,8 @@
 
 import { useEffect } from 'react'
 
+import type { BattleSettlement } from '../domain/progression'
+import { socialStatusTitle } from '../domain/progression'
 import type { BattleResult, Side } from '../models/Battle'
 import { Button } from './Button'
 
@@ -29,6 +31,10 @@ interface Props {
   /** 对手最后一句话（reasoning），用作 NPC 的"绝唱" */
   enemyLastLine?: string
   enemyLineFighter?: SimpleFighter
+  /** 赛事结算：奖金与声望明细 */
+  settlement?: BattleSettlement
+  /** 本场之后升到的社会地位等级；没升则 undefined */
+  statusUp?: number
   onClose(): void
   onReplay(): void
 }
@@ -45,6 +51,8 @@ export function BattleEndModal({
   injured,
   enemyLastLine,
   enemyLineFighter,
+  settlement,
+  statusUp,
   onClose,
   onReplay,
 }: Props) {
@@ -59,8 +67,7 @@ export function BattleEndModal({
 
   if (!open) return null
 
-  const verdict =
-    winner === 'draw' ? '和  局' : winner === 'blue' ? '你  赢  了' : '惜  败'
+  const verdict = winner === 'draw' ? '和  局' : winner === 'blue' ? '你  赢  了' : '惜  败'
   const verdictColor =
     winner === 'blue'
       ? 'text-bronze-400 drop-shadow-[0_0_12px_rgba(192,138,62,0.6)]'
@@ -83,12 +90,8 @@ export function BattleEndModal({
 
         {/* 大标题 */}
         <div className="px-8 pt-8 pb-4 text-center">
-          <div className="text-[10px] uppercase tracking-[0.4em] text-stone-500">
-            FINIS
-          </div>
-          <h2
-            className={`mt-1 font-serif text-5xl font-bold tracking-[0.4em] ${verdictColor}`}
-          >
+          <div className="text-[10px] uppercase tracking-[0.4em] text-stone-500">FINIS</div>
+          <h2 className={`mt-1 font-serif text-5xl font-bold tracking-[0.4em] ${verdictColor}`}>
             {verdict}
           </h2>
           {mvpName && (
@@ -138,6 +141,43 @@ export function BattleEndModal({
           <Stat label="重伤" value={injured} />
         </div>
 
+        {/* 战利品 */}
+        {settlement && (
+          <div className="px-8 pt-4">
+            <div className="text-[10px] uppercase tracking-[0.3em] text-stone-500">赛事结算</div>
+            <ul className="mt-2 space-y-1">
+              {settlement.lines.map((line, i) => (
+                <li
+                  key={i}
+                  className="flex items-baseline justify-between border-b border-dashed border-stone-800 pb-1 text-xs"
+                >
+                  <span className="text-stone-400">{line.label}</span>
+                  <span className="space-x-3 tabular-nums">
+                    {line.gold !== undefined && (
+                      <Delta value={line.gold} unit="g" positive="text-bronze-400" />
+                    )}
+                    {line.prestige !== undefined && (
+                      <Delta value={line.prestige} unit="声望" positive="text-parchment-100" />
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-2 flex items-baseline justify-between text-sm">
+              <span className="text-stone-500">合计</span>
+              <span className="space-x-3 font-serif tabular-nums">
+                <Delta value={settlement.gold} unit="g" positive="text-bronze-400" />
+                <Delta value={settlement.prestige} unit="声望" positive="text-parchment-100" />
+              </span>
+            </div>
+            {statusUp !== undefined && (
+              <div className="mt-3 rounded-sm border border-bronze-600/60 bg-bronze-600/10 px-3 py-2 text-center text-xs text-bronze-400">
+                社会地位晋升 —— 第 {statusUp} 级「{socialStatusTitle(statusUp)}」
+              </div>
+            )}
+          </div>
+        )}
+
         {/* 按钮 */}
         <div className="flex justify-center gap-3 px-8 py-5">
           <Button variant="secondary" onClick={onReplay}>
@@ -150,13 +190,19 @@ export function BattleEndModal({
   )
 }
 
-function FighterSummary({
-  side,
-  fighters,
-}: {
-  side: Side
-  fighters: readonly SimpleFighter[]
-}) {
+/** 带正负号的数字。0 走灰，负数走血红。 */
+function Delta({ value, unit, positive }: { value: number; unit: string; positive: string }) {
+  const cls = value > 0 ? positive : value < 0 ? 'text-blood-600' : 'text-stone-600'
+  const sign = value > 0 ? '+' : ''
+  return (
+    <span className={cls}>
+      {sign}
+      {value} {unit}
+    </span>
+  )
+}
+
+function FighterSummary({ side, fighters }: { side: Side; fighters: readonly SimpleFighter[] }) {
   const sideLabel = side === 'blue' ? '蓝方' : '红方'
   const sideAccent = side === 'blue' ? 'border-blue-800/60' : 'border-blood-700/60'
   const sideTagCls =
@@ -165,9 +211,7 @@ function FighterSummary({
   return (
     <div className={`rounded-md border bg-stone-900/40 p-3 ${sideAccent}`}>
       <div className="mb-2 flex items-baseline justify-between">
-        <span
-          className={`rounded-sm px-1.5 py-0.5 text-[10px] font-medium ${sideTagCls}`}
-        >
+        <span className={`rounded-sm px-1.5 py-0.5 text-[10px] font-medium ${sideTagCls}`}>
           {sideLabel}
         </span>
         <span className="text-[10px] text-stone-500">{fighters.length} 人</span>
@@ -193,11 +237,7 @@ function FighterSummary({
                 <div className="relative mt-0.5 h-1 overflow-hidden rounded-sm bg-stone-950">
                   <div
                     className={`absolute inset-y-0 left-0 ${
-                      ratio > 0.5
-                        ? 'bg-bronze-500'
-                        : ratio > 0.2
-                          ? 'bg-bronze-400'
-                          : 'bg-blood-600'
+                      ratio > 0.5 ? 'bg-bronze-500' : ratio > 0.2 ? 'bg-bronze-400' : 'bg-blood-600'
                     }`}
                     style={{ width: `${ratio * 100}%` }}
                   />
@@ -214,15 +254,7 @@ function FighterSummary({
   )
 }
 
-function Stat({
-  label,
-  value,
-  highlight,
-}: {
-  label: string
-  value: number
-  highlight?: boolean
-}) {
+function Stat({ label, value, highlight }: { label: string; value: number; highlight?: boolean }) {
   return (
     <div>
       <div className="text-[9px] uppercase tracking-wider text-stone-500">{label}</div>

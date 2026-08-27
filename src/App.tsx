@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { Button } from './components/Button'
 import { BattlePage } from './pages/BattlePage'
 import { BattleSetupPage } from './pages/BattleSetupPage'
+import { CalendarPage } from './pages/CalendarPage'
 import { CollectionPage } from './pages/CollectionPage'
 import { FighterDetailPage } from './pages/FighterDetailPage'
 import { HomePage } from './pages/HomePage'
@@ -35,9 +36,7 @@ export default function App() {
 
   if (authLoading) {
     return (
-      <main className="flex min-h-screen items-center justify-center text-stone-400">
-        加载中……
-      </main>
+      <main className="flex min-h-screen items-center justify-center text-stone-400">加载中……</main>
     )
   }
 
@@ -81,6 +80,8 @@ export default function App() {
       return <BattleSetupPage />
     case 'battle':
       return <BattlePage />
+    case 'calendar':
+      return <CalendarPage />
     default:
       return <HomePage />
   }

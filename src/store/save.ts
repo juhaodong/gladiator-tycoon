@@ -3,8 +3,11 @@ import { create } from 'zustand'
 import type { Fighter, StrategistType } from '../models/Fighter'
 import type { Save, SaveSettings } from '../models/Save'
 import { battleService, recruitService, saveService } from '../services'
-import type { BattleReplay, BattleEvent, BattleResult } from '../models/Battle'
+import type { BattleReplay, BattleEvent, BattleResult, FallenFighter } from '../models/Battle'
 import { generateFighter } from '../domain/fighter/generate'
+import type { BattleSettlement, DailyReport, ScheduledMatch } from '../domain/progression'
+import type { AskKey } from '../data/roster'
+import type { FacilityKey } from '../data/facilities'
 import { Rng, randomSeed } from '../domain/rng'
 
 interface BattleSession {
@@ -13,6 +16,12 @@ interface BattleSession {
   result?: BattleResult
   /** 完成后才 set */
   replay?: BattleReplay
+  /** 战利品清单（奖金 / 声望），结算 modal 用 */
+  settlement?: BattleSettlement
+  /** 本场打上去的社会地位新等级；没升级则 undefined */
+  statusUp?: number
+  /** 本场阵亡的己方斗士 —— 讣告队列 */
+  fallen: readonly FallenFighter[]
   /** 蓝/红方原始 roster — 用于 BattlePage 即使战斗未结束也能渲染初始状态 */
   blueRoster: readonly Fighter[]
   redRoster: readonly Fighter[]
@@ -28,6 +37,10 @@ interface SaveState {
   lastRecruit?: Fighter
   /** 当前战斗会话（战斗页用） */
   battleSession?: BattleSession
+  /** 最近一次"收工"的当日简报（主页用，点掉即消失） */
+  lastDailyReport?: DailyReport
+  /** 日推进正在写盘 */
+  advancingDay: boolean
 
   loadFor(ownerId: string, managerName: string): Promise<void>
   recruit(): Promise<void>
@@ -37,8 +50,31 @@ interface SaveState {
   setSettings(patch: Partial<SaveSettings>): Promise<void>
   grantGold(amount: number): Promise<void>
 
-  /** 派多名己方斗士开打，红方按相同人数随机生成 */
-  startMatch(blueIds: readonly string[]): Promise<void>
+  /** 收工进入下一日 */
+  advanceDay(): Promise<void>
+  clearDailyReport(): void
+
+  /** 为讣告队列里的第一位办葬礼 / 草草处理，两者都会把 ta 移出队列 */
+  buryFallen(withFuneral: boolean): Promise<void>
+
+  /** 扩建宿舍 */
+  expandBarracks(): Promise<void>
+  /** 建 / 升一处设施 */
+  upgradeFacility(key: FacilityKey): Promise<void>
+  /** 卖给中介：当日成交，价低 */
+  sellToBroker(fighterId: string): Promise<void>
+  /** 挂到奴隶市场 */
+  listOnMarket(fighterId: string, askKey: AskKey): Promise<void>
+  /** 撤牌 */
+  unlist(fighterId: string): Promise<void>
+  /** 退役：不给钱，但立刻腾床 */
+  retireFighter(fighterId: string): Promise<void>
+  /** 最近一次卖人拿到多少钱，UI 闪一下 */
+  lastSale?: { name: string; price: number }
+  clearLastSale(): void
+
+  /** 报名某一场赛事并出战。红方按同等人数随机生成。 */
+  startMatch(match: ScheduledMatch, blueIds: readonly string[]): Promise<void>
   clearBattle(): void
 }
 
@@ -52,6 +88,7 @@ function makeNpcRoster(seed: number, count: number): Fighter[] {
 export const useSaveStore = create<SaveState>((set, get) => ({
   save: null,
   loading: false,
+  advancingDay: false,
 
   async loadFor(ownerId, managerName) {
     set({ loading: true, error: undefined })
@@ -100,7 +137,109 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     set({ save: next })
   },
 
-  async startMatch(blueIds) {
+  async advanceDay() {
+    const save = get().save
+    if (!save || get().advancingDay) return
+    set({ advancingDay: true, error: undefined })
+    try {
+      const { save: next, report } = await saveService.advanceDay(save, () =>
+        generateFighter(new Rng(randomSeed())),
+      )
+      set({ save: next, lastDailyReport: report, advancingDay: false })
+    } catch (e) {
+      set({ advancingDay: false, error: (e as Error).message })
+    }
+  },
+
+  clearDailyReport() {
+    set({ lastDailyReport: undefined })
+  },
+
+  async expandBarracks() {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.expandBarracks(save) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async upgradeFacility(key) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.upgradeFacility(save, key) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async sellToBroker(fighterId) {
+    const save = get().save
+    if (!save) return
+    const name = save.fighters.find((f) => f.id === fighterId)?.name ?? '某人'
+    try {
+      const { save: next, price } = await saveService.sellToBroker(save, fighterId)
+      set({ save: next, lastSale: { name, price } })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async listOnMarket(fighterId, askKey) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.listOnMarket(save, fighterId, askKey) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async unlist(fighterId) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.unlist(save, fighterId) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async retireFighter(fighterId) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.retireFighter(save, fighterId) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  clearLastSale() {
+    set({ lastSale: undefined })
+  },
+
+  async buryFallen(withFuneral) {
+    const { save, battleSession } = get()
+    if (!save || !battleSession || battleSession.fallen.length === 0) return
+    let next = save
+    if (withFuneral) {
+      try {
+        next = await saveService.holdFuneral(save)
+      } catch (e) {
+        set({ error: (e as Error).message })
+        return
+      }
+    }
+    set({
+      save: next,
+      battleSession: { ...battleSession, fallen: battleSession.fallen.slice(1) },
+    })
+  },
+
+  async startMatch(match, blueIds) {
     const save = get().save
     if (!save || blueIds.length === 0) return
     const seed = randomSeed()
@@ -113,6 +252,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
         events: [],
         blueRoster,
         redRoster: red,
+        fallen: [],
         running: true,
       },
     })
@@ -127,8 +267,16 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     }
 
     try {
-      const { save: nextSave, output, replay } = await battleService.start({
+      const {
+        save: nextSave,
+        output,
+        replay,
+        settlement,
+        statusUp,
+        fallen,
+      } = await battleService.start({
         save,
+        match,
         blueIds,
         redRoster: red,
         seed,
@@ -144,6 +292,9 @@ export const useSaveStore = create<SaveState>((set, get) => ({
             events: output.events,
             result: output.result,
             replay,
+            settlement,
+            statusUp,
+            fallen,
             running: false,
           },
         })

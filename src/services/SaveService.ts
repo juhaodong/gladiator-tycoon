@@ -1,7 +1,23 @@
-// Save 业务层。负责创建新存档、读、加斗士、扣 gold、改斗士状态。
+// Save 业务层。负责创建新存档、读、加斗士、扣 gold、改斗士状态、日推进。
 // repo 注入式，方便单测换 mock。
 
 import { GAME_CONSTANTS } from '../data/constants'
+import { FUNERAL } from '../data/progression'
+import {
+  advanceDay as advanceDayPure,
+  applySettlement,
+  barracksState,
+  brokerPrice,
+  makeListing,
+  quoteUpgrade,
+  startingFacilities,
+  upgraded,
+  type BattleSettlement,
+  type DailyReport,
+} from '../domain/progression'
+import { FACILITIES, type FacilityKey } from '../data/facilities'
+import { BARRACKS_TIERS, type AskKey } from '../data/roster'
+import { Rng, hashSeed } from '../domain/rng'
 import type { Fighter } from '../models/Fighter'
 import type { Save } from '../models/Save'
 import { SAVE_SCHEMA_VERSION } from '../models/Save'
@@ -14,6 +30,7 @@ export function emptySave(ownerId: string, managerName: string): Save {
     createdAt: now,
     updatedAt: now,
     schemaVersion: SAVE_SCHEMA_VERSION,
+    facilities: startingFacilities(),
     manager: {
       name: managerName,
       age: 28,
@@ -72,7 +89,150 @@ export class SaveService {
     return next
   }
 
-  /** 调试 / 测试用 — 给经理面板加金币。Phase 3 起会通过赛事奖金正式接入。 */
+  /**
+   * 把一场战斗的结算 delta 落到存档上（加钱、加声望、重算社会地位）。
+   * 不写 repo —— 战后流程还要改斗士状态，由 BattleService 统一收口成一次 upsert。
+   */
+  applySettlement(save: Save, settlement: BattleSettlement): { save: Save; statusUp?: number } {
+    const { manager, statusUp } = applySettlement(save.manager, settlement)
+    return { save: { ...save, manager }, statusUp }
+  }
+
+  /**
+   * 收工进入下一日：影响力自然增长、斗士吃喝、伤员静养一天、掷一次随机事件。
+   * 事件的 rng 由 (ownerId, dayIndex) 派生 —— 同一天重放结果一致。
+   * `spawnFighter` 由调用方注入（「神秘陌生人」会白送一只）。
+   */
+  async advanceDay(
+    save: Save,
+    spawnFighter: () => Fighter,
+  ): Promise<{ save: Save; report: DailyReport }> {
+    const { manager, fighters, listings, report } = advanceDayPure({
+      manager: save.manager,
+      fighters: save.fighters,
+      facilities: save.facilities,
+      listings: save.listings,
+      rng: new Rng(hashSeed(`day:${save.ownerId}:${save.manager.dayIndex}`)),
+      spawnFighter,
+    })
+    // 新的一天，昨天打过的场次记录作废
+    const next: Save = {
+      ...save,
+      manager,
+      fighters: [...fighters],
+      listings: [...listings],
+      playedMatchIds: [],
+    }
+    await this.repo.upsert(next)
+    return { save: next, report }
+  }
+
+  /**
+   * 为阵亡斗士办一场葬礼。docs/06 §4.3：破费换观众好感，也换玩家心里那点交代。
+   * 钱不够就只能草草处理 —— 调用方先用 canAffordFuneral 判断。
+   */
+  async holdFuneral(save: Save): Promise<Save> {
+    if (!canAffordFuneral(save)) throw new Error('办不起葬礼 —— 金币或生活用品不够')
+    const next: Save = {
+      ...save,
+      manager: {
+        ...save.manager,
+        gold: save.manager.gold - FUNERAL.goldCost,
+        lifestock: save.manager.lifestock - FUNERAL.lifestockCost,
+        audience: save.manager.audience + FUNERAL.audienceGain,
+      },
+    }
+    await this.repo.upsert(next)
+    return next
+  }
+
+  /** 升一级设施。钱不够就抛错 —— 调用方先用 quoteUpgrade 判断。 */
+  async upgradeFacility(save: Save, key: FacilityKey): Promise<Save> {
+    const quote = quoteUpgrade(save.facilities, key, save.manager.gold)
+    if (!quote.ok) throw new Error(`${FACILITIES[key].name}升不了：${quote.reasons.join('；')}`)
+    const next: Save = {
+      ...save,
+      facilities: upgraded(save.facilities, key),
+      manager: { ...save.manager, gold: save.manager.gold - quote.cost },
+    }
+    await this.repo.upsert(next)
+    return next
+  }
+
+  /** 扩建宿舍，多几张床。 */
+  async expandBarracks(save: Save): Promise<Save> {
+    const tier = save.manager.barracksTier ?? 0
+    const next = BARRACKS_TIERS[tier + 1]
+    if (!next) throw new Error('宿舍已经扩到头了')
+    if (save.manager.gold < next.cost) {
+      throw new Error(`扩建要 ${next.cost} 金币（现有 ${save.manager.gold}）`)
+    }
+    const out: Save = {
+      ...save,
+      manager: {
+        ...save.manager,
+        barracksTier: tier + 1,
+        gold: save.manager.gold - next.cost,
+      },
+    }
+    await this.repo.upsert(out)
+    return out
+  }
+
+  /** 卖给中介：当日成交，价低，但立刻腾出床位。 */
+  async sellToBroker(save: Save, fighterId: string): Promise<{ save: Save; price: number }> {
+    const f = save.fighters.find((x) => x.id === fighterId)
+    if (!f) throw new Error('查无此人')
+    if (save.listings?.some((l) => l.fighterId === fighterId)) {
+      throw new Error('这个人还挂在市场上 —— 先撤牌')
+    }
+    const price = brokerPrice(f)
+    const out: Save = {
+      ...save,
+      fighters: save.fighters.filter((x) => x.id !== fighterId),
+      manager: { ...save.manager, gold: save.manager.gold + price },
+    }
+    await this.repo.upsert(out)
+    return { save: out, price }
+  }
+
+  /** 挂到奴隶市场。人还在院里占床吃饭，但不能出战，也不一定卖得掉。 */
+  async listOnMarket(save: Save, fighterId: string, askKey: AskKey): Promise<Save> {
+    const f = save.fighters.find((x) => x.id === fighterId)
+    if (!f) throw new Error('查无此人')
+    if (save.listings?.some((l) => l.fighterId === fighterId)) throw new Error('已经挂着了')
+    const out: Save = {
+      ...save,
+      listings: [...(save.listings ?? []), makeListing(f, askKey)],
+    }
+    await this.repo.upsert(out)
+    return out
+  }
+
+  /** 撤牌，人留下。挂过的天数不退。 */
+  async unlist(save: Save, fighterId: string): Promise<Save> {
+    const out: Save = {
+      ...save,
+      listings: (save.listings ?? []).filter((l) => l.fighterId !== fighterId),
+    }
+    await this.repo.upsert(out)
+    return out
+  }
+
+  /** 退役：一分钱不给，但立刻腾床。卖不掉又养不起时的最后一条路。 */
+  async retireFighter(save: Save, fighterId: string): Promise<Save> {
+    const out: Save = {
+      ...save,
+      listings: (save.listings ?? []).filter((l) => l.fighterId !== fighterId),
+      fighters: save.fighters.map((f) =>
+        f.id === fighterId ? { ...f, status: 'retired' as const } : f,
+      ),
+    }
+    await this.repo.upsert(out)
+    return out
+  }
+
+  /** 调试 / 测试用 — 给经理面板加金币。正式收入走赛事奖金（见 applySettlement）。 */
   async grantGold(save: Save, amount: number): Promise<Save> {
     const next: Save = {
       ...save,
@@ -90,4 +250,13 @@ export class SaveService {
     await this.repo.upsert(next)
     return next
   }
+}
+
+export function canAffordFuneral(save: Save): boolean {
+  return save.manager.gold >= FUNERAL.goldCost && save.manager.lifestock >= FUNERAL.lifestockCost
+}
+
+/** 名册容量。UI 与 RecruitService 都问这个。 */
+export function barracksOf(save: Save) {
+  return barracksState(save.manager.barracksTier ?? 0, save.fighters)
 }

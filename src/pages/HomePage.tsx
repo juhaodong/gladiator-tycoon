@@ -1,123 +1,427 @@
+// 主界面 = 一块游戏画面，不是一份会滚动的文档。
+//
+//   中间   角斗士学校的俯视平面图，点房子开对话框
+//   四边   经理徽记、资源、招募/名册/日历、床位、收工
+//   下沿   今日赛程的名帖
+//   细节   全部折进对话框
+//
+// 页面本身不滚动 —— 滚动只发生在对话框与赛程抽屉内部。
+
+import { useMemo, useState } from 'react'
+
 import { Button } from '../components/Button'
+import { FacilityDialog } from '../components/FacilityDialog'
+import { LudusPlan, type PlotInfo } from '../components/LudusPlan'
+import { ScheduleBoard } from '../components/ScheduleBoard'
+import { FACILITIES, FACILITY_ORDER, type FacilityKey } from '../data/facilities'
+import { SEASON_DAYS } from '../data/tournaments'
+import {
+  generateDaySchedule,
+  levelOf,
+  prestigeToNextStatus,
+  seasonDay,
+  seasonOf,
+  socialStatusTitle,
+} from '../domain/progression'
+import { barracksOf } from '../services/SaveService'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
 import { useAuthStore } from '../store/auth'
 
+/** 标牌位置。与 LudusPlan 的 PLOT_LAYOUT 对齐 —— 改一处要改两处。 */
+const POS: Record<FacilityKey, { x: number; y: number }> = {
+  arena: { x: 0.5, y: 0.46 },
+  seating: { x: 0.5, y: 0.17 },
+  training: { x: 0.215, y: 0.33 },
+  infirmary: { x: 0.785, y: 0.33 },
+  kitchen: { x: 0.215, y: 0.65 },
+  smithy: { x: 0.785, y: 0.65 },
+  brothel: { x: 0.5, y: 0.73 },
+}
+
 export function HomePage() {
   const save = useSaveStore((s) => s.save)
   const grantGold = useSaveStore((s) => s.grantGold)
+  const advanceDay = useSaveStore((s) => s.advanceDay)
+  const advancingDay = useSaveStore((s) => s.advancingDay)
+  const dailyReport = useSaveStore((s) => s.lastDailyReport)
+  const clearDailyReport = useSaveStore((s) => s.clearDailyReport)
+  const expandBarracks = useSaveStore((s) => s.expandBarracks)
+  const upgradeFacility = useSaveStore((s) => s.upgradeFacility)
   const navigate = useUIStore((s) => s.navigate)
   const user = useAuthStore((s) => s.user)
   const signOut = useAuthStore((s) => s.signOut)
 
+  const [openFacility, setOpenFacility] = useState<FacilityKey | null>(null)
+  const [showSchedule, setShowSchedule] = useState(true)
+
+  const alive = useMemo(
+    () => save?.fighters.filter((f) => f.status !== 'dead' && f.status !== 'retired') ?? [],
+    [save],
+  )
+  const injured = useMemo(() => save?.fighters.filter((f) => f.status === 'injured') ?? [], [save])
+
+  // 标牌上的实况。这是「不点进去就知道院子今天什么样」的关键。
+  const plots = useMemo<PlotInfo[]>(() => {
+    if (!save) return []
+    const smithLv = levelOf(save.facilities, 'smithy')
+    const trainLv = levelOf(save.facilities, 'training')
+    return FACILITY_ORDER.filter((k) => k !== 'brothel' || levelOf(save.facilities, k) > 0).map(
+      (key) => {
+        const level = levelOf(save.facilities, key)
+        let status: string | undefined
+        let alert = false
+        if (level === 0) {
+          status = '点此动土'
+        } else if (key === 'infirmary') {
+          status = injured.length > 0 ? `${injured.length} 人在床` : '空着'
+          alert = injured.length > 0
+        } else if (key === 'smithy') {
+          status = `今日 ${smithLv * 2} 件`
+        } else if (key === 'training') {
+          status = trainLv > 1 ? '可升技能' : '每周 3 次'
+        } else if (key === 'arena') {
+          status = `${alive.length} 人在册`
+        }
+        return { key, name: FACILITIES[key].name, level, status, alert, ...POS[key] }
+      },
+    )
+  }, [save, injured.length, alive.length])
+
   if (!save) return null
   const { manager } = save
-  const aliveFighters = save.fighters.filter((f) => f.status !== 'dead' && f.status !== 'retired')
+  const toNext = prestigeToNextStatus(manager.prestige)
+  const schedule = generateDaySchedule(save.ownerId, manager.dayIndex)
+  const played = save.playedMatchIds ?? []
+  const openMatches = schedule.filter((m) => !played.includes(m.id)).length
+  const beds = barracksOf(save)
+  const listedCount = save.listings?.length ?? 0
+
+  const facilityDetail = (key: FacilityKey): string | undefined => {
+    if (key === 'infirmary' && injured.length > 0) {
+      return injured.map((f) => `${f.name}（还需 ${f.injuryDaysLeft ?? 1} 天）`).join('、')
+    }
+    if (key === 'arena') return `观众 ${manager.audience} 人`
+    return undefined
+  }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-6 py-8">
-      <header className="flex items-baseline justify-between">
-        <div>
-          <h1 className="font-serif text-3xl font-semibold tracking-wide text-bronze-400">
-            竞技场经理
-          </h1>
-          <p className="text-sm text-stone-500">Gladiator Tycoon · Phase 2 MVP</p>
-        </div>
-        <div className="text-right text-xs text-stone-500">
-          {user?.displayName ?? user?.email}
-          <button
-            onClick={() => void signOut()}
-            className="ml-2 underline hover:text-bronze-400"
-          >
-            登出
-          </button>
-        </div>
-      </header>
+    <div className="relative h-screen w-screen overflow-hidden">
+      <LudusPlan facilities={save.facilities} plots={plots} onPick={setOpenFacility} />
 
-      <section className="rounded-md border border-stone-700 bg-stone-800/60 p-4">
-        <div className="flex items-baseline justify-between">
-          <h2 className="font-serif text-lg text-bronze-400">经理面板</h2>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] uppercase tracking-wider text-stone-500">
-              测试金主
-            </span>
-            <Button variant="secondary" onClick={() => void grantGold(5000)}>
-              + 5000 g
-            </Button>
+      {/* ── 左上：经理徽记 ─────────────────────────── */}
+      <button
+        onClick={() => navigate('collection')}
+        className="absolute left-5 top-5 z-20 flex items-center gap-3 rounded-sm border border-bronze-600/40 bg-sand-950/85 px-4 py-2.5 text-left backdrop-blur-sm transition hover:border-bronze-400"
+      >
+        <span className="grid h-10 w-10 place-items-center rounded-full bg-gradient-to-br from-bronze-400 to-bronze-600 font-serif text-lg text-sand-950 shadow-[inset_0_-2px_4px_rgba(0,0,0,.45)]">
+          经
+        </span>
+        <span>
+          <span className="block font-serif text-base text-parchment-100">{manager.name}</span>
+          <span className="block text-[11px] text-ink-300">
+            {socialStatusTitle(manager.socialStatus)} · {manager.socialStatus} 级
+          </span>
+        </span>
+      </button>
+
+      {/* ── 右上：资源 ─────────────────────────────── */}
+      <div className="absolute right-5 top-5 z-20 flex items-end gap-5 rounded-sm bg-sand-950/70 px-4 py-2 backdrop-blur-sm">
+        <Coin label="金币" value={manager.gold} accent="text-bronze-400" />
+        <Coin
+          label="声望"
+          value={manager.prestige}
+          accent="text-parchment-100"
+          sub={toNext === null ? '顶格' : `差 ${toNext}`}
+        />
+        <Coin label="影响力" value={manager.influence} accent="text-parchment-100" />
+        <Coin
+          label="生活用品"
+          value={manager.lifestock}
+          accent={manager.lifestock < 60 ? 'text-blood-400' : 'text-parchment-100'}
+        />
+        <button
+          onClick={() => void signOut()}
+          className="pb-1 text-[10px] text-ink-500 underline decoration-dotted hover:text-bronze-400"
+          title={user?.email ?? ''}
+        >
+          登出
+        </button>
+      </div>
+
+      {/* ── 顶中：日子 ─────────────────────────────── */}
+      <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2 text-center">
+        <div className="font-serif text-3xl tracking-wider text-bronze-400 drop-shadow-[0_2px_6px_rgba(0,0,0,.95)]">
+          第 {seasonDay(manager.dayIndex)} 天
+        </div>
+        <div className="text-[10px] uppercase tracking-[0.3em] text-ink-300/70">
+          第 {seasonOf(manager.dayIndex)} 赛季 · 共 {SEASON_DAYS} 天
+        </div>
+      </div>
+
+      {/* ── 左中：去处 ─────────────────────────────── */}
+      <div className="absolute left-5 top-1/2 z-20 -translate-y-1/2 space-y-2">
+        <Stud
+          onClick={() => navigate('recruit')}
+          label="招募"
+          hint={beds.full ? '没床了' : `300 g · 空 ${beds.free} 张`}
+          warn={beds.full}
+        />
+        <Stud
+          onClick={() => navigate('collection')}
+          label="名册"
+          hint={`${alive.length} 人${injured.length ? ` · ${injured.length} 卧床` : ''}${
+            listedCount ? ` · ${listedCount} 待售` : ''
+          }`}
+        />
+        <Stud
+          onClick={() => navigate('calendar')}
+          label="日历"
+          hint={`第 ${seasonDay(manager.dayIndex)} / ${SEASON_DAYS} 天`}
+        />
+      </div>
+
+      {/* ── 右中：床位 ─────────────────────────────── */}
+      <div className="absolute right-5 top-1/2 z-20 -translate-y-1/2 rounded-sm border border-bronze-600/30 bg-sand-950/85 px-4 py-3 text-right backdrop-blur-sm">
+        <div className="text-[10px] uppercase tracking-[0.2em] text-ink-500">宿舍</div>
+        <div className="mt-1 flex justify-end gap-0.5">
+          {Array.from({ length: Math.max(beds.beds, beds.used) }, (_, i) => (
+            <span
+              key={i}
+              className={`h-3 w-2 rounded-[1px] ${
+                i >= beds.beds
+                  ? 'bg-blood-600'
+                  : i < beds.used
+                    ? 'bg-bronze-600'
+                    : 'border border-bronze-600/40'
+              }`}
+            />
+          ))}
+        </div>
+        <div className="mt-1 font-serif text-sm tabular-nums text-parchment-100">
+          {beds.used} / {beds.beds}
+        </div>
+        {beds.over && <div className="text-[10px] text-blood-400">超编</div>}
+        {beds.nextTier && (
+          <button
+            onClick={() => void expandBarracks()}
+            disabled={manager.gold < beds.nextTier.cost}
+            className="mt-1 text-[10px] text-bronze-400 underline decoration-dotted hover:text-bronze-300 disabled:text-ink-500 disabled:no-underline"
+          >
+            扩建 {beds.nextTier.cost} g
+          </button>
+        )}
+      </div>
+
+      {/* ── 右下：收工 ─────────────────────────────── */}
+      <div className="absolute bottom-6 right-6 z-30 text-center">
+        <button
+          onClick={() => void advanceDay()}
+          disabled={advancingDay}
+          className="grid h-20 w-20 place-items-center rounded-full border-2 border-parchment-50/20 bg-[radial-gradient(circle_at_35%_30%,#d8a457,#8a5a1f_62%,#5d3c13)] font-serif text-lg text-[#2a1c07] shadow-[0_0_28px_rgba(192,138,62,.35),inset_0_-5px_10px_rgba(0,0,0,.5)] transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {advancingDay ? '…' : '收工'}
+        </button>
+        <div className="mt-1.5 text-[10px] text-ink-300">
+          {openMatches > 0 ? `今日还有 ${openMatches} 场` : '场次已尽'}
+        </div>
+        <button
+          onClick={() => void grantGold(5000)}
+          className="mt-0.5 text-[9px] text-ink-500 underline decoration-dotted hover:text-bronze-400"
+        >
+          金主 +5000
+        </button>
+      </div>
+
+      {/* ── 下沿：今日赛程 ─────────────────────────── */}
+      <div className="absolute bottom-0 left-0 right-36 z-20">
+        <button
+          onClick={() => setShowSchedule((v) => !v)}
+          className="absolute -top-7 left-6 rounded-t-sm border border-b-0 border-bronze-600/40 bg-sand-950/90 px-3 py-1 font-serif text-xs text-bronze-400 backdrop-blur-sm"
+        >
+          今日赛程 · {openMatches} 场待战 {showSchedule ? '▾' : '▴'}
+        </button>
+        {showSchedule && (
+          <div className="bg-gradient-to-t from-sand-950 via-sand-950/92 to-transparent px-6 pb-5 pt-8">
+            <ScheduleBoard
+              compact
+              save={save}
+              matches={schedule}
+              onEnter={(m) => navigate('battle-setup', { match: m })}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* ── 对话框 ─────────────────────────────────── */}
+      {openFacility && (
+        <FacilityDialog
+          facilityKey={openFacility}
+          facilities={save.facilities}
+          gold={manager.gold}
+          detail={facilityDetail(openFacility)}
+          onUpgrade={(k) => void upgradeFacility(k)}
+          onClose={() => setOpenFacility(null)}
+        />
+      )}
+
+      {dailyReport && (
+        <div
+          className="absolute inset-0 z-50 grid place-items-center bg-sand-950/75 px-4 backdrop-blur-[2px]"
+          onClick={clearDailyReport}
+        >
+          <div
+            className="parchment max-h-[82vh] w-full max-w-xl overflow-y-auto rounded-sm"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="h-1 bg-gradient-to-r from-blood-700 via-bronze-600 to-blood-700" />
+            <div className="px-7 py-6">
+              <h2 className="font-serif text-2xl text-ink-900">
+                第 {dailyReport.dayIndex} 日 · 晨间简报
+              </h2>
+              <div className="my-3 h-px bg-ink-900/15" />
+
+              <ul className="space-y-1 font-serif text-sm leading-6 text-ink-700">
+                <li>影响力自然增长 {dailyReport.influenceGain}。</li>
+                <li>
+                  斗士吃喝耗去生活用品 {dailyReport.lifestockCost}
+                  {dailyReport.kitchenSaved > 0 && (
+                    <span className="text-ink-500">（厨房省下 {dailyReport.kitchenSaved}）</span>
+                  )}
+                  。
+                  {dailyReport.lifestockEmpty && (
+                    <span className="text-blood-700">仓里已经空了，得去补货。</span>
+                  )}
+                </li>
+                {dailyReport.recovered.length > 0 && (
+                  <li>{dailyReport.recovered.join('、')} 伤愈归队。</li>
+                )}
+                {dailyReport.stillInjured > 0 && (
+                  <li>还有 {dailyReport.stillInjured} 人躺着，暂时上不了场。</li>
+                )}
+              </ul>
+
+              {dailyReport.upkeep.lines.length > 0 && (
+                <div className="mt-3 border-t border-ink-900/15 pt-2">
+                  <div className="text-[10px] uppercase tracking-widest text-ink-500">设施维护</div>
+                  <ul className="mt-1 space-y-0.5 text-xs text-ink-700">
+                    {dailyReport.upkeep.lines.map((l) => (
+                      <li key={l.key} className="flex justify-between tabular-nums">
+                        <span>{l.name}</span>
+                        <span>
+                          {l.gold !== 0 && (
+                            <>
+                              {l.gold > 0 ? '+' : ''}
+                              {l.gold} 金币
+                            </>
+                          )}
+                          {l.gold !== 0 && l.lifestock !== 0 && ' · '}
+                          {l.lifestock !== 0 && <>{l.lifestock} 用品</>}
+                        </span>
+                      </li>
+                    ))}
+                    <li className="flex justify-between border-t border-ink-900/10 pt-1 font-serif tabular-nums">
+                      <span>合计</span>
+                      <span className={dailyReport.upkeep.gold < 0 ? 'text-blood-700' : ''}>
+                        {dailyReport.upkeep.gold > 0 ? '+' : ''}
+                        {dailyReport.upkeep.gold} 金币
+                        {dailyReport.upkeep.lifestock !== 0 &&
+                          ` · ${dailyReport.upkeep.lifestock} 用品`}
+                      </span>
+                    </li>
+                  </ul>
+                </div>
+              )}
+
+              {(dailyReport.listings.sold.length > 0 ||
+                dailyReport.listings.expired.length > 0) && (
+                <div className="mt-3 border-t border-ink-900/15 pt-2 text-sm text-ink-700">
+                  {dailyReport.listings.sold.map((x) => (
+                    <div key={x.fighterId} className="flex justify-between font-serif">
+                      <span>{x.name} 被人买走了。</span>
+                      <span className="tabular-nums text-ink-900">+{x.price} 金币</span>
+                    </div>
+                  ))}
+                  {dailyReport.listings.expired.map((x) => (
+                    <div key={x.fighterId} className="font-serif text-ink-500">
+                      {x.name} 挂了一轮没人要，撤了牌 —— 人还在院里。
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {dailyReport.event && (
+                <div
+                  className={`mt-4 border-l-4 py-2 pl-4 ${
+                    dailyReport.event.tone === 'bad'
+                      ? 'border-blood-700 bg-blood-700/5'
+                      : dailyReport.event.tone === 'good'
+                        ? 'border-bronze-600 bg-bronze-600/10'
+                        : 'border-ink-500 bg-ink-900/5'
+                  }`}
+                >
+                  <div className="font-serif text-base text-ink-900">{dailyReport.event.title}</div>
+                  <p className="mt-0.5 font-serif text-sm leading-6 text-ink-700">
+                    {dailyReport.event.text}
+                  </p>
+                </div>
+              )}
+
+              <div className="mt-6 flex justify-end">
+                <Button onClick={clearDailyReport}>知道了</Button>
+              </div>
+            </div>
           </div>
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Stat label="姓名" value={manager.name} />
-          <Stat label="社会地位" value={`${manager.socialStatus} 级`} />
-          <Stat label="第几日" value={`Day ${manager.dayIndex}`} />
-          <Stat label="斗士在册" value={`${aliveFighters.length} 人`} />
-          <Stat label="金币" value={manager.gold} highlight />
-          <Stat label="生活用品" value={manager.lifestock} />
-          <Stat label="声望" value={manager.prestige} />
-          <Stat label="影响力" value={manager.influence} />
-        </div>
-      </section>
-
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <NavCard
-          title="招募斗士"
-          desc={`花 300 金币换一只未知。当前 ${manager.gold} g`}
-          onClick={() => navigate('recruit')}
-        />
-        <NavCard
-          title="斗士收藏"
-          desc={`${aliveFighters.length} 名斗士在册`}
-          onClick={() => navigate('collection')}
-        />
-        <NavCard
-          title="安排出战"
-          desc={`挑两个，让他们在网格里互殴`}
-          onClick={() => navigate('battle-setup')}
-        />
-      </section>
+      )}
     </div>
   )
 }
 
-function Stat({
+function Coin({
   label,
   value,
-  highlight,
+  accent,
+  sub,
 }: {
   label: string
-  value: string | number
-  highlight?: boolean
+  value: number
+  accent: string
+  sub?: string
 }) {
   return (
-    <div>
-      <div className="text-xs text-stone-500">{label}</div>
+    <div className="text-right leading-tight">
+      <div className="text-[9px] uppercase tracking-[0.18em] text-ink-500">{label}</div>
       <div
-        className={`mt-0.5 font-serif text-xl tabular-nums ${
-          highlight ? 'text-bronze-400' : 'text-stone-100'
-        }`}
+        className={`font-serif text-xl tabular-nums drop-shadow-[0_1px_4px_rgba(0,0,0,.9)] ${accent}`}
       >
-        {value}
+        {value.toLocaleString()}
       </div>
+      {sub && <div className="text-[9px] text-ink-500">{sub}</div>}
     </div>
   )
 }
 
-function NavCard({
-  title,
-  desc,
+function Stud({
+  label,
+  hint,
+  warn,
   onClick,
 }: {
-  title: string
-  desc: string
+  label: string
+  hint: string
+  warn?: boolean
   onClick: () => void
 }) {
   return (
     <button
       onClick={onClick}
-      className="rounded-md border border-stone-700 bg-stone-800/40 p-4 text-left transition hover:border-bronze-400"
+      className="block w-36 rounded-sm border border-bronze-600/35 bg-sand-950/85 px-3 py-2 text-left backdrop-blur-sm transition hover:border-bronze-400 hover:bg-bronze-600/15"
     >
-      <div className="font-serif text-lg text-bronze-400">{title}</div>
-      <div className="mt-1 text-xs text-stone-400">{desc}</div>
+      <span className="block font-serif text-sm text-parchment-100">{label}</span>
+      <span className={`block text-[10px] ${warn ? 'text-blood-400' : 'text-ink-500'}`}>
+        {hint}
+      </span>
     </button>
   )
 }

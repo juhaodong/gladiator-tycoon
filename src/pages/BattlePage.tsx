@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { BattleEndModal } from '../components/BattleEndModal'
+import { DeathLetterModal } from '../components/DeathLetterModal'
 import { BattleGrid } from '../components/BattleGrid'
 import { BattleLog } from '../components/BattleLog'
 import { Button } from '../components/Button'
@@ -11,8 +12,10 @@ import { GAME_CONSTANTS } from '../data/constants'
 import { getCulture } from '../data/cultures'
 import type { ProficiencyIndex } from '../data/proficiencies'
 import { WEAPONS } from '../data/weapons'
+import type { NarrationActor } from '../domain/combat/narrate'
 import { useCombatSession, type FighterMark } from '../hooks/useCombatSession'
 import type { Fighter } from '../models/Fighter'
+import { canAffordFuneral } from '../services/SaveService'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
 
@@ -21,7 +24,9 @@ const EMPTY_FIGHTERS: readonly FighterMark[] = []
 
 export function BattlePage() {
   const battle = useSaveStore((s) => s.battleSession)
+  const save = useSaveStore((s) => s.save)
   const clearBattle = useSaveStore((s) => s.clearBattle)
+  const buryFallen = useSaveStore((s) => s.buryFallen)
   const navigate = useUIStore((s) => s.navigate)
 
   const [endModalDismissed, setEndModalDismissed] = useState(false)
@@ -55,6 +60,27 @@ export function BattlePage() {
     return m
   }, [initialFighters])
 
+  // 战斗纪事需要的静态信息：名字、阵营、满血（用来判断这一下是擦伤还是撕裂）
+  const narrationActors = useMemo(() => {
+    const m = new Map<string, NarrationActor>()
+    for (const f of initialFighters) {
+      m.set(f.id, { name: f.name, side: f.side, maxHp: f.maxHp })
+    }
+    return m
+  }, [initialFighters])
+
+  // 讣告队列的队首。战斗结束弹窗关掉之后才开始一封封送。
+  const nextFallen = endModalDismissed ? battle?.fallen[0] : undefined
+
+  // 送完最后一位才放人回主页
+  useEffect(() => {
+    if (!endModalDismissed) return
+    if (!battle || battle.running) return
+    if (battle.fallen.length > 0) return
+    clearBattle()
+    navigate('home')
+  }, [endModalDismissed, battle, clearBattle, navigate])
+
   // 最近一个 action-announce 用作 AVG 思考气泡
   const latestAnnounce = useMemo(() => {
     const idx = session.visibleEvents.findLastIndex((e) => e.type === 'action-announce')
@@ -86,9 +112,7 @@ export function BattlePage() {
     switch (last.type) {
       case 'damage': {
         const pos = findPos(last.targetId)
-        return pos
-          ? { id: key, pos, text: `−${Math.round(last.amount)}`, kind: 'damage' }
-          : null
+        return pos ? { id: key, pos, text: `−${Math.round(last.amount)}`, kind: 'damage' } : null
       }
       case 'attack-miss': {
         const pos = findPos(last.targetId)
@@ -184,9 +208,7 @@ export function BattlePage() {
               />
             )}
             {session.currentIndex} / {session.total}
-            {battle.running && (
-              <span className="text-[10px] text-bronze-400/80">· 直播中</span>
-            )}
+            {battle.running && <span className="text-[10px] text-bronze-400/80">· 直播中</span>}
           </span>
           {session.playing ? (
             <Button variant="secondary" onClick={session.pause}>
@@ -266,7 +288,7 @@ export function BattlePage() {
             </div>
             <BattleLog
               events={session.visibleEvents}
-              nameById={nameById}
+              actors={narrationActors}
               bare
               heightClass="h-[420px]"
             />
@@ -299,24 +321,38 @@ export function BattlePage() {
           totalTurns={result.totalTurns}
           deaths={result.deaths.length}
           injured={result.injured.length}
+          settlement={battle?.settlement}
+          statusUp={battle?.statusUp}
           enemyLastLine={enemyLastLine?.reasoning}
           enemyLineFighter={
             enemyLastLine
               ? toSimpleFighter(
-                  redFighters.find((f) => f.id === enemyLastLine.fighterId) ??
-                    redFighters[0],
+                  redFighters.find((f) => f.id === enemyLastLine.fighterId) ?? redFighters[0],
                 )
               : undefined
           }
           onClose={() => {
+            // 有人没回来 —— 先把讣告送完，再放玩家回主页
             setEndModalDismissed(true)
-            clearBattle()
-            navigate('home')
+            if ((battle?.fallen.length ?? 0) === 0) {
+              clearBattle()
+              navigate('home')
+            }
           }}
           onReplay={() => {
             setEndModalDismissed(false)
             session.reset()
           }}
+        />
+      )}
+
+      {nextFallen && save && (
+        <DeathLetterModal
+          fallen={nextFallen}
+          remaining={(battle?.fallen.length ?? 1) - 1}
+          canAffordFuneral={canAffordFuneral(save)}
+          onFuneral={() => void buryFallen(true)}
+          onDismiss={() => void buryFallen(false)}
         />
       )}
     </div>
@@ -337,7 +373,8 @@ function toSimpleFighter(f: FighterMark) {
 }
 
 function SidePanelTitle({ side, count }: { side: 'blue' | 'red'; count: number }) {
-  const accent = side === 'blue' ? 'border-blue-700 text-blue-300' : 'border-blood-700 text-blood-600'
+  const accent =
+    side === 'blue' ? 'border-blue-700 text-blue-300' : 'border-blood-700 text-blood-600'
   const label = side === 'blue' ? '蓝方' : '红方'
   return (
     <div
