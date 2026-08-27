@@ -395,8 +395,16 @@ function placeFighters(
   rng: Rng,
 ): void {
   const used = new Set<string>()
-  const blueCols = [0, 1, 2, 3, 4]
-  const redCols = [cfg.width - 5, cfg.width - 4, cfg.width - 3, cfg.width - 2, cfg.width - 1]
+
+  // 出场带宽度按场地推：两边各留一条，中间**至少空出 STARTING_GAP_TILES 格**。
+  //
+  // 原来两边都写死 5 列，12 宽的小场地上就成了「蓝 0-4、红 7-11」——
+  // 最近处只隔 3 格，近战一个回合就贴上来了，弓箭手连一箭都放不出。
+  // GAME_CONSTANTS.STARTING_GAP_TILES 一直定义着却没人用，就是为了这件事。
+  const gap = GAME_CONSTANTS.STARTING_GAP_TILES
+  const band = Math.max(1, Math.min(5, Math.floor((cfg.width - gap) / 2)))
+  const blueCols = Array.from({ length: band }, (_, i) => i)
+  const redCols = Array.from({ length: band }, (_, i) => cfg.width - 1 - i)
 
   function place(team: FighterBattleState[], cols: number[]) {
     for (const f of team) {

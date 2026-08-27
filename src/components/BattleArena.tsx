@@ -573,25 +573,32 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
         )
       }
 
-      // 格子保持正方形，整块居中
-      const cell = Math.min(W / width, H / height)
+      // 格子保持正方形、整块居中，并给外圈的栅栏留出余地
+      const cell = Math.min((W * 0.88) / width, (H * 0.88) / height)
       const gw = cell * width
       const gh = cell * height
       const ox = (W - gw) / 2
       const oy = (H - gh) / 2
 
-      // 地面
+      // 地面。
+      //
+      // 沙场素材**自带一圈画出来的木栅栏**，栅栏内侧才是能站人的沙地。
+      // 直接把图铺满格子区的话，最外圈的格子会压在栅栏上甚至栅栏外 ——
+      // 人就"出界"了。所以把图往外放大一圈，让栅栏落到格子区之外，
+      // 内侧的沙地正好盖住整个棋盘。
       const floor = artRef.current.get('floor')
+      const FENCE = 0.17 // 素材四边栅栏各占约这么多
       if (floor) {
-        g.save()
-        g.beginPath()
-        g.rect(ox, oy, gw, gh)
-        g.clip()
-        const s = Math.max(gw / floor.naturalWidth, gh / floor.naturalHeight)
+        const bleedW = gw * FENCE
+        const bleedH = gh * FENCE
+        const fx0 = ox - bleedW
+        const fy0 = oy - bleedH
+        const fw = gw + bleedW * 2
+        const fh = gh + bleedH * 2
+        const s = Math.max(fw / floor.naturalWidth, fh / floor.naturalHeight)
         const dw = floor.naturalWidth * s
         const dh = floor.naturalHeight * s
-        g.drawImage(floor, ox + (gw - dw) / 2, oy + (gh - dh) / 2, dw, dh)
-        g.restore()
+        g.drawImage(floor, fx0 + (fw - dw) / 2, fy0 + (fh - dh) / 2, dw, dh)
       } else {
         g.fillStyle = '#4d3a23'
         g.fillRect(ox, oy, gw, gh)
