@@ -84,6 +84,42 @@ const TASKS = {
     'kitchen and grain store',
     'Broad terracotta roof with two clay chimneys trailing thin smoke; amphorae stacked against the outer wall',
   ),
+  'tok-bare': token(
+    'tok-bare',
+    'Both fists wrapped in leather straps, arms raised in a boxing guard',
+    'A bare-knuckle fighter, no weapon at all.',
+  ),
+  'tok-single': token(
+    'tok-single',
+    'Holding a short gladius sword in the right hand, extended forward',
+    'Light and quick.',
+  ),
+  'tok-double': token(
+    'tok-double',
+    'Gripping a long two-handed sword with both hands, blade extended forward',
+    'Heavy and slow.',
+  ),
+  'tok-shield': token(
+    'tok-shield',
+    'A large round shield held in the left arm covering the body, short sword in the right',
+    'The round shield reads clearly as a disc from above.',
+  ),
+  'tok-long': token(
+    'tok-long',
+    'Holding a long spear angled forward past the shoulder',
+    'The spear shaft is the longest line in the silhouette.',
+  ),
+  'tok-spire': token(
+    'tok-spire',
+    'Arm cocked back holding a short throwing javelin, about to throw',
+    'Mid-throw stance.',
+  ),
+  'tok-arrow': token(
+    'tok-arrow',
+    'Drawing a recurve bow, arrow nocked, bow held out from the body',
+    'The curve of the bow reads clearly from above.',
+  ),
+
   'fac-vacant': bldg(
     'fac-vacant',
     'vacant building plot with nothing built on it',
@@ -99,6 +135,17 @@ function bldg(file, what, roof) {
   }
 }
 
+// 俯视小人。战斗页用 —— 和卡册的半身像是两类东西。
+// **不需要动画帧**：位移、朝向、突刺、受击、死亡全靠 canvas 变换做。
+// 所以每种武器只要一张站姿，颜色走中性，阵营靠脚下的光环区分。
+function token(file, weapon, note) {
+  return {
+    file,
+    ar: '1:1',
+    prompt: `${TOPDOWN} A single Roman gladiator seen from directly overhead, standing on nothing, isolated on a pure solid black background. From this angle you see the top of the head, the shoulders, and the arms foreshortened. ${weapon}. ${note} Bare arms with leather wrappings, a simple harness, no helmet plume. The figure faces toward the right edge of the frame. Strong readable silhouette — this will be displayed very small. Neutral leather-and-iron tones, no team colours, no banner. Figure centred, filling about 70% of the frame. ${STYLE}`,
+  }
+}
+
 const GROUPS = {
   buildings: [
     'fac-seating',
@@ -109,6 +156,16 @@ const GROUPS = {
     'fac-vacant',
   ],
   arenas: ['arena-l1', 'arena-l2', 'arena-l3'],
+  // 战斗页要的七个俯视小人，按武器分
+  tokens: [
+    'tok-bare',
+    'tok-single',
+    'tok-double',
+    'tok-shield',
+    'tok-long',
+    'tok-spire',
+    'tok-arrow',
+  ],
   // 「最小可用集」——主界面立起来所需的全部
   minimal: [
     'arena-l1',
