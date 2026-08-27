@@ -158,6 +158,15 @@ export function narrateBattle(
           }),
           tone: 'muted',
         })
+        // 距离和射程要落到数值行上。
+        //
+        // 这条事件是**反击链**打不出来时才发的（灵活反击 / 连击那些），
+        // 玩家看到的是「预期的反击没有发生」；只说一句「够不着」他会当成 bug。
+        // 把射程区间和实际距离摆出来，才回答得了「为什么没触发」。
+        push({
+          kind: 'stat',
+          text: `射程 [${e.weaponRear}, ${e.weaponFar}]，目标在 ${e.distance} 格外`,
+        })
         break
 
       case 'attack-roll':
