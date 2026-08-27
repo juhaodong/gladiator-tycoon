@@ -6,6 +6,7 @@ import { PROFICIENCY_NAMES } from '../data/proficiencies'
 import { fighterStory } from '../domain/fighter/generate'
 import { askOptions, brokerPrice, generateDaySchedule, isListed } from '../domain/progression'
 import { LISTING_DAYS } from '../data/roster'
+import { matchService } from '../services'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
 
@@ -44,11 +45,18 @@ export function FighterDetailPage() {
       ? '.env 默认'
       : '未配置'
 
-  // 「出战」= 报今天第一场还没打的小赛。更高档次的场子要去主页赛程里挑。
+  // 「出战」= 报今天第一场还没打的小赛。更高档次的场子、自办与票价要去主页赛程里挑。
   function onBattle() {
     if (!fighter || !save || !nextDaily) return
+    const { plan } = matchService.preview({
+      save,
+      match: nextDaily,
+      blueIds: [fighter.id],
+      hosted: false,
+      ticket: 'standard',
+    })
     navigate('battle', { match: nextDaily })
-    void startMatch(nextDaily, [fighter.id])
+    void startMatch(plan)
   }
 
   async function onSaveKey() {

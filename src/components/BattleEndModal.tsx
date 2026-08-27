@@ -6,6 +6,7 @@
 
 import { useEffect } from 'react'
 
+import { moodBand } from '../data/audience'
 import { socialStatusTitle, type BattleSettlement } from '../domain/progression'
 import type { BattleResult, Side } from '../models/Battle'
 import { Button } from './Button'
@@ -184,6 +185,30 @@ export function BattleEndModal({
                 </div>
               </div>
 
+              {settlement.show && (
+                <div className="mt-3 grid grid-cols-4 gap-2 border-t border-ink-900/15 pt-2 text-center">
+                  <Figure label="到场" value={settlement.show.attendance.toLocaleString()} />
+                  <Figure
+                    label="精彩度"
+                    value={`${settlement.show.excitement}`}
+                    hint={moodBand(settlement.show.excitement).label}
+                  />
+                  <Figure label="口碑" value={`${settlement.show.satisfaction}`} />
+                  <Figure
+                    label="观众盘"
+                    value={`${settlement.show.audienceDelta >= 0 ? '+' : ''}${settlement.show.audienceDelta}`}
+                    hint={`现有 ${settlement.show.audienceAfter} 人`}
+                    tone={
+                      settlement.show.audienceDelta > 0
+                        ? 'good'
+                        : settlement.show.audienceDelta < 0
+                          ? 'bad'
+                          : undefined
+                    }
+                  />
+                </div>
+              )}
+
               {statusUp !== undefined && (
                 <div className="mt-3 border-t border-ink-900/15 pt-2 text-center font-serif text-sm text-bronze-600">
                   社会地位晋升 —— 第 {statusUp} 级「{socialStatusTitle(statusUp)}」
@@ -281,6 +306,29 @@ function Tally({ side, fighters }: { side: Side; fighters: readonly SimpleFighte
           )
         })}
       </ul>
+    </div>
+  )
+}
+
+/** 结算里的一个小数字（到场 / 精彩度 / 口碑 / 涨粉） */
+function Figure({
+  label,
+  value,
+  hint,
+  tone,
+}: {
+  label: string
+  value: string
+  hint?: string
+  tone?: 'good' | 'bad'
+}) {
+  const cls =
+    tone === 'good' ? 'text-bronze-600' : tone === 'bad' ? 'text-blood-700' : 'text-ink-900'
+  return (
+    <div>
+      <div className="text-[10px] text-ink-500">{label}</div>
+      <div className={`font-serif text-lg tabular-nums ${cls}`}>{value}</div>
+      {hint && <div className="text-[10px] text-ink-300">{hint}</div>}
     </div>
   )
 }
