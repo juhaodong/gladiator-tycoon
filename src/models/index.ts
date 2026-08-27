@@ -15,5 +15,6 @@ export type {
   BattleResult,
   BattleReplay,
 } from './Battle'
+export type { MatchPlan } from './Match'
 export type { Save, SaveSettings } from './Save'
 export { SAVE_SCHEMA_VERSION } from './Save'

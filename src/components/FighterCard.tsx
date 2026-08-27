@@ -4,6 +4,7 @@ import { WEAPONS } from '../data/weapons'
 import { getCulture } from '../data/cultures'
 import type { Fighter } from '../models/Fighter'
 import { nicknameOf } from '../domain/fighter/nickname'
+import { FighterAvatar } from './FighterAvatar'
 import { SkillBadge } from './SkillBadge'
 
 interface Props {
@@ -32,20 +33,31 @@ export function FighterCard({ fighter, onClick, compact = false }: Props) {
       disabled={!onClick}
       className={`group relative w-full rounded-md border bg-parchment-100 px-3 py-3 text-left text-stone-900 transition hover:border-bronze-400 disabled:cursor-default disabled:hover:border-stone-700 ${statusClass}`}
     >
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="font-serif text-lg font-semibold tracking-wide">
-          <span className="text-blood-700">「{nicknameOf(fighter)}」</span>
-          <br />
-          {fighter.name}·{fighter.familyName}
-        </h3>
-        <span className={`shrink-0 rounded-sm px-1.5 py-0.5 text-xs ${rare.badgeClass}`}>
-          {rare.type}
-        </span>
-      </div>
+      <div className="flex items-start gap-3">
+        <FighterAvatar
+          fighter={fighter}
+          size={compact ? 40 : 54}
+          dead={fighter.status === 'dead'}
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <h3 className="min-w-0 font-serif text-lg font-semibold tracking-wide">
+              <span className="text-blood-700">「{nicknameOf(fighter)}」</span>
+              <br />
+              <span className="truncate">
+                {fighter.name}·{fighter.familyName}
+              </span>
+            </h3>
+            <span className={`shrink-0 rounded-sm px-1.5 py-0.5 text-xs ${rare.badgeClass}`}>
+              {rare.type}
+            </span>
+          </div>
 
-      <div className="mt-0.5 text-xs text-stone-600">
-        {culture.name} · {fighter.profession.name} · {fighter.gender}
-        {fighter.status === 'injured' && <span className="ml-2 text-blood-700">受伤</span>}
+          <div className="mt-0.5 text-xs text-stone-600">
+            {culture.name} · {fighter.profession.name} · {fighter.gender}
+            {fighter.status === 'injured' && <span className="ml-2 text-blood-700">受伤</span>}
+          </div>
+        </div>
       </div>
 
       {!compact && (

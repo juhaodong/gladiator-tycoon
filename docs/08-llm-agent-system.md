@@ -8,13 +8,13 @@
 
 ## 1. 设计目标
 
-| 目标 | 含义 |
-|---|---|
+| 目标             | 含义                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------ |
 | **角色驱动决策** | 蛮族真的会冲锋、希腊真的会引诱反击、东方真的会用诡计 —— 文化/天赋/出身**真的影响**战术选择 |
-| **可观赏性** | 玩家想截图分享"你看我手下这个斗士的思路" —— 每步决策都附带模型的简短推理 |
-| **可选可关** | LLM 不是必需。规则型 AI 始终可用，玩家可在斗士层面切换 |
-| **可复盘** | 战斗结束后能重放（不重新调 LLM —— 决策已记录） |
-| **价格可承受** | 默认 DeepSeek + prompt caching，~$0.02-0.05/场（BYOK） |
+| **可观赏性**     | 玩家想截图分享"你看我手下这个斗士的思路" —— 每步决策都附带模型的简短推理                   |
+| **可选可关**     | LLM 不是必需。规则型 AI 始终可用，玩家可在斗士层面切换                                     |
+| **可复盘**       | 战斗结束后能重放（不重新调 LLM —— 决策已记录）                                             |
+| **价格可承受**   | 默认 DeepSeek + prompt caching，~$0.02-0.05/场（BYOK）                                     |
 
 ---
 
@@ -30,18 +30,18 @@ export interface Strategist {
 }
 
 export interface TurnDecisionInput {
-  self: FighterBattleState           // 自己的状态（hp/st/位置/buffs/武器）
-  allies: FighterBattleState[]       // 友军
-  enemies: FighterBattleState[]      // 敌军
-  terrain: BattlefieldTerrain        // 网格 + 地形特征
-  recentEvents: BattleEvent[]        // 最近 5-10 个事件
-  availableActions: ActionOption[]   // 当前合法动作列表（由引擎预计算）
-  fighter: FighterProfile            // 斗士基础档案（文化、出身、性格）
+  self: FighterBattleState // 自己的状态（hp/st/位置/buffs/武器）
+  allies: FighterBattleState[] // 友军
+  enemies: FighterBattleState[] // 敌军
+  terrain: BattlefieldTerrain // 网格 + 地形特征
+  recentEvents: BattleEvent[] // 最近 5-10 个事件
+  availableActions: ActionOption[] // 当前合法动作列表（由引擎预计算）
+  fighter: FighterProfile // 斗士基础档案（文化、出身、性格）
 }
 
 export interface TurnDecision {
   action: GameAction
-  reasoning?: string                 // LLM 的简短推理（可选，留作日志展示）
+  reasoning?: string // LLM 的简短推理（可选，留作日志展示）
 }
 ```
 
@@ -49,16 +49,17 @@ export interface TurnDecision {
 
 ### 2.1 两个内置实现
 
-| 类 | 用途 |
-|---|---|
-| `RuleBasedStrategist` | 默认。复刻原型的决策树（详见 §3）。无网络、零成本、即时返回 |
-| `LLMStrategist` | 调用 LLM 提供商。可配置 provider（DeepSeek/Anthropic/OpenAI 兼容）+ model |
+| 类                    | 用途                                                                      |
+| --------------------- | ------------------------------------------------------------------------- |
+| `RuleBasedStrategist` | 默认。复刻原型的决策树（详见 §3）。无网络、零成本、即时返回               |
+| `LLMStrategist`       | 调用 LLM 提供商。可配置 provider（DeepSeek/Anthropic/OpenAI 兼容）+ model |
 
 斗士对象有 `strategist: 'rule-based' \| 'llm'` 字段，战斗启动时按字段分别 wire。
 
 ### 2.2 切换 UX
 
 斗士详情页一个开关："**让 [斗士名] 用 LLM 思考战斗**"。打开时显示提醒：
+
 > "战斗中将调用你的 LLM API key。每场战斗预计消耗 ~$0.02（DeepSeek）/ ~$0.05（Claude Haiku）。"
 
 未配置 API key 时该开关禁用，引导玩家到设置页填 key。
@@ -82,6 +83,7 @@ export interface TurnDecision {
 ```
 
 网格上的"前进/后退"具体落子：
+
 - 计算与目标的当前网格 dx, dy
 - 选一个**朝向 / 远离**目标的合法相邻格（直向优先，斜向次之）
 - 检查终点是否被占用 / 是否过墙
@@ -94,11 +96,11 @@ export interface TurnDecision {
 
 ### 4.1 推荐 Provider 与默认模型
 
-| Provider | 默认模型 | 单 turn 成本（带 prompt cache） | 备注 |
-|---|---|---|---|
-| **DeepSeek**（默认） | `deepseek-chat` | ~$0.0005 / turn | 中文场景最佳，含 prompt caching（命中省 90%） |
-| Anthropic | `claude-haiku-4-5-20251001` | ~$0.002 / turn | 推理质量稳，cache TTL 5 分钟覆盖一场战斗 |
-| OpenAI 兼容（本地 Ollama / Together / Groq 等） | 用户配置 | 视端点而定 | 开放扩展 |
+| Provider                                        | 默认模型                    | 单 turn 成本（带 prompt cache） | 备注                                          |
+| ----------------------------------------------- | --------------------------- | ------------------------------- | --------------------------------------------- |
+| **DeepSeek**（默认）                            | `deepseek-chat`             | ~$0.0005 / turn                 | 中文场景最佳，含 prompt caching（命中省 90%） |
+| Anthropic                                       | `claude-haiku-4-5-20251001` | ~$0.002 / turn                  | 推理质量稳，cache TTL 5 分钟覆盖一场战斗      |
+| OpenAI 兼容（本地 Ollama / Together / Groq 等） | 用户配置                    | 视端点而定                      | 开放扩展                                      |
 
 切换 provider 只是一个 dropdown + base URL + key 输入框。
 
@@ -188,6 +190,7 @@ export interface TurnDecision {
 ```
 
 战场快照是一段 ASCII 网格（便于 LLM 视觉化），示例：
+
 ```
    0  1  2  3  4  5  6  7  8  9  10 11 12 13 14 15 16 17 18 19
 0  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .
@@ -219,7 +222,7 @@ type GameAction =
   | { type: 'switch_weapon' }
   | { type: 'rest' }
   | { type: 'getup' }
-  | { type: 'reblance' }     // 寻找平衡
+  | { type: 'reblance' } // 寻找平衡
   | { type: 'surrender' }
 ```
 
@@ -234,6 +237,7 @@ type GameAction =
 ### 5.2 强制动作
 
 某些状态下引擎**跳过 strategist 决策**，直接强制动作：
+
 - `stun = true` → 强制 getup
 - `skip = true` → 强制 reblance
 - `st < 0` → 强制 rest
@@ -246,23 +250,24 @@ type GameAction =
 
 ### 6.1 网格规格
 
-| 参数 | 值 |
-|---|---|
-| 默认尺寸 | 20 × 14 格 |
-| 小型（小赛） | 12 × 8 |
-| 大型（团体赛） | 25 × 18 |
-| 视觉单格大小 | 32-40 px（视屏幕） |
+| 参数           | 值                 |
+| -------------- | ------------------ |
+| 默认尺寸       | 20 × 14 格         |
+| 小型（小赛）   | 12 × 8             |
+| 大型（团体赛） | 25 × 18            |
+| 视觉单格大小   | 32-40 px（视屏幕） |
 
 ### 6.2 距离与移动消耗
 
 斗士每 turn 有 `movePoints = 6 + 敏捷` 点移动力。
 
-| 方向 | 消耗 |
-|---|---|
+| 方向             | 消耗 |
+| ---------------- | ---- |
 | 上下左右（直向） | 2 点 |
-| 对角（斜向） | 3 点 |
+| 对角（斜向）     | 3 点 |
 
 举例：敏捷 10 的斗士 movePoints = 16，可以：
+
 - 直走 8 格
 - 斜走 5 格（消耗 15 点，余 1 点不够再走）
 - 或混合（如 4 直 + 2 斜 = 8 + 6 = 14 点）
@@ -289,13 +294,13 @@ gridDistance = max(dx, dy)
 
 ### 6.5 地形特征
 
-| 类型 | 视觉 | 效果 |
-|---|---|---|
-| 普通沙地 | `.` | 无 |
-| 墙 / 立柱 | `▢` | 不可通行；阻挡视野 |
-| 沙坑 | `~` | 通行但移动消耗 ×1.5；近战伤害 -10%（站不稳） |
-| 高台 | `^` | 通行消耗 +1；攻击下方目标 +15% 伤害 + LoS 可越过 1 格墙 |
-| 血迹 | `*` | 仅视觉；曾发生伤害的格子 |
+| 类型      | 视觉 | 效果                                                    |
+| --------- | ---- | ------------------------------------------------------- |
+| 普通沙地  | `.`  | 无                                                      |
+| 墙 / 立柱 | `▢`  | 不可通行；阻挡视野                                      |
+| 沙坑      | `~`  | 通行但移动消耗 ×1.5；近战伤害 -10%（站不稳）            |
+| 高台      | `^`  | 通行消耗 +1；攻击下方目标 +15% 伤害 + LoS 可越过 1 格墙 |
+| 血迹      | `*`  | 仅视觉；曾发生伤害的格子                                |
 
 地形随**竞技场设施等级**和**赛事种类**不同（详见 `05-arena-management.md`）。
 
@@ -330,10 +335,19 @@ type BattleEvent =
 ```
 
 UI 订阅事件流，渲染：
+
+- **看台**：情绪槽 + 观众反应台词（`domain/audience/crowd.ts` 对同一串事件的只读折叠）
 - 网格上的斗士移动动画（CSS transition）
 - 攻击连线 / 伤害飘字
 - 侧栏战斗日志（含 LLM reasoning）
 - 死亡 / 投降的视觉提示
+
+> 看台反应**不经过 LLM**，也不进事件流：它是纯函数 `runCrowd(events, seed, startMood)` 的输出，
+> 直播时按已到达的事件前缀算，回放时按整场算再取前缀，两者必须一致（前缀稳定性有单测守着）。
+> 这条约束的意义和"回放不重新调用 LLM"是同一条：**同一场战斗，看几次都是同一场**。
+>
+> [未实装 · 候选] 把当前看台气氛写进 LLM 的 user message，让斗士"感觉到观众"——
+> 蛮族在沸腾时更冒进、希腊人在冷场时更爱表演。气氛本身可由事件流复现，所以不破坏回放一致性。
 
 ---
 
@@ -342,21 +356,23 @@ UI 订阅事件流，渲染：
 ### 8.1 存储
 
 每场战斗存档为：
+
 ```ts
 interface BattleReplay {
   id: string
-  seed: number                        // RNG seed
+  seed: number // RNG seed
   arena: BattlefieldTerrain
   blueRoster: FighterId[]
   redRoster: FighterId[]
-  decisions: Array<{                  // 每 turn 的决策记录
+  decisions: Array<{
+    // 每 turn 的决策记录
     turn: number
     fighter: FighterId
     decision: TurnDecision
     strategistType: 'rule-based' | 'llm'
     llmReasoning?: string
   }>
-  events: BattleEvent[]               // 引擎产出的完整事件流
+  events: BattleEvent[] // 引擎产出的完整事件流
   result: BattleResult
   createdAt: string
 }
@@ -371,6 +387,7 @@ interface BattleReplay {
 ### 8.3 「重新让 LLM 思考一次」按钮 [补全]
 
 赛后可选"让另一个 model（或新版本 prompt）重新跑这场" —— 用同样的 seed + 同样的初始状态，但**调新的 LLM**。看看不同模型/不同 prompt 的策略差异。这是高级玩家功能，主要用于：
+
 - 调试 prompt
 - 比较 model（DeepSeek vs Claude）
 - 试新 build 后的回归测试
@@ -389,11 +406,13 @@ interface BattleReplay {
 ## 10. 价格表（参考）
 
 DeepSeek（2026 年 1 月价格）：
+
 - 输入（cache miss）: $0.27 / 1M tokens
 - 输入（cache hit）: $0.027 / 1M tokens
 - 输出: $1.10 / 1M tokens
 
 单场 1v1 战斗的预期 token 消耗：
+
 - system prompt（首次）: ~2k tokens（cache miss）
 - system prompt（后续 turn）: ~2k tokens（cache hit）
 - 每 turn user message: ~500 tokens
@@ -401,6 +420,7 @@ DeepSeek（2026 年 1 月价格）：
 - 假设 20 turns × 2 阵营 = 40 次调用
 
 成本估算：
+
 ```
 首次:    2000 × 0.27/1M = $0.00054
 后续 cache hit: 39 × 2000 × 0.027/1M = $0.0021
@@ -417,9 +437,9 @@ Anthropic Haiku 4.5 大约 4-5 倍贵 → ~$0.05 / 场。
 
 ## 11. 与原型的关系
 
-| 原型部分 | 新版处理 |
-|---|---|
-| `fight.js` 决策树 `think()` | 拆为 `RuleBasedStrategist`，作为 `LLMStrategist` 的兜底 |
-| `Actions` / `DefActions` 枚举 | 升级为 `GameAction` discriminated union |
-| 抽象距离（一维数字） | 二维网格坐标 + Chebyshev 距离 + LoS |
-| `setInterval(1000)` 推进 | 由 Strategist 的 async 响应自然推进（LLM ~1-3s，规则 ~0ms） |
+| 原型部分                      | 新版处理                                                    |
+| ----------------------------- | ----------------------------------------------------------- |
+| `fight.js` 决策树 `think()`   | 拆为 `RuleBasedStrategist`，作为 `LLMStrategist` 的兜底     |
+| `Actions` / `DefActions` 枚举 | 升级为 `GameAction` discriminated union                     |
+| 抽象距离（一维数字）          | 二维网格坐标 + Chebyshev 距离 + LoS                         |
+| `setInterval(1000)` 推进      | 由 Strategist 的 async 响应自然推进（LLM ~1-3s，规则 ~0ms） |

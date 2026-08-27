@@ -22,15 +22,17 @@ import { LudusPlan, type PlotInfo } from '../components/LudusPlan'
 import { MatchDialog } from '../components/MatchDialog'
 import { ScheduleBoard } from '../components/ScheduleBoard'
 import { StatusBar } from '../components/StatusBar'
+import { TIER_AUDIENCE } from '../data/audience'
 import { LOAN } from '../data/debt'
 import { FACILITIES, FACILITY_ORDER, type FacilityKey } from '../data/facilities'
 import { RARES } from '../data/rares'
-import { SEASON_DAYS } from '../data/tournaments'
+import { SEASON_DAYS, type MatchTier } from '../data/tournaments'
 import {
   awayFighterIds,
   buildLedger,
   estateState,
   generateDaySchedule,
+  hostedMatch,
   levelOf,
   marketStock,
   type ScheduledMatch,
@@ -80,6 +82,8 @@ export function HomePage() {
 
   const [openFacility, setOpenFacility] = useState<FacilityKey | null>(null)
   const [openMatch, setOpenMatch] = useState<ScheduledMatch | null>(null)
+  /** 非空 = 这张名帖是"自己攒的局"，可以挑档次与票价 */
+  const [hostingTier, setHostingTier] = useState<MatchTier | null>(null)
   const [showSchedule, setShowSchedule] = useState(true)
   const [showLedger, setShowLedger] = useState(false)
   const [showEstate, setShowEstate] = useState(false)
@@ -350,7 +354,29 @@ export function HomePage() {
         </button>
         {showSchedule && (
           <div className="bg-gradient-to-t from-sand-950 via-sand-950/92 to-transparent px-6 pb-5 pt-8">
-            <ScheduleBoard compact save={save} matches={schedule} onEnter={setOpenMatch} />
+            <div className="flex items-stretch gap-3 overflow-x-auto pb-1">
+              <ScheduleBoard compact save={save} matches={schedule} onEnter={setOpenMatch} />
+              <button
+                onClick={() => {
+                  setHostingTier('daily')
+                  setOpenMatch(hostedMatch('daily', manager.dayIndex))
+                }}
+                className="parchment flex w-52 shrink-0 flex-col justify-between rounded-sm px-4 py-3 text-left transition hover:-translate-y-0.5"
+              >
+                <div>
+                  <div className="flex items-baseline gap-2">
+                    <h3 className="font-serif text-base tracking-wide text-ink-900">自办一场</h3>
+                    <span className="text-xs text-ink-500">你就是主办方</span>
+                  </div>
+                  <p className="mt-1 font-serif text-[11px] leading-5 text-ink-700">
+                    掏钱布置场地、自己定票价。没有城邦彩头，门票分成归你。
+                  </p>
+                </div>
+                <div className="mt-2 text-xs tabular-nums text-ink-500">
+                  观众盘 {manager.audience} 人 · 主办费 {TIER_AUDIENCE.daily.hostCost} g 起
+                </div>
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -360,11 +386,16 @@ export function HomePage() {
         <MatchDialog
           match={openMatch}
           save={save}
-          onClose={() => setOpenMatch(null)}
-          onStart={(m, ids) => {
+          onClose={() => {
             setOpenMatch(null)
-            navigate('battle', { match: m })
-            void startMatch(m, ids)
+            setHostingTier(null)
+          }}
+          hosted={hostingTier !== null}
+          onStart={(plan) => {
+            setOpenMatch(null)
+            setHostingTier(null)
+            navigate('battle', { match: plan.match })
+            void startMatch(plan)
           }}
         />
       )}

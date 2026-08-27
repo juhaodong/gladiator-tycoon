@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 
 import type { ProficiencyIndex } from '../data/proficiencies'
 import type { RareType } from '../data/rares'
+import type { Portrait } from '../domain/avatar/portrait'
 import type { Modifier } from '../domain/combat/types'
 import type { BattleEvent, Pos } from '../models/Battle'
 
@@ -15,6 +16,8 @@ export interface FighterMark {
   side: 'blue' | 'red'
   cultureName: string
   rare: RareType
+  /** 头像描述 —— 战斗中不变，从 Fighter 派生一次 */
+  portrait: Portrait
   pos: Pos
   hp: number
   maxHp: number

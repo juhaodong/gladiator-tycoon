@@ -80,6 +80,21 @@ export function generateDaySchedule(ownerId: string, dayIndex: number): Schedule
   return out
 }
 
+/**
+ * 经理自己攒的一场（docs/06 §3.2.1）。
+ *
+ * 日历上的场次是城里给你的邀约；这个是你自己掏钱办的表演赛 ——
+ * 同一天同一档只能办一场（id 稳定，打完记进 playedMatchIds 就消费掉了）。
+ */
+export function hostedMatch(tier: MatchTier, dayIndex: number): ScheduledMatch {
+  return {
+    id: `d${dayIndex}-host-${tier}`,
+    tier,
+    def: TOURNAMENTS[tier],
+    dayIndex,
+  }
+}
+
 /** 往后看 n 天的日历。日历页用。 */
 export function upcomingCalendar(
   ownerId: string,

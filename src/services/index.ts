@@ -4,6 +4,7 @@
 import { FirebaseSaveRepository } from '../repositories/FirebaseSaveRepository'
 import { FirebaseReplayRepository } from '../repositories/ReplayRepository'
 import { BattleService } from './BattleService'
+import { MatchService } from './MatchService'
 import { RecruitService } from './RecruitService'
 import { SaveService } from './SaveService'
 
@@ -13,5 +14,6 @@ const replayRepo = new FirebaseReplayRepository()
 export const saveService = new SaveService(saveRepo)
 export const recruitService = new RecruitService(saveService)
 export const battleService = new BattleService(saveService, replayRepo)
+export const matchService = new MatchService()
 
 export { signInWithGoogle, signOut, subscribeAuth, currentUser } from './AuthService'

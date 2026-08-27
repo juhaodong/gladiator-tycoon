@@ -7,6 +7,7 @@ import { getRare } from '../data/rares'
 import { getSkill, type SkillTiming } from '../data/skills'
 import { WEAPONS } from '../data/weapons'
 import type { FighterMark } from '../hooks/useCombatSession'
+import { FighterAvatar } from './FighterAvatar'
 import { SkillBadge } from './SkillBadge'
 
 interface Props {
@@ -92,13 +93,10 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
 
   const stateBadges: { text: string; cls: string }[] = []
   if (dead) stateBadges.push({ text: '阵亡', cls: 'text-blood-600 border-blood-700' })
-  else if (surrendered)
-    stateBadges.push({ text: '投降', cls: 'text-stone-400 border-stone-600' })
+  else if (surrendered) stateBadges.push({ text: '投降', cls: 'text-stone-400 border-stone-600' })
   if (!dead && !surrendered) {
-    if (fighter.stun)
-      stateBadges.push({ text: '击倒', cls: 'text-yellow-500 border-yellow-600' })
-    if (fighter.skip)
-      stateBadges.push({ text: '失衡', cls: 'text-yellow-500 border-yellow-600' })
+    if (fighter.stun) stateBadges.push({ text: '击倒', cls: 'text-yellow-500 border-yellow-600' })
+    if (fighter.skip) stateBadges.push({ text: '失衡', cls: 'text-yellow-500 border-yellow-600' })
   }
 
   let maxPropIdx = 0
@@ -138,26 +136,30 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
           disabled={!onToggle}
           className="-mx-1 flex w-[calc(100%+0.5rem)] items-start justify-between gap-2 rounded-sm px-1 text-left transition disabled:cursor-default hover:enabled:bg-stone-800/40"
         >
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              {onToggle && (
-                <span className="text-stone-500 text-[10px]">{expanded ? '▾' : '▸'}</span>
-              )}
-              <h3 className="truncate font-serif text-lg leading-tight font-bold tracking-wide text-stone-100">
-                {fighter.name}
-              </h3>
-            </div>
-            <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
-              <span className="text-stone-300">{fighter.cultureName}</span>
-              {flavor && (
-                <span className="truncate italic text-stone-500">「{flavor}」</span>
-              )}
+          <div className="flex min-w-0 items-center gap-2">
+            <FighterAvatar
+              portrait={fighter.portrait}
+              label={fighter.name}
+              size={expanded ? 44 : 32}
+              dead={!fighter.alive}
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                {onToggle && (
+                  <span className="text-stone-500 text-[10px]">{expanded ? '▾' : '▸'}</span>
+                )}
+                <h3 className="truncate font-serif text-lg leading-tight font-bold tracking-wide text-stone-100">
+                  {fighter.name}
+                </h3>
+              </div>
+              <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
+                <span className="text-stone-300">{fighter.cultureName}</span>
+                {flavor && <span className="truncate italic text-stone-500">「{flavor}」</span>}
+              </div>
             </div>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-0.5">
-            <span className={`text-[10px] font-medium ${rare.colorClass}`}>
-              {rare.type}
-            </span>
+            <span className={`text-[10px] font-medium ${rare.colorClass}`}>{rare.type}</span>
             {stateBadges.map((b) => (
               <span
                 key={b.text}
@@ -190,9 +192,7 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
               className="absolute inset-y-0 left-0 bg-gradient-to-r from-emerald-700 to-emerald-500 transition-all duration-300"
               style={{
                 width: `${
-                  fighter.maxSt > 0
-                    ? Math.max(0, Math.min(1, fighter.st / fighter.maxSt)) * 100
-                    : 0
+                  fighter.maxSt > 0 ? Math.max(0, Math.min(1, fighter.st / fighter.maxSt)) * 100 : 0
                 }%`,
               }}
             />
@@ -224,64 +224,58 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
 
         {/* 属性 6 列柱 */}
         {expanded && (
-        <div>
-          <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">
-            属性
-          </div>
-          <div className="grid grid-cols-6 gap-1">
-            {PROPERTY_NAMES.map((name, i) => {
-              const val = fighter.properties[i]
-              const ratio = Math.min(1, val / PROP_BARS_MAX)
-              const isMax = i === maxPropIdx
-              return (
-                <div
-                  key={name}
-                  className={`relative aspect-[2/3] overflow-hidden rounded-sm border bg-stone-950/70 ${
-                    isMax ? 'border-bronze-400/70' : 'border-stone-700/60'
-                  }`}
-                >
+          <div>
+            <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">属性</div>
+            <div className="grid grid-cols-6 gap-1">
+              {PROPERTY_NAMES.map((name, i) => {
+                const val = fighter.properties[i]
+                const ratio = Math.min(1, val / PROP_BARS_MAX)
+                const isMax = i === maxPropIdx
+                return (
                   <div
-                    className={`absolute right-0 bottom-0 left-0 transition-all ${
-                      isMax
-                        ? 'bg-gradient-to-t from-bronze-500 to-bronze-400/40'
-                        : 'bg-gradient-to-t from-stone-500/60 to-stone-500/10'
+                    key={name}
+                    className={`relative aspect-[2/3] overflow-hidden rounded-sm border bg-stone-950/70 ${
+                      isMax ? 'border-bronze-400/70' : 'border-stone-700/60'
                     }`}
-                    style={{ height: `${ratio * 100}%` }}
-                  />
-                  <div className="relative flex h-full flex-col items-center justify-between py-1">
-                    <span
-                      className={`text-[9px] tracking-wider ${
-                        isMax ? 'text-bronze-400' : 'text-stone-400'
+                  >
+                    <div
+                      className={`absolute right-0 bottom-0 left-0 transition-all ${
+                        isMax
+                          ? 'bg-gradient-to-t from-bronze-500 to-bronze-400/40'
+                          : 'bg-gradient-to-t from-stone-500/60 to-stone-500/10'
                       }`}
-                    >
-                      {name[0]}
-                    </span>
-                    <span
-                      className={`font-serif text-sm leading-none font-bold tabular-nums ${
-                        isMax ? 'text-bronze-300' : 'text-stone-100'
-                      }`}
-                    >
-                      {val}
-                    </span>
+                      style={{ height: `${ratio * 100}%` }}
+                    />
+                    <div className="relative flex h-full flex-col items-center justify-between py-1">
+                      <span
+                        className={`text-[9px] tracking-wider ${
+                          isMax ? 'text-bronze-400' : 'text-stone-400'
+                        }`}
+                      >
+                        {name[0]}
+                      </span>
+                      <span
+                        className={`font-serif text-sm leading-none font-bold tabular-nums ${
+                          isMax ? 'text-bronze-300' : 'text-stone-100'
+                        }`}
+                      >
+                        {val}
+                      </span>
+                    </div>
+                    {isMax && (
+                      <span className="absolute top-0 right-0.5 text-[8px] text-bronze-400">★</span>
+                    )}
                   </div>
-                  {isMax && (
-                    <span className="absolute top-0 right-0.5 text-[8px] text-bronze-400">
-                      ★
-                    </span>
-                  )}
-                </div>
-              )
-            })}
+                )
+              })}
+            </div>
           </div>
-        </div>
         )}
 
         {/* 武器 */}
         {expanded && (
           <div>
-            <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">
-              装备
-            </div>
+            <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">装备</div>
             <div className="space-y-1">
               <WeaponLine
                 name={fighter.weaponName}
@@ -342,9 +336,7 @@ function WeaponLine({
   shieldHp?: number
 }) {
   const ratio = Math.min(1, prof / PROF_BARS_MAX)
-  const accent = primary
-    ? 'bg-gradient-to-r from-bronze-600 to-bronze-400'
-    : 'bg-stone-500/70'
+  const accent = primary ? 'bg-gradient-to-r from-bronze-600 to-bronze-400' : 'bg-stone-500/70'
 
   const def = WEAPONS.find((w) => w.name === name)
   const ammoMax = def?.count

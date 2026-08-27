@@ -2,15 +2,11 @@ import { create } from 'zustand'
 
 import type { Fighter, StrategistType } from '../models/Fighter'
 import type { Save, SaveSettings } from '../models/Save'
-import { battleService, recruitService, saveService } from '../services'
+import { battleService, matchService, recruitService, saveService } from '../services'
 import type { BattleReplay, BattleEvent, BattleResult, FallenFighter } from '../models/Battle'
 import { generateFighter } from '../domain/fighter/generate'
-import type {
-  BattleSettlement,
-  DailyReport,
-  MarketSlot,
-  ScheduledMatch,
-} from '../domain/progression'
+import type { BattleSettlement, DailyReport, MarketSlot } from '../domain/progression'
+import type { MatchPlan } from '../models/Match'
 import type { AskKey } from '../data/roster'
 import type { ExpeditionKind } from '../data/expeditions'
 import type { FacilityKey } from '../data/facilities'
@@ -22,8 +18,12 @@ interface BattleSession {
   result?: BattleResult
   /** 完成后才 set */
   replay?: BattleReplay
-  /** 战利品清单（奖金 / 声望），结算 modal 用 */
+  /** 战利品清单（奖金 / 声望 / 门票 / 观众），结算 modal 用 */
   settlement?: BattleSettlement
+  /** 本场的筹办方案 —— 看台要它的到场人数、票价、主客场 */
+  plan: MatchPlan
+  /** 观众入场情绪，看台 UI 从它起算 */
+  startMood: number
   /** 本场打上去的社会地位新等级；没升级则 undefined */
   statusUp?: number
   /** 蓝/红方原始 roster — 用于 BattlePage 即使战斗未结束也能渲染初始状态 */
@@ -95,16 +95,9 @@ interface SaveState {
   lastSale?: { name: string; price: number }
   clearLastSale(): void
 
-  /** 报名某一场赛事并出战。红方按同等人数随机生成。 */
-  startMatch(match: ScheduledMatch, blueIds: readonly string[]): Promise<void>
+  /** 按报名/自办时定死的方案开赛（对手、票价、到场人数都已在 plan 里）。 */
+  startMatch(plan: MatchPlan): Promise<void>
   clearBattle(): void
-}
-
-function makeNpcRoster(seed: number, count: number): Fighter[] {
-  const rng = new Rng(seed)
-  const npcs: Fighter[] = []
-  for (let i = 0; i < count; i++) npcs.push(generateFighter(rng))
-  return npcs
 }
 
 export const useSaveStore = create<SaveState>((set, get) => ({
@@ -317,19 +310,20 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     set({ save: next, pendingFallen: pendingFallen.slice(1) })
   },
 
-  async startMatch(match, blueIds) {
+  async startMatch(plan) {
     const save = get().save
-    if (!save || blueIds.length === 0) return
-    const seed = randomSeed()
-    const red = makeNpcRoster(seed, blueIds.length)
-    const blueRoster = save.fighters.filter((f) => blueIds.includes(f.id))
+    if (!save || plan.blueIds.length === 0) return
+    const blueRoster = save.fighters.filter((f) => plan.blueIds.includes(f.id))
+    const startMood = matchService.startMood(save, plan.ticket)
 
     // 立即 set 一个空 session — UI 切到 battle 页就能看见双方上场动画 + 等待提示
     set({
       battleSession: {
         events: [],
+        plan,
+        startMood,
         blueRoster,
-        redRoster: red,
+        redRoster: plan.redRoster,
         running: true,
       },
     })
@@ -351,14 +345,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
         settlement,
         statusUp,
         fallen,
-      } = await battleService.start({
-        save,
-        match,
-        blueIds,
-        redRoster: red,
-        seed,
-        onEvent,
-      })
+      } = await battleService.start({ save, plan, startMood, onEvent })
       const cur = get().battleSession
       // 只在当前 session 还是这场战斗时 finalize（避免 race）
       if (cur && cur.running) {
