@@ -1,23 +1,12 @@
 // 规则型 Strategist — 默认 AI。详见 docs/08-llm-agent-system.md §3。
 
+import { RULE_INTENT_PHRASES, type RuleIntentKey } from '../../data/combatNarration'
 import { GAME_CONSTANTS } from '../../data/constants'
 import type { GameAction } from '../../models/Battle'
 import type { Rng } from '../rng'
-import {
-  chebyshev,
-  occupiedSet,
-  posKey,
-  reachableTiles,
-  stepAway,
-  stepToward,
-} from './grid'
+import { chebyshev, occupiedSet, posKey, reachableTiles, stepAway, stepToward } from './grid'
 import { inRange, losClear, shouldSurrender } from './resolver'
-import type {
-  FighterBattleState,
-  Strategist,
-  TurnDecision,
-  TurnDecisionInput,
-} from './types'
+import type { FighterBattleState, Strategist, TurnDecision, TurnDecisionInput } from './types'
 
 export function makeRuleBasedStrategist(rng: Rng): Strategist {
   return {
@@ -27,23 +16,31 @@ export function makeRuleBasedStrategist(rng: Rng): Strategist {
   }
 }
 
+/**
+ * 规则型的临场心声。走 rng 是有意的 —— 挑中的句子会写进 BattleEvent，
+ * 回放读的是存下来的那一句，所以「随机」只发生一次，不影响回放的确定性。
+ */
+function say(rng: Rng, key: RuleIntentKey): string {
+  return rng.pick(RULE_INTENT_PHRASES[key])
+}
+
 function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
   const { self, enemies, context } = input
 
   // 强制状态在 engine 层已处理；这里再兜底一次
-  if (self.stun) return { action: { type: 'getup' }, reasoning: '起身' }
-  if (self.skip) return { action: { type: 'reblance' }, reasoning: '稳住身形' }
-  if (self.st < 0) return { action: { type: 'rest' }, reasoning: '体力不济，先喘口气' }
+  if (self.stun) return { action: { type: 'getup' }, reasoning: say(rng, 'getup') }
+  if (self.skip) return { action: { type: 'reblance' }, reasoning: say(rng, 'rebalance') }
+  if (self.st < 0) return { action: { type: 'rest' }, reasoning: say(rng, 'rest') }
 
   // 投降
   if (shouldSurrender(self, rng)) {
-    return { action: { type: 'surrender' }, reasoning: '我撑不住了……' }
+    return { action: { type: 'surrender' }, reasoning: say(rng, 'surrender') }
   }
 
   // 选最近的存活敌人
   const aliveEnemies = enemies.filter((e) => e.alive && !e.surrendered)
   if (aliveEnemies.length === 0) {
-    return { action: { type: 'rest' }, reasoning: '战场寂静' }
+    return { action: { type: 'rest' }, reasoning: say(rng, 'idle') }
   }
   let target = aliveEnemies[0]
   let best = chebyshev(self.pos, target.pos)
@@ -69,17 +66,12 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
 
     // 当前主武器够不着 / 站不开，但副武器恰好在距离区间内
     if (!mainInRange && secInRange) {
-      return { action: { type: 'switch_weapon' }, reasoning: '换手以应对当前距离' }
+      return { action: { type: 'switch_weapon' }, reasoning: say(rng, 'switchRange') }
     }
 
     // 远程弹药耗尽（≤1）且副武器是近战 —— 提前切到近战避免最后一击空挥
-    if (
-      main.ammo !== undefined &&
-      main.ammo <= 1 &&
-      sec.ammo === undefined &&
-      dist <= 3
-    ) {
-      return { action: { type: 'switch_weapon' }, reasoning: '弓尽刀出' }
+    if (main.ammo !== undefined && main.ammo <= 1 && sec.ammo === undefined && dist <= 3) {
+      return { action: { type: 'switch_weapon' }, reasoning: say(rng, 'switchDry') }
     }
   }
 
@@ -94,7 +86,7 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
       occupied,
     )
     if (next) {
-      return { action: { type: 'move', to: next }, reasoning: '拉开距离重新举招' }
+      return { action: { type: 'move', to: next }, reasoning: say(rng, 'retreat') }
     }
   }
 
@@ -112,14 +104,14 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
     if (back && chebyshev(back, target.pos) >= self.weapon.rear) {
       return {
         action: { type: 'move', to: back },
-        reasoning: '风筝拉距',
+        reasoning: say(rng, 'kite'),
       }
     }
   }
 
   // 3. 在射程内且 LoS 通畅 → 攻击
   if (inRange(self, target) && losClear(self, target, context.wallSet)) {
-    return { action: { type: 'attack', targetId: target.id }, reasoning: '出招！' }
+    return { action: { type: 'attack', targetId: target.id }, reasoning: say(rng, 'attack') }
   }
 
   // 4. 否则前进
@@ -148,21 +140,17 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
     if (d < currentDist) {
       // 偏好 d 最小（最逼近 target）；同距时偏好 cost 最大 —— 把 movePoints 跑满，
       // 不要原地踏步。修复"近战面对弓箭手只挪一格"的体验问题。
-      if (
-        !approach ||
-        d < approach.dist ||
-        (d === approach.dist && t.cost > approach.cost)
-      ) {
+      if (!approach || d < approach.dist || (d === approach.dist && t.cost > approach.cost)) {
         approach = { pos: t.pos, cost: t.cost, dist: d }
       }
     }
   }
 
   if (inRangeMove) {
-    return { action: { type: 'move', to: inRangeMove.pos }, reasoning: '抢入射程' }
+    return { action: { type: 'move', to: inRangeMove.pos }, reasoning: say(rng, 'intoRange') }
   }
   if (approach) {
-    return { action: { type: 'move', to: approach.pos }, reasoning: '推进' }
+    return { action: { type: 'move', to: approach.pos }, reasoning: say(rng, 'approach') }
   }
 
   // 极端兜底：reachableTiles 找不到任何前进格 — 走相邻一格
@@ -175,18 +163,15 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
     occupied,
   )
   if (next) {
-    return { action: { type: 'move', to: next }, reasoning: '推进' }
+    return { action: { type: 'move', to: next }, reasoning: say(rng, 'approach') }
   }
 
   // 实在动不了
-  return { action: { type: 'rest' }, reasoning: '动弹不得，暂歇' }
+  return { action: { type: 'rest' }, reasoning: say(rng, 'stuck') }
 }
 
 // 把一个非法或异常的 LLM 决策回落到规则型，供 engine 使用
-export function fallbackDecide(
-  input: TurnDecisionInput,
-  rng: Rng,
-): TurnDecision {
+export function fallbackDecide(input: TurnDecisionInput, rng: Rng): TurnDecision {
   return decideSync(input, rng)
 }
 
