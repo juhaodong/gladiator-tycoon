@@ -5,11 +5,12 @@ import { GAME_CONSTANTS } from '../../data/constants'
 import { moveMaxOf, tickModifiers } from './stats'
 import { WEAPONS } from '../../data/weapons'
 import type { Fighter } from '../../models/Fighter'
-import type { BattleEvent, BattleResult, Side } from '../../models/Battle'
+import type { BattleEvent, BattleResult, Pos, Side } from '../../models/Battle'
 import { Rng } from '../rng'
 import { chebyshev, occupiedSet, posKey } from './grid'
 import { resolveAttack } from './resolver'
 import { adjustStamina, setStamina } from './stamina'
+import { arenaWalls } from './shape'
 import { trySkillsAtTiming } from './skills'
 import { fallbackDecide, isLegalAction, makeRuleBasedStrategist } from './ai'
 import type {
@@ -46,7 +47,13 @@ export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput>
     height: input.config?.height ?? GAME_CONSTANTS.GRID_SIZE_DEFAULT[1],
     roundLimit: input.config?.roundLimit ?? GAME_CONSTANTS.ROUND_LIMIT_DAILY,
     seed: input.seed,
-    walls: input.config?.walls ?? [],
+    // 不传就按沙地形状削：可站区域贴合底图那块圆角沙地，四角是石墙
+    walls:
+      input.config?.walls ??
+      arenaWalls(
+        input.config?.width ?? GAME_CONSTANTS.GRID_SIZE_DEFAULT[0],
+        input.config?.height ?? GAME_CONSTANTS.GRID_SIZE_DEFAULT[1],
+      ),
   }
 
   const rng = new Rng(input.seed)
@@ -403,14 +410,35 @@ function placeFighters(
   // GAME_CONSTANTS.STARTING_GAP_TILES 一直定义着却没人用，就是为了这件事。
   const gap = GAME_CONSTANTS.STARTING_GAP_TILES
   const band = Math.max(1, Math.min(5, Math.floor((cfg.width - gap) / 2)))
-  const blueCols = Array.from({ length: band }, (_, i) => i)
-  const redCols = Array.from({ length: band }, (_, i) => cfg.width - 1 - i)
 
-  function place(team: FighterBattleState[], cols: number[]) {
+  // 沙地是圆角的（见 domain/combat/shape.ts），最外侧那几列只有中间几行能站。
+  // 所以出场带不能只按列数取 —— 得先把带内**真正能站的格子**列出来，
+  // 数量不够就一列一列往中间放宽，直到装得下这一队。
+  const walls = new Set((cfg.walls ?? []).map((w) => `${w[0]},${w[1]}`))
+  function legalCells(colsOf: (n: number) => number[], need: number): Pos[] {
+    for (let width = band; width <= cfg.width; width++) {
+      const cells: Pos[] = []
+      for (const c of colsOf(width)) {
+        for (let r = 0; r < cfg.height; r++) {
+          if (!walls.has(`${c},${r}`)) cells.push([c, r])
+        }
+      }
+      if (cells.length >= need) return cells
+    }
+    // 兜底：整块沙地
+    const all: Pos[] = []
+    for (let c = 0; c < cfg.width; c++) {
+      for (let r = 0; r < cfg.height; r++) {
+        if (!walls.has(`${c},${r}`)) all.push([c, r])
+      }
+    }
+    return all
+  }
+
+  function place(team: FighterBattleState[], cells: Pos[]) {
     for (const f of team) {
       for (let tries = 0; tries < 200; tries++) {
-        const c = cols[rng.int(0, cols.length - 1)]
-        const r = rng.int(0, cfg.height - 1)
+        const [c, r] = cells[rng.int(0, cells.length - 1)]
         const k = `${c},${r}`
         if (!used.has(k)) {
           used.add(k)
@@ -421,8 +449,14 @@ function placeFighters(
     }
   }
 
-  place(blue, blueCols)
-  place(red, redCols)
+  place(
+    blue,
+    legalCells((n) => Array.from({ length: n }, (_, i) => i), blue.length),
+  )
+  place(
+    red,
+    legalCells((n) => Array.from({ length: n }, (_, i) => cfg.width - 1 - i), red.length),
+  )
 }
 
 function isOver(fighters: readonly FighterBattleState[]): boolean {

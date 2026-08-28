@@ -16,6 +16,7 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 
+import { ARENA_SHAPE } from '../data/arena'
 import { WEAPONS, type WeaponType } from '../data/weapons'
 import type { BattleEvent } from '../models/Battle'
 import type { FighterMark } from '../hooks/useCombatSession'
@@ -296,9 +297,24 @@ interface Props {
   height: number
   /** 正在行动的人，脚下加一圈光 */
   activeId?: string
+  /** 到场观众数 —— 决定栅栏外坐了多少排人 */
+  attendance?: number
+  /** 看台情绪 0-100 —— 决定多少人站起来挥手、看台有多亮 */
+  mood?: number
+  /** 观众爆发的计数：每加一次就从场边推一道人浪出去 */
+  cheerKey?: number
 }
 
-export function BattleArena({ fighters, events, width, height, activeId }: Props) {
+export function BattleArena({
+  fighters,
+  events,
+  width,
+  height,
+  activeId,
+  attendance = 0,
+  mood = 45,
+  cheerKey = 0,
+}: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const artRef = useRef<Map<string, HTMLImageElement>>(new Map())
@@ -308,6 +324,8 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
   const fxRef = useRef<Fx[]>([])
   /** 重击时整块沙场抖一下 */
   const shakeRef = useRef({ at: -1e9, amp: 0 })
+  /** 看台状态：人数、情绪、最近一次爆发的时刻 */
+  const crowdRef = useRef({ attendance: 0, mood: 45, waveAt: -1e9 })
   // 绘制循环跑在 rAF 里，读的必须是「最新」的 props —— 所以镜到 ref。
   // 写 ref 要放在 effect 里，渲染期写是非法的。
   const fightersRef = useRef(fighters)
@@ -390,6 +408,17 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
       if (Math.abs(dx) > 0.01) a.faceTarget = dx > 0 ? 1 : -1
     }
   }, [fighters, animOf])
+
+  // 看台状态同步给绘制循环
+  useEffect(() => {
+    crowdRef.current.attendance = attendance
+    crowdRef.current.mood = mood
+  }, [attendance, mood])
+
+  // 观众爆发 → 从场边推一道人浪
+  useEffect(() => {
+    if (cheerKey > 0) crowdRef.current.waveAt = performance.now()
+  }, [cheerKey])
 
   // 新事件 → 一次性动作
   useEffect(() => {
@@ -604,7 +633,12 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
         g.fillRect(ox, oy, gw, gh)
       }
 
-      // 网格
+      // 网格 —— 只画在沙地里。
+      // 可站区域是贴着底图削出来的圆角形状（domain/combat/shape.ts），
+      // 网格画成满格长方形的话，四角会画到石墙上，看着像能站其实站不了。
+      g.save()
+      arenaPath(g, ox, oy, gw, gh)
+      g.clip()
       g.strokeStyle = 'rgba(0,0,0,.13)'
       g.lineWidth = 1
       for (let c = 1; c < width; c++) {
@@ -619,9 +653,29 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
         g.lineTo(ox + gw, Math.round(oy + r * cell) + 0.5)
         g.stroke()
       }
+      g.restore()
+
+      // 沙地边界
       g.strokeStyle = 'rgba(192,138,62,.42)'
       g.lineWidth = 2
-      g.strokeRect(ox, oy, gw, gh)
+      arenaPath(g, ox, oy, gw, gh)
+      g.stroke()
+
+      // 看台：坐在沙地边缘石墙上的那一圈人。
+      // 必须画在地面之后 —— 沙场素材是出血铺满画布的，画在它之前会被整个盖住。
+      drawCrowd(g, {
+        ox,
+        oy,
+        gw,
+        gh,
+        cell,
+        viewW: W,
+        viewH: H,
+        now: performance.now(),
+        attendance: crowdRef.current.attendance,
+        mood: crowdRef.current.mood,
+        waveAt: crowdRef.current.waveAt,
+      })
 
       const now = performance.now()
       // 死人先画，活人压在上面；同为活人时靠下的后画
@@ -997,4 +1051,184 @@ export function BattleArena({ fighters, events, width, height, activeId }: Props
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
     </div>
   )
+}
+
+/**
+ * 沙地轮廓（超椭圆）。参数与 `domain/combat/shape.ts` 判定可站格子用的是同一份，
+ * 所以"画出来的边"和"走得到的边"永远一致 —— 改 data/arena.ts 两边一起变。
+ */
+function arenaPath(
+  g: CanvasRenderingContext2D,
+  ox: number,
+  oy: number,
+  gw: number,
+  gh: number,
+): void {
+  const n = ARENA_SHAPE.exponent
+  const rx = (gw / 2) * ARENA_SHAPE.radiusScale
+  const ry = (gh / 2) * ARENA_SHAPE.radiusScale
+  const cx = ox + gw / 2
+  const cy = oy + gh / 2
+  const p = 2 / n
+  const STEPS = 128
+  g.beginPath()
+  for (let i = 0; i <= STEPS; i++) {
+    const t = (i / STEPS) * Math.PI * 2
+    const ct = Math.cos(t)
+    const st = Math.sin(t)
+    const x = cx + Math.sign(ct) * Math.abs(ct) ** p * rx
+    const y = cy + Math.sign(st) * Math.abs(st) ** p * ry
+    if (i === 0) g.moveTo(x, y)
+    else g.lineTo(x, y)
+  }
+  g.closePath()
+}
+
+// ============ 看台 ============
+
+/**
+ * 栅栏外面那一圈人。
+ *
+ * 为什么画进 canvas 而不是做成 HUD 面板：观众是这场演出的一部分，
+ * 不是仪表盘上的一个读数。他们该和沙场处在同一个画面、同一种光里 ——
+ * 火把照到的是暖边，背光的是黑影。
+ *
+ * 三件事跟着数值走：
+ *   人数     到场观众决定坐了几排、每排多密
+ *   情绪     气氛越热，站起来挥手的人越多，暖边也越亮
+ *   爆发     观众吼一嗓子时，从场边推一道人浪绕场一周
+ */
+function drawCrowd(
+  g: CanvasRenderingContext2D,
+  o: {
+    ox: number
+    oy: number
+    gw: number
+    gh: number
+    cell: number
+    viewW: number
+    viewH: number
+    now: number
+    attendance: number
+    mood: number
+    waveAt: number
+  },
+): void {
+  if (o.attendance <= 0) return
+
+  // 人坐在**沙地边缘的石墙上**，不是更外面 ——
+  // 沙场素材是出血铺满画布的，栅栏早在可视区之外；画到那儿等于没画。
+  const left = o.ox
+  const top = o.oy
+  const right = o.ox + o.gw
+  const bottom = o.oy + o.gh
+
+  const mood = Math.max(0, Math.min(100, o.mood)) / 100
+  // 人数决定排数与密度：200 人稀稀拉拉两排，2000 人挤满四排
+  const rows = o.attendance < 150 ? 2 : o.attendance < 600 ? 3 : 4
+  const density = Math.min(1, 0.35 + o.attendance / 1200)
+  const head = Math.max(2.4, o.cell * 0.15)
+  const rowGap = head * 2.1
+
+  // 人浪：从右上角起绕场一周，900ms 跑完
+  const waveAge = (o.now - o.waveAt) / 900
+  const waving = waveAge >= 0 && waveAge < 1
+
+  for (let row = 0; row < rows; row++) {
+    const pad = rowGap * (row + 0.55)
+    const l = left - pad
+    const t = top - pad
+    const r = right + pad
+    const b = bottom + pad
+    const perim = 2 * (r - l) + 2 * (b - t)
+    // 越往后排越小、越暗（简单的近大远小）
+    const depth = 1 - row * 0.16
+    const hr = head * depth
+    const step = hr * (3.4 - density * 1.5)
+    const count = Math.max(8, Math.floor(perim / step))
+
+    for (let i = 0; i < count; i++) {
+      const u = (i + ((row * 7) % 5) * 0.13) / count // 排与排之间错开，别对齐成栅格
+      const [x, y] = perimeterPoint(l, t, r, b, u)
+      // 每个人固定的性格：抖动、相位、是不是爱起哄
+      const h = hash01(row * 977 + i * 31)
+      const h2 = hash01(row * 131 + i * 617)
+      const jitter = (h - 0.5) * hr * 0.9
+      const phase = h2 * Math.PI * 2
+
+      // 站起来的判定：越热越多人站；人浪经过时那一段全站起来
+      let excited = h2 < mood * 0.9
+      let waveBoost = 0
+      if (waving) {
+        const d = Math.abs(((u - waveAge + 1) % 1) - 0) // 距波前的距离（绕圈）
+        const near = Math.min(d, 1 - d)
+        if (near < 0.12) {
+          excited = true
+          waveBoost = (1 - near / 0.12) * hr * 1.1
+        }
+      }
+
+      const bob = Math.sin(o.now / (excited ? 260 : 900) + phase) * hr * (excited ? 0.35 : 0.12)
+      const cx = x + jitter
+      const cy = y + bob - (excited ? hr * 0.5 : 0) - waveBoost
+      // 出了画布就别画了 —— 省一点，也免得半个脑袋卡在边上
+      if (cx < -hr * 3 || cx > o.viewW + hr * 3 || cy < -hr * 3 || cy > o.viewH + hr * 3) continue
+
+      // 身体：一段肩，压在头下面
+      g.fillStyle = `rgba(10,8,6,${0.9 * depth})`
+      g.beginPath()
+      g.ellipse(cx, cy + hr * 1.5, hr * 1.35, hr * 1.25, 0, Math.PI, Math.PI * 2)
+      g.fill()
+
+      // 头
+      g.beginPath()
+      g.arc(cx, cy, hr, 0, Math.PI * 2)
+      g.fill()
+
+      // 举起来的手臂 —— 只有站起来的人有
+      if (excited) {
+        g.strokeStyle = `rgba(10,8,6,${0.85 * depth})`
+        g.lineWidth = Math.max(1, hr * 0.42)
+        g.lineCap = 'round'
+        g.beginPath()
+        g.moveTo(cx - hr * 1.15, cy + hr * 1.5)
+        g.lineTo(cx - hr * 1.5, cy - hr * (0.9 + Math.sin(o.now / 190 + phase) * 0.35))
+        g.moveTo(cx + hr * 1.15, cy + hr * 1.5)
+        g.lineTo(cx + hr * 1.5, cy - hr * (0.9 + Math.cos(o.now / 210 + phase) * 0.35))
+        g.stroke()
+
+        // 火把打在肩头的暖边：气氛越热越亮
+        g.strokeStyle = `rgba(200,140,70,${0.1 + mood * 0.3})`
+        g.lineWidth = Math.max(0.7, hr * 0.28)
+        g.beginPath()
+        g.arc(cx, cy, hr * 1.02, Math.PI * 1.15, Math.PI * 1.85)
+        g.stroke()
+      }
+    }
+  }
+}
+
+/** 沿矩形周长走 u∈[0,1) 拿一个点。用来把人均匀撒在场地四周。 */
+function perimeterPoint(l: number, t: number, r: number, b: number, u: number): [number, number] {
+  const w = r - l
+  const h = b - t
+  const p = ((u % 1) + 1) % 1
+  const total = 2 * w + 2 * h
+  let d = p * total
+  if (d < w) return [l + d, t]
+  d -= w
+  if (d < h) return [r, t + d]
+  d -= h
+  if (d < w) return [r - d, b]
+  d -= w
+  return [l, b - d]
+}
+
+/** 由整数派生一个稳定的 0-1 —— 同一个座位上的人每帧都是同一个人。 */
+function hash01(n: number): number {
+  let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b)
+  h ^= h >>> 13
+  h = Math.imul(h, 0xc2b2ae35)
+  h ^= h >>> 16
+  return (h >>> 0) / 4294967296
 }

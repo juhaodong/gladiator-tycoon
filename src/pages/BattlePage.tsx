@@ -9,18 +9,20 @@
 
 import { useEffect, useMemo, useState } from 'react'
 
-import { getTicketPrice } from '../data/audience'
+import { REACTION_STYLES, getTicketPrice, moodBand } from '../data/audience'
 import { PROPERTY_NAMES } from '../data/properties'
 import { WEAPONS } from '../data/weapons'
 import { deriveVitals } from '../domain/combat'
 import { BattleArena } from '../components/BattleArena'
 import { BattleEndModal } from '../components/BattleEndModal'
+import { FighterAvatar } from '../components/FighterAvatar'
 import { BattleLog, type CrowdLogLine } from '../components/BattleLog'
-import { CrowdMeter, type CrowdLine } from '../components/CrowdMeter'
 import { DeathLetterModal } from '../components/DeathLetterModal'
 import { FighterStatusCard } from '../components/FighterStatusCard'
 import type { NarrationActor } from '../domain/combat/narrate'
+import { isMuted, setMuted } from '../audio/synth'
 import { portraitOf } from '../domain/avatar/portrait'
+import { useArenaAudio } from '../hooks/useArenaAudio'
 import { useCombatSession, type FighterMark } from '../hooks/useCombatSession'
 import type { Fighter } from '../models/Fighter'
 import { matchService } from '../services'
@@ -42,6 +44,7 @@ export function BattlePage() {
 
   const [endModalDismissed, setEndModalDismissed] = useState(false)
   const [inspectId, setInspectId] = useState<string | null>(null)
+  const [soundOn, setSoundOn] = useState(() => !isMuted())
 
   const initialFighters = useMemo<FighterMark[]>(() => {
     if (!battle) return []
@@ -95,16 +98,45 @@ export function BattlePage() {
     })
   }, [battle, events])
 
-  const visibleReactions = useMemo<CrowdLine[]>(
+  const visibleReactions = useMemo(
     () => (crowd ? crowd.reactions.filter((r) => r.index < session.currentIndex) : []),
     [crowd, session.currentIndex],
   )
+
+  const latestReaction = visibleReactions[visibleReactions.length - 1]
 
   const crowdByIndex = useMemo(() => {
     const m = new Map<number, CrowdLogLine>()
     for (const r of visibleReactions) m.set(r.index, { kind: r.kind, text: r.text })
     return m
   }, [visibleReactions])
+
+  const currentMood =
+    crowd && session.currentIndex > 0
+      ? (crowd.moodAt[session.currentIndex - 1] ?? battle?.startMood ?? 45)
+      : (battle?.startMood ?? 45)
+
+  // 观众爆发的次数 —— 每多一次，沙场边就推一道人浪出去
+  const cheerKey = useMemo(
+    () =>
+      crowd
+        ? crowd.reactions.filter(
+            (r) =>
+              r.index < session.currentIndex &&
+              (r.kind === 'roar' || r.kind === 'chant' || r.kind === 'cheer'),
+          ).length
+        : 0,
+    [crowd, session.currentIndex],
+  )
+
+  // 声音跟着"已播放到"的事件走，所以画面、纪事、音效永远同一拍
+  useArenaAudio({
+    visibleEvents: session.visibleEvents,
+    fighters: session.fighters,
+    mood: currentMood,
+    crowdByIndex,
+    enabled: soundOn && !!battle,
+  })
 
   // 红方最近一句话 —— 结束弹窗把它当 NPC 的绝唱
   const enemyLastLine = useMemo(() => {
@@ -143,6 +175,9 @@ export function BattlePage() {
           width={gridW}
           height={gridH}
           activeId={session.activeFighterId}
+          attendance={battle.plan.attendance}
+          mood={currentMood}
+          cheerKey={cheerKey}
         />
       </div>
 
@@ -178,20 +213,22 @@ export function BattlePage() {
         <div className="text-[10px] uppercase tracking-[0.3em] text-ink-300/70">
           第 {session.round || 1} 回合 · {gridW} × {gridH}
         </div>
-        <div className="mt-2 flex justify-center">
-          <CrowdMeter
-            attendance={battle.plan.attendance}
-            mood={
-              crowd && session.currentIndex > 0
-                ? (crowd.moodAt[session.currentIndex - 1] ?? battle.startMood)
-                : battle.startMood
-            }
-            peakMood={crowd?.peakMood}
-            recent={visibleReactions.slice(-3)}
-            hosted={battle.plan.hosted}
-            ticketName={getTicketPrice(battle.plan.ticket).name}
-          />
+        {/* 看台的数字跟着标题走一行小字就够了 —— 观众本体在沙场边上，不在仪表盘里 */}
+        <div className="mt-0.5 text-[11px] tracking-wider text-ink-300/80">
+          {battle.plan.attendance.toLocaleString()} 人在看 ·{' '}
+          <span className={moodBand(currentMood).cls}>{moodBand(currentMood).label}</span>
+          <span className="ml-1 text-ink-300/50">
+            {battle.plan.hosted ? `自办 · ${getTicketPrice(battle.plan.ticket).name}` : '客场'}
+          </span>
         </div>
+        {latestReaction && (
+          <div
+            key={latestReaction.index}
+            className={`mt-1 animate-[fade-in_260ms_ease-out] font-serif text-xs italic ${REACTION_STYLES[latestReaction.kind].cls}`}
+          >
+            {latestReaction.text}
+          </div>
+        )}
       </div>
 
       {/* ── 右侧：纪事 ───────────────────────── */}
@@ -246,6 +283,16 @@ export function BattlePage() {
           <span className="font-serif text-xs tabular-nums text-ink-300">
             {session.currentIndex} / {session.total}
           </span>
+          <Ctl
+            onClick={() => {
+              const next = !soundOn
+              setSoundOn(next)
+              setMuted(!next)
+            }}
+            title={soundOn ? '关掉音效' : '打开音效'}
+          >
+            {soundOn ? '♪ 有声' : '♪̸ 静音'}
+          </Ctl>
           <Ctl onClick={session.skipToEnd}>跳到结束</Ctl>
           {ended && <Ctl onClick={session.reset}>重看</Ctl>}
         </div>
@@ -351,10 +398,13 @@ function Strip({
       } ${dim ? 'opacity-45' : 'hover:border-bronze-400'}`}
     >
       <span className={`flex items-center gap-2 ${mirror ? 'flex-row-reverse' : ''}`}>
+        {/* 脸放在阵营色环里：一眼认出是谁，也一眼看出是哪边的 */}
         <span
-          className="h-2.5 w-2.5 shrink-0 rounded-full"
+          className="flex shrink-0 rounded-full p-[1.5px]"
           style={{ background: f.side === 'blue' ? '#5b7fbf' : '#a13a30' }}
-        />
+        >
+          <FighterAvatar portrait={f.portrait} label={f.name} size={26} dead={!f.alive} />
+        </span>
         <span
           className={`w-24 truncate font-serif text-xs text-parchment-100 ${mirror ? 'text-right' : ''}`}
         >
@@ -436,16 +486,19 @@ function Ctl({
   onClick,
   primary,
   disabled,
+  title,
 }: {
   children: React.ReactNode
   onClick(): void
   primary?: boolean
   disabled?: boolean
+  title?: string
 }) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
+      title={title}
       className={`rounded-sm px-3 py-1 text-xs tracking-wider transition disabled:cursor-not-allowed disabled:opacity-40 ${
         primary
           ? 'bg-bronze-600 text-parchment-50 hover:bg-bronze-400'
