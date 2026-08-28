@@ -117,9 +117,11 @@ src/
 │   ├── auth.ts     # current Firebase user + sign in/out
 │   ├── save.ts     # loaded Save + battleSession + lastRecruit + lastDailyReport
 │   └── ui.ts       # Current page + selected fighter id
-├── hooks/          # useCombatSession (event-stream replay timing)
+├── audio/          # WebAudio 合成音效：synth.ts（原语）+ arena.ts（音色与看台底噪）
+│                   # 无音频文件；看台底噪由观众情绪驱动 — see docs/05 §2.4.3.1
+├── hooks/          # useCombatSession (event-stream replay timing), useArenaAudio (事件流 → 声音)
 ├── components/     # FighterCard, FighterAvatar, BattleArena, BattleLog, ScheduleBoard,
-│                   # MatchDialog (点将 + 对手 + 票价 + 账), CrowdMeter,
+│                   # MatchDialog (点将 + 对手 + 票价 + 账),
 │                   # BattleEndModal, DeathLetterModal, StatBar, SkillBadge, Button
 └── pages/          # SignIn, Home, Recruit, Collection, FighterDetail, Battle, Calendar
 ```
