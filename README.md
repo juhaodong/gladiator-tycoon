@@ -66,8 +66,10 @@ firebase hosting:channel:deploy <名字> --expires 7d # 开一条临时预览
 | push 到 `main` | 类型检查 → lint → 单测 → 构建 → 发布到正式站 |
 | 开 / 更新 PR | 同上，但发到一条 7 天后过期的 preview channel，并把链接贴成 PR 评论 |
 
-CI 需要仓库里配好：secret `FIREBASE_SERVICE_ACCOUNT_GLADIATOR_TYCOON_JHD`（部署用的服务账号私钥），
-以及 6 个 `VITE_FIREBASE_*` variables（前端配置，本来就会打进 bundle，是公开值）。
+认证走 **Workload Identity Federation**：仓库里**没有任何长期密钥**。每次运行由 GitHub 签发
+一个 OIDC 令牌，在 Google 那边换成 `github-deployer` 服务账号的短期凭证；池与提供方绑死了
+`repo=juhaodong/gladiator-tycoon`，别的仓库拿不到。CI 只依赖 6 个 `VITE_FIREBASE_*` variables
+（前端配置，本来就会打进 bundle，是公开值）。
 
 > preview channel 的域名（`...--pr-N-xxxx.web.app`）会被 Firebase **自动加进 Auth 授权域名**，
 > 所以预览站上的 Google 登录开箱可用。
