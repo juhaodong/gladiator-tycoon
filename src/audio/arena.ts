@@ -149,7 +149,11 @@ export function play(cue: Cue, power = 0.5): void {
           : cue === 'cheer'
             ? { dur: 0.9, freq: 600, sweep: 900, peak: vol }
             : { dur: 1.1, freq: 320, sweep: 170, peak: vol }
-      const g = env(c, master, { attack: cue === 'boo' ? 0.12 : 0.05, decay: shape.dur, peak: shape.peak })
+      const g = env(c, master, {
+        attack: cue === 'boo' ? 0.12 : 0.05,
+        decay: shape.dur,
+        peak: shape.peak,
+      })
       noiseBurst(c, g, {
         dur: shape.dur,
         band: { freq: shape.freq, q: 0.6, sweepTo: shape.sweep },

@@ -76,6 +76,7 @@ src/
 │   │   ├── engine.ts      # Turn loop, emits BattleEvent[]
 │   │   ├── resolver.ts    # Hit/damage/dodge formulas — see docs/02 §5
 │   │   ├── grid.ts        # Chebyshev distance, octile pathfinding, Bresenham LoS
+│   │   ├── shape.ts       # 可站区域 = 贴合底图的圆角沙地；外面的格子当墙 — docs/02 §1.1
 │   │   ├── ai.ts          # RuleBasedStrategist
 │   │   ├── llm/           # LLMStrategist + system-prompt builder — see docs/08
 │   │   ├── narrate.ts     # BattleEvent[] → prose chronicle. Deterministic (hash, not RNG)

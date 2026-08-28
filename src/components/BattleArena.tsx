@@ -16,6 +16,7 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 
+import { ARENA_SHAPE } from '../data/arena'
 import { WEAPONS, type WeaponType } from '../data/weapons'
 import type { BattleEvent } from '../models/Battle'
 import type { FighterMark } from '../hooks/useCombatSession'
@@ -632,7 +633,12 @@ export function BattleArena({
         g.fillRect(ox, oy, gw, gh)
       }
 
-      // 网格
+      // 网格 —— 只画在沙地里。
+      // 可站区域是贴着底图削出来的圆角形状（domain/combat/shape.ts），
+      // 网格画成满格长方形的话，四角会画到石墙上，看着像能站其实站不了。
+      g.save()
+      arenaPath(g, ox, oy, gw, gh)
+      g.clip()
       g.strokeStyle = 'rgba(0,0,0,.13)'
       g.lineWidth = 1
       for (let c = 1; c < width; c++) {
@@ -647,9 +653,13 @@ export function BattleArena({
         g.lineTo(ox + gw, Math.round(oy + r * cell) + 0.5)
         g.stroke()
       }
+      g.restore()
+
+      // 沙地边界
       g.strokeStyle = 'rgba(192,138,62,.42)'
       g.lineWidth = 2
-      g.strokeRect(ox, oy, gw, gh)
+      arenaPath(g, ox, oy, gw, gh)
+      g.stroke()
 
       // 看台：坐在沙地边缘石墙上的那一圈人。
       // 必须画在地面之后 —— 沙场素材是出血铺满画布的，画在它之前会被整个盖住。
@@ -1043,6 +1053,37 @@ export function BattleArena({
   )
 }
 
+/**
+ * 沙地轮廓（超椭圆）。参数与 `domain/combat/shape.ts` 判定可站格子用的是同一份，
+ * 所以"画出来的边"和"走得到的边"永远一致 —— 改 data/arena.ts 两边一起变。
+ */
+function arenaPath(
+  g: CanvasRenderingContext2D,
+  ox: number,
+  oy: number,
+  gw: number,
+  gh: number,
+): void {
+  const n = ARENA_SHAPE.exponent
+  const rx = (gw / 2) * ARENA_SHAPE.radiusScale
+  const ry = (gh / 2) * ARENA_SHAPE.radiusScale
+  const cx = ox + gw / 2
+  const cy = oy + gh / 2
+  const p = 2 / n
+  const STEPS = 128
+  g.beginPath()
+  for (let i = 0; i <= STEPS; i++) {
+    const t = (i / STEPS) * Math.PI * 2
+    const ct = Math.cos(t)
+    const st = Math.sin(t)
+    const x = cx + Math.sign(ct) * Math.abs(ct) ** p * rx
+    const y = cy + Math.sign(st) * Math.abs(st) ** p * ry
+    if (i === 0) g.moveTo(x, y)
+    else g.lineTo(x, y)
+  }
+  g.closePath()
+}
+
 // ============ 看台 ============
 
 /**
@@ -1168,13 +1209,7 @@ function drawCrowd(
 }
 
 /** 沿矩形周长走 u∈[0,1) 拿一个点。用来把人均匀撒在场地四周。 */
-function perimeterPoint(
-  l: number,
-  t: number,
-  r: number,
-  b: number,
-  u: number,
-): [number, number] {
+function perimeterPoint(l: number, t: number, r: number, b: number, u: number): [number, number] {
   const w = r - l
   const h = b - t
   const p = ((u % 1) + 1) % 1
