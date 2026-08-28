@@ -5,7 +5,15 @@ export {
   type SettleBattleInput,
   type BattleSettlement,
   type AppliedSettlement,
+  type ShowInput,
+  type ShowSettlement,
 } from './rewards'
+export {
+  fighterPower,
+  teamPower,
+  generateOpponents,
+  type GenerateOpponentsInput,
+} from './opponents'
 export { advanceDay, type AdvanceDayInput, type DailyReport, type AdvanceDayOutput } from './daily'
 export { rollDailyEvent, type DailyEventOutcome } from './events'
 export {
@@ -71,6 +79,7 @@ export {
   type EstateQuote,
 } from './estate'
 export {
+  hostedMatch,
   generateDaySchedule,
   upcomingCalendar,
   checkEligibility,

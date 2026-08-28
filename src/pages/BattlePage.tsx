@@ -9,17 +9,21 @@
 
 import { useEffect, useMemo, useState } from 'react'
 
+import { getTicketPrice } from '../data/audience'
 import { PROPERTY_NAMES } from '../data/properties'
 import { WEAPONS } from '../data/weapons'
 import { deriveVitals } from '../domain/combat'
 import { BattleArena } from '../components/BattleArena'
 import { BattleEndModal } from '../components/BattleEndModal'
-import { BattleLog } from '../components/BattleLog'
+import { BattleLog, type CrowdLogLine } from '../components/BattleLog'
+import { CrowdMeter, type CrowdLine } from '../components/CrowdMeter'
 import { DeathLetterModal } from '../components/DeathLetterModal'
 import { FighterStatusCard } from '../components/FighterStatusCard'
 import type { NarrationActor } from '../domain/combat/narrate'
+import { portraitOf } from '../domain/avatar/portrait'
 import { useCombatSession, type FighterMark } from '../hooks/useCombatSession'
 import type { Fighter } from '../models/Fighter'
+import { matchService } from '../services'
 import { canAffordFuneral } from '../services/SaveService'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
@@ -78,6 +82,29 @@ export function BattlePage() {
     // pendingFallen.length 必须在依赖里：埋完最后一封讣告队列才空，
     // 而「队列空了」正是这个 effect 该回主页的时机。漏掉它就卡在战斗页。
   }, [endModalDismissed, battle, pendingFallen.length, clearBattle, navigate])
+
+  // 看台：整场情绪曲线一次算好（runCrowd 是前缀稳定的折叠，直播/回放结果一致），
+  // 再按当前播放进度切片 —— 观众的反应必须跟着纪事一条条出来。
+  const crowd = useMemo(() => {
+    if (!battle) return null
+    return matchService.crowdFor({
+      events,
+      roster: [...(battle.blueRoster ?? []), ...(battle.redRoster ?? [])],
+      seed: battle.plan.seed,
+      startMood: battle.startMood,
+    })
+  }, [battle, events])
+
+  const visibleReactions = useMemo<CrowdLine[]>(
+    () => (crowd ? crowd.reactions.filter((r) => r.index < session.currentIndex) : []),
+    [crowd, session.currentIndex],
+  )
+
+  const crowdByIndex = useMemo(() => {
+    const m = new Map<number, CrowdLogLine>()
+    for (const r of visibleReactions) m.set(r.index, { kind: r.kind, text: r.text })
+    return m
+  }, [visibleReactions])
 
   // 红方最近一句话 —— 结束弹窗把它当 NPC 的绝唱
   const enemyLastLine = useMemo(() => {
@@ -151,6 +178,20 @@ export function BattlePage() {
         <div className="text-[10px] uppercase tracking-[0.3em] text-ink-300/70">
           第 {session.round || 1} 回合 · {gridW} × {gridH}
         </div>
+        <div className="mt-2 flex justify-center">
+          <CrowdMeter
+            attendance={battle.plan.attendance}
+            mood={
+              crowd && session.currentIndex > 0
+                ? (crowd.moodAt[session.currentIndex - 1] ?? battle.startMood)
+                : battle.startMood
+            }
+            peakMood={crowd?.peakMood}
+            recent={visibleReactions.slice(-3)}
+            hosted={battle.plan.hosted}
+            ticketName={getTicketPrice(battle.plan.ticket).name}
+          />
+        </div>
       </div>
 
       {/* ── 右侧：纪事 ───────────────────────── */}
@@ -162,6 +203,7 @@ export function BattlePage() {
           <BattleLog
             events={session.visibleEvents}
             actors={narrationActors}
+            crowdByIndex={crowdByIndex}
             bare
             heightClass="h-full"
           />
@@ -421,6 +463,7 @@ function toSimpleFighter(f: FighterMark) {
     name: f.name,
     cultureName: f.cultureName,
     rare: f.rare,
+    portrait: f.portrait,
     hp: f.hp,
     maxHp: f.maxHp,
     alive: f.alive,
@@ -437,6 +480,7 @@ function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
     side,
     cultureName: f.cultureName,
     rare: f.rare,
+    portrait: portraitOf(f),
     pos: side === 'blue' ? [1, 1] : [2, 2],
     hp: maxHp,
     maxHp,

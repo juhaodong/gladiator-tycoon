@@ -2,21 +2,19 @@
 // 也是 LLMStrategist 实例化的唯一处 —— 把 save.settings.deepSeekApiKey / env key
 // 转成具体的 DeepSeekClient，注入给开了 LLM 模式的斗士。
 
+import { TIER_AUDIENCE } from '../data/audience'
 import { GAME_CONSTANTS } from '../data/constants'
 import { DAILY_SETTLEMENT } from '../data/progression'
+import { runCrowd, type CrowdSummary } from '../domain/audience/crowd'
 import { makeRuleBasedStrategist, runBattle, type RunBattleOutput } from '../domain/combat'
 import { LLMStrategist } from '../domain/combat/llm'
 import { buildSystemPrompt } from '../domain/combat/llm/prompt'
 import { summarizeFallen } from '../domain/combat/postmortem'
 import type { NarrationActor } from '../domain/combat/narrate'
-import {
-  arenaGrid,
-  settleBattle,
-  type BattleSettlement,
-  type ScheduledMatch,
-} from '../domain/progression'
+import { arenaGrid, audienceCap, settleBattle, type BattleSettlement } from '../domain/progression'
 import { Rng, hashSeed, randomSeed } from '../domain/rng'
 import { fighterRecord, type Fighter } from '../models/Fighter'
+import type { MatchPlan } from '../models/Match'
 import type { Save } from '../models/Save'
 import type { BattleEvent, BattleReplay, FallenFighter } from '../models/Battle'
 import type { Strategist } from '../domain/combat/types'
@@ -27,13 +25,15 @@ import type { SaveService } from './SaveService'
 
 export interface StartBattleInput {
   save: Save
-  /** 报名的那一场。决定奖金档次、回合上限，也决定打完记哪个 id 为已消费。 */
-  match: ScheduledMatch
-  blueIds: readonly string[]
-  redRoster: readonly Fighter[] // 客队（来自 NPC 生成）
-  seed?: number
+  /**
+   * 报名时定死的一切：哪一场、派谁、对手是谁、自办还是客场、票价、到场人数。
+   * 决定奖金档次、回合上限，也决定打完记哪个 id 为已消费。
+   */
+  plan: MatchPlan
   /** 流式回调：runBattle 每 emit 一个 event 就调一次（store 用它做实时 UI） */
   onEvent?: (event: BattleEvent) => void
+  /** 观众入场情绪（MatchService.startMood），看台从它起算 */
+  startMood: number
 }
 
 export class BattleService {
@@ -50,38 +50,67 @@ export class BattleService {
     output: RunBattleOutput
     replay: BattleReplay
     settlement: BattleSettlement
+    crowd: CrowdSummary
     statusUp?: number
     fallen: readonly FallenFighter[]
   }> {
-    const blueRoster = input.save.fighters.filter((f) => input.blueIds.includes(f.id))
+    const { plan } = input
+    const match = plan.match
+    const blueRoster = input.save.fighters.filter((f) => plan.blueIds.includes(f.id))
     if (blueRoster.length === 0) throw new Error('请选择至少一个出战斗士')
-    const seed = input.seed ?? randomSeed()
+    const seed = plan.seed ?? randomSeed()
+
+    // 自办主场要先掏钱布置场地 —— 哪怕最后输了
+    const tierAudience = TIER_AUDIENCE[match.tier]
+    const hostCost = plan.hosted ? tierAudience.hostCost : 0
+    if (input.save.manager.gold < hostCost) {
+      throw new Error(`金币不足以支付主办费（需 ${hostCost} g）`)
+    }
 
     // 场地大小由竞技场等级决定 —— docs/05 §3.1。
     // 这是「升级竞技场」唯一看得见的回报：场子越大，弓箭手越吃香。
     const [gw, gh] = arenaGrid(input.save.facilities)
-    const cfg = { width: gw, height: gh, roundLimit: input.match.def.roundLimit, seed }
+    const cfg = { width: gw, height: gh, roundLimit: match.def.roundLimit, seed }
 
-    const strategists = buildStrategists(blueRoster, input.redRoster, input.save, cfg)
+    const strategists = buildStrategists(blueRoster, plan.redRoster, input.save, cfg)
 
     const output = await runBattle({
       blueRoster,
-      redRoster: input.redRoster,
+      redRoster: plan.redRoster,
       seed,
       config: cfg,
       strategists,
       onEvent: input.onEvent,
     })
 
+    // 看台：把事件流折成一条情绪曲线。只读派生，不回头影响任何一次掷骰。
+    const crowd = runCrowd({
+      events: output.events,
+      roster: [...blueRoster, ...plan.redRoster],
+      seed,
+      startMood: input.startMood,
+    })
+
     // 赛事结算：奖金 + 声望，按报名的档次给。
     const blueFinal = output.finalStates.filter((f) => f.side === 'blue')
     const settlement = settleBattle({
-      tier: input.match.tier,
+      tier: match.tier,
       winner: output.result.winner,
       blueCount: blueRoster.length,
       blueDeaths: blueFinal.filter((f) => !f.alive).length,
       blueSurrenders: blueFinal.filter((f) => f.alive && f.surrendered).length,
       rng: new Rng(hashSeed(`reward:${seed}`)),
+      show: {
+        hosted: plan.hosted,
+        attendance: plan.attendance,
+        ticket: plan.ticket,
+        excitement: crowd.excitement,
+        audience: input.save.manager.audience,
+        satisfaction: input.save.manager.satisfaction ?? 50,
+        audienceCap: audienceCap(input.save.facilities),
+        level: tierAudience.level,
+        hostCost: tierAudience.hostCost,
+      },
     })
 
     // 验尸要在移除之前做 —— 人一从存档里删掉，讣告就无从写起了
@@ -136,7 +165,7 @@ export class BattleService {
     next = {
       ...applied.save,
       // 这一场今天不能再打了
-      playedMatchIds: [...(applied.save.playedMatchIds ?? []), input.match.id],
+      playedMatchIds: [...(applied.save.playedMatchIds ?? []), match.id],
     }
     await this.saves.save(next)
 
@@ -145,7 +174,7 @@ export class BattleService {
       ownerId: input.save.ownerId,
       seed,
       blueRoster,
-      redRoster: input.redRoster,
+      redRoster: plan.redRoster,
       events: output.events as readonly BattleEvent[],
       result: output.result,
       createdAt: Date.now(),
@@ -158,7 +187,7 @@ export class BattleService {
       }
     }
 
-    return { save: next, output, replay, settlement, statusUp: applied.statusUp, fallen }
+    return { save: next, output, replay, settlement, crowd, statusUp: applied.statusUp, fallen }
   }
 }
 

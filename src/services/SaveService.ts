@@ -1,6 +1,7 @@
 // Save 业务层。负责创建新存档、读、加斗士、扣 gold、改斗士状态、日推进。
 // repo 注入式，方便单测换 mock。
 
+import { AUDIENCE } from '../data/audience'
 import { GAME_CONSTANTS } from '../data/constants'
 import { FUNERAL } from '../data/progression'
 import {
@@ -48,6 +49,7 @@ export function emptySave(ownerId: string, managerName: string): Save {
       prestige: 0,
       influence: GAME_CONSTANTS.STARTING_INFLUENCE,
       audience: GAME_CONSTANTS.STARTING_AUDIENCE,
+      satisfaction: AUDIENCE.DEFAULT_SATISFACTION,
       socialStatus: 1,
       dayIndex: 1,
     },

@@ -26,6 +26,11 @@ export interface TournamentDef {
   prestigeDraw: number
   /** 战斗回合上限 —— 大场子给更长时间展开 */
   roundLimit: number
+  /**
+   * 对手强度 = 玩家出战阵容人均战力 × 该系数。
+   * 小赛略弱于你，高档次明显强于你 —— 门槛之外的第二道难度阀。
+   */
+  opponentPower: number
 }
 
 export const TOURNAMENTS: Record<MatchTier, TournamentDef> = {
@@ -41,6 +46,7 @@ export const TOURNAMENTS: Record<MatchTier, TournamentDef> = {
     prestigeLose: 0,
     prestigeDraw: 0,
     roundLimit: 60,
+    opponentPower: 0.95,
   },
   weekly: {
     tier: 'weekly',
@@ -54,6 +60,7 @@ export const TOURNAMENTS: Record<MatchTier, TournamentDef> = {
     prestigeLose: 0,
     prestigeDraw: 0,
     roundLimit: 80,
+    opponentPower: 1.05,
   },
   monthly: {
     tier: 'monthly',
@@ -67,6 +74,7 @@ export const TOURNAMENTS: Record<MatchTier, TournamentDef> = {
     prestigeLose: 0,
     prestigeDraw: 0,
     roundLimit: 120,
+    opponentPower: 1.15,
   },
   invitational: {
     tier: 'invitational',
@@ -80,6 +88,7 @@ export const TOURNAMENTS: Record<MatchTier, TournamentDef> = {
     prestigeLose: 0,
     prestigeDraw: 0,
     roundLimit: 120,
+    opponentPower: 1.25,
   },
   finale: {
     tier: 'finale',
@@ -93,6 +102,7 @@ export const TOURNAMENTS: Record<MatchTier, TournamentDef> = {
     prestigeLose: 0,
     prestigeDraw: 0,
     roundLimit: 120,
+    opponentPower: 1.35,
   },
 }
 
@@ -125,7 +135,7 @@ export const SCHEDULE_RULES: readonly {
 export const DAILY_MATCH_COUNT = { min: 1, max: 3 } as const
 
 /**
- * NPC 对手强度：按玩家手下最强斗士 ±20% 生成。docs/06 §3.3。
- * 目前 generateFighter 还不吃「目标强度」参数，先记在这里，接上时改这一处。
+ * NPC 对手强度的容差带：候选里挑最接近目标战力的那个，允许偏差 ±20%。
+ * 目标战力本身按档次的 opponentPower 算 —— 见 domain/progression/opponents.ts。
  */
 export const OPPONENT_STRENGTH_BAND = 0.2

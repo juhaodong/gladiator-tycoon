@@ -3,18 +3,26 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 
+import { REACTION_STYLES, type ReactionKind } from '../data/audience'
 import { narrateBattle, type NarratedLine, type NarrationActor } from '../domain/combat/narrate'
 import type { BattleEvent } from '../models/Battle'
+
+export interface CrowdLogLine {
+  kind: ReactionKind
+  text: string
+}
 
 interface Props {
   events: readonly BattleEvent[]
   actors: ReadonlyMap<string, NarrationActor>
+  /** 事件下标 → 看台在这条之后喊了什么。观众是纪事里的第三个声音。 */
+  crowdByIndex?: ReadonlyMap<number, CrowdLogLine>
   /** bare = 仅内容，无外层边框/底色（用于嵌入合并面板） */
   bare?: boolean
   heightClass?: string
 }
 
-export function BattleLog({ events, actors, bare = false, heightClass }: Props) {
+export function BattleLog({ events, actors, crowdByIndex, bare = false, heightClass }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [showStats, setShowStats] = useState(false)
 
@@ -48,11 +56,30 @@ export function BattleLog({ events, actors, bare = false, heightClass }: Props) 
         ref={ref}
         className={`${height} w-full overflow-y-auto px-3 py-3 text-xs leading-relaxed`}
       >
-        {visible.map((line) => (
-          <Line key={`${line.index}-${line.kind}`} line={line} />
-        ))}
+        {visible.map((line, i) => {
+          // 一个事件可能拆成好几行 —— 观众的反应跟在这个事件的最后一行后面
+          const last = i === visible.length - 1 || visible[i + 1].index !== line.index
+          const crowd = last ? crowdByIndex?.get(line.index) : undefined
+          return (
+            <div key={`${line.index}-${line.kind}-${i}`}>
+              <Line line={line} />
+              {crowd && <CrowdRow line={crowd} />}
+            </div>
+          )
+        })}
         {visible.length === 0 && <span className="font-serif text-stone-500">沙场未开……</span>}
       </div>
+    </div>
+  )
+}
+
+/** 看台的一句。字体与战斗纪事拉开：斜体 + 前面一个小图标。 */
+function CrowdRow({ line }: { line: CrowdLogLine }) {
+  const style = REACTION_STYLES[line.kind]
+  return (
+    <div className={`my-1 pl-3 font-serif italic ${style.cls}`}>
+      <span className="mr-1 not-italic">{style.icon}</span>
+      {line.text}
     </div>
   )
 }

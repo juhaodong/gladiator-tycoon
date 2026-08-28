@@ -8,6 +8,11 @@ export interface Manager {
   prestige: number
   influence: number
   audience: number
+  /**
+   * 观众满意度 0-100（隐藏字段，docs/06 §2）。上一场口碑与本场精彩度的滑动平均，
+   * 直接乘进下一场的到场人数。老存档没有这个字段 —— 一律按 50 读。
+   */
+  satisfaction?: number
   socialStatus: number
   dayIndex: number
   /**
