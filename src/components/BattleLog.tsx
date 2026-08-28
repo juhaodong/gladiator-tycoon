@@ -32,15 +32,30 @@ export function BattleLog({ events, actors, crowdByIndex, bare = false, heightCl
     [lines, showStats],
   )
 
+  // 只在"本来就贴着底"时才自动跟随新行。
+  // 玩家手动往上翻看前面发生了什么时，不该被每一条新纪事拽回底部 —— 直播时纪事出得很快。
+  const pinnedRef = useRef(true)
   useEffect(() => {
-    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight
+    const el = ref.current
+    if (!el || !pinnedRef.current) return
+    el.scrollTop = el.scrollHeight
   }, [visible.length])
+
+  function onScroll() {
+    const el = ref.current
+    if (!el) return
+    // 32px 的容差：贴着底附近都算"跟着看"
+    pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32
+  }
 
   const height = heightClass ?? 'h-[460px]'
   const chrome = bare ? '' : 'rounded-md border border-stone-700 bg-stone-950'
 
   return (
-    <div className={`relative ${chrome}`}>
+    // 高度给在外层，滚动容器用 flex-1 去吃剩下的空间。
+    // 原来 h-full 挂在滚动容器上，而它的父元素没有高度 —— 百分比高度无处可依，
+    // 容器就被内容撑成一样高，于是 scrollHeight === clientHeight，永远滚不动。
+    <div className={`relative flex min-h-0 flex-col ${height} ${chrome}`}>
       <button
         onClick={() => setShowStats((v) => !v)}
         className={`absolute right-2 top-1 z-10 rounded-sm px-1.5 py-0.5 text-[10px] tracking-wider transition ${
@@ -54,7 +69,8 @@ export function BattleLog({ events, actors, crowdByIndex, bare = false, heightCl
       </button>
       <div
         ref={ref}
-        className={`${height} w-full overflow-y-auto px-3 py-3 text-xs leading-relaxed`}
+        onScroll={onScroll}
+        className="min-h-0 w-full flex-1 overflow-y-auto px-3 py-3 text-xs leading-relaxed"
       >
         {visible.map((line, i) => {
           // 一个事件可能拆成好几行 —— 观众的反应跟在这个事件的最后一行后面
