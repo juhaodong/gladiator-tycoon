@@ -1,0 +1,44 @@
+# 合进 main 就构建 + 发布到正式站。
+# 密钥只有一个：FIREBASE_SERVICE_ACCOUNT_GLADIATOR_TYCOON_JHD（仓库 secret）。
+# VITE_FIREBASE_* 走仓库 variables —— 它们本来就会打进前端 bundle，是公开值，
+# 放 variables 比放 secrets 好维护（改的时候看得见现值）。
+
+name: 部署到 Firebase Hosting（main）
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build_and_deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # 上线前先过一遍质量闸：类型 → lint → 测试
+      - run: npx tsc --noEmit -p tsconfig.app.json
+      - run: npm run lint
+      - run: npm run test:run
+
+      - run: npm run build
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_GLADIATOR_TYCOON_JHD }}
+          channelId: live
+          projectId: gladiator-tycoon-jhd
