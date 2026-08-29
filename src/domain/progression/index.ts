@@ -1,6 +1,7 @@
 export { socialStatusFor, socialStatusTitle, prestigeToNextStatus } from './status'
 export {
   guideProgress,
+  shouldShowOpeningLetter,
   totalFights,
   type GuideProgress,
   type GuideStep,
