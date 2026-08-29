@@ -11,6 +11,7 @@ import type { AskKey } from '../data/roster'
 import type { ExpeditionKind } from '../data/expeditions'
 import type { FacilityKey } from '../data/facilities'
 import { Rng, randomSeed } from '../domain/rng'
+import { guideFlags } from '../lib/guideFlags'
 
 interface BattleSession {
   events: readonly BattleEvent[]
@@ -313,6 +314,8 @@ export const useSaveStore = create<SaveState>((set, get) => ({
   async startMatch(plan) {
     const save = get().save
     if (!save || plan.blueIds.length === 0) return
+    // 引导要知道玩家自办过没有；playedMatchIds 收工会清空，这里留个本地标记
+    if (plan.hosted) guideFlags.markHosted()
     const blueRoster = save.fighters.filter((f) => plan.blueIds.includes(f.id))
     const startMood = matchService.startMood(save, plan.ticket)
 

@@ -1,5 +1,12 @@
 export { socialStatusFor, socialStatusTitle, prestigeToNextStatus } from './status'
 export {
+  guideProgress,
+  totalFights,
+  type GuideProgress,
+  type GuideStep,
+  type GuideStepId,
+} from './guide'
+export {
   settleBattle,
   applySettlement,
   type SettleBattleInput,
