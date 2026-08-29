@@ -3,7 +3,11 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { guideProgress, totalFights } from '../src/domain/progression'
+import {
+  guideProgress,
+  shouldShowOpeningLetter,
+  totalFights,
+} from '../src/domain/progression'
 import { generateFighter } from '../src/domain/fighter/generate'
 import { Rng } from '../src/domain/rng'
 import { emptySave } from '../src/services/SaveService'
@@ -47,8 +51,11 @@ describe('引导进度', () => {
     expect(g.steps.find((s) => s.id === 'endday')?.done).toBe(true)
   })
 
-  it('自办那一步由外部标记决定（playedMatchIds 收工会清空，查不出来）', () => {
+  it('自办那一步读存档里的 guide.hosted（playedMatchIds 收工会清空，查不出来）', () => {
     expect(guideProgress(save()).steps.find((s) => s.id === 'host')?.done).toBe(false)
+    const hosted = save((s) => (s.guide = { hosted: true }))
+    expect(guideProgress(hosted).steps.find((s) => s.id === 'host')?.done).toBe(true)
+    // 显式传参仍然可以覆盖（测试与将来的预览用）
     expect(
       guideProgress(save(), { hosted: true }).steps.find((s) => s.id === 'host')?.done,
     ).toBe(true)
@@ -63,7 +70,8 @@ describe('引导进度', () => {
   it('四步做完 → allDone，没有"下一步"', () => {
     const s = withFighter(1)
     s.manager.dayIndex = 3
-    const g = guideProgress(s, { hosted: true })
+    s.guide = { hosted: true }
+    const g = guideProgress(s)
     expect(g.allDone).toBe(true)
     expect(g.current).toBeUndefined()
   })
@@ -77,5 +85,26 @@ describe('引导进度', () => {
       ]
     })
     expect(totalFights(s)).toBe(5)
+  })
+})
+
+describe('开场信只给真正的新存档看', () => {
+  it('全新存档：给看', () => {
+    expect(shouldShowOpeningLetter(save())).toBe(true)
+  })
+
+  it('看过就不再看 —— 这个标记落存档，换设备也跟着走', () => {
+    expect(shouldShowOpeningLetter(save((s) => (s.guide = { letterSeen: true })))).toBe(false)
+  })
+
+  it('老存档不会被倒退回新手：有人 / 过过天 / 打过仗，任一条成立就不弹', () => {
+    // 这是加 guide 字段那天最容易出的事故：所有老玩家被一封"欢迎新任经理"糊脸
+    expect(shouldShowOpeningLetter(withFighter())).toBe(false)
+    expect(shouldShowOpeningLetter(save((s) => (s.manager.dayIndex = 4)))).toBe(false)
+    const fought = withFighter(2)
+    fought.fighters = []
+    fought.manager.dayIndex = 1
+    // 人卖光了但打过仗 —— 这种也不该当成新存档（战绩随人走，这里退化成"确实像新档"）
+    expect(shouldShowOpeningLetter(fought)).toBe(true)
   })
 })

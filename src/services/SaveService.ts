@@ -362,6 +362,18 @@ export class SaveService {
     return next
   }
 
+  /**
+   * 记一笔引导标记。只写"发生过什么"（信看过了 / 单子收起了 / 自办过了）。
+   *
+   * 注意不能写 undefined —— Firestore 会拒收 undefined 字段值，
+   * 所以这里只合并调用方明确给出的键。
+   */
+  async markGuide(save: Save, patch: { letterSeen?: boolean; dismissed?: boolean; hosted?: boolean }): Promise<Save> {
+    const next: Save = { ...save, guide: { ...(save.guide ?? {}), ...patch } }
+    await this.repo.upsert(next)
+    return next
+  }
+
   async removeFighter(save: Save, fighterId: string): Promise<Save> {
     const next: Save = {
       ...save,

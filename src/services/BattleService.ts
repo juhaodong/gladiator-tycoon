@@ -166,6 +166,8 @@ export class BattleService {
       ...applied.save,
       // 这一场今天不能再打了
       playedMatchIds: [...(applied.save.playedMatchIds ?? []), match.id],
+      // 引导要知道玩家自办过没有 —— playedMatchIds 收工会清空，这里留一笔
+      ...(plan.hosted ? { guide: { ...(applied.save.guide ?? {}), hosted: true } } : null),
     }
     await this.saves.save(next)
 

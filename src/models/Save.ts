@@ -12,6 +12,20 @@ export interface SaveSettings {
   deepSeekApiKey?: string
 }
 
+/**
+ * 新手引导的三个标记。**只记"发生过什么"，不记"走到第几步"** ——
+ * 进度仍然由存档推导（domain/progression/guide.ts），这里只放推导不出来的东西：
+ * 信看没看过、单子收没收起、自办过没有（playedMatchIds 收工会清空，事后查不出来）。
+ *
+ * 老存档没有这个字段 —— 一律按"全 false"读，但开场信另有守卫：
+ * 只有真正的全新存档才会看到，不会把玩了十天的人倒退回新手。
+ */
+export interface GuideState {
+  letterSeen?: boolean
+  dismissed?: boolean
+  hosted?: boolean
+}
+
 export interface Save {
   ownerId: string
   createdAt: number
@@ -54,6 +68,8 @@ export interface Save {
    * 只需要记住哪几个被买掉了，防止同一天把同一个人买两遍。收工时清空。
    */
   boughtMarketIds?: string[]
+  /** 新手引导。见 GuideState。 */
+  guide?: GuideState
   settings: SaveSettings
   schemaVersion: number // 用于日后迁移
 }
