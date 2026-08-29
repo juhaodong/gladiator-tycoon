@@ -36,6 +36,7 @@ import {
   generateDaySchedule,
   guideProgress,
   hostedMatch,
+  shouldShowOpeningLetter,
   levelOf,
   marketStock,
   type ScheduledMatch,
@@ -44,7 +45,6 @@ import {
   seasonOf,
   socialStatusTitle,
 } from '../domain/progression'
-import { guideFlags } from '../lib/guideFlags'
 import { barracksOf, canAffordFuneral } from '../services/SaveService'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
@@ -86,9 +86,10 @@ export function HomePage() {
 
   const [openFacility, setOpenFacility] = useState<FacilityKey | null>(null)
   const [openMatch, setOpenMatch] = useState<ScheduledMatch | null>(null)
-  // 引导：开场信只在真正的第一次露面；单子做完或手动收起就不再出现
-  const [letterOpen, setLetterOpen] = useState(() => !guideFlags.letterSeen())
-  const [guideOff, setGuideOff] = useState(() => guideFlags.dismissed())
+  const markGuide = useSaveStore((s) => s.markGuide)
+  // 写盘是异步的（Firestore），点了就得立刻消失，不能等回执
+  const [letterClosed, setLetterClosed] = useState(false)
+  const [guideClosed, setGuideClosed] = useState(false)
   /** 非空 = 这张名帖是"自己攒的局"，可以挑档次与票价 */
   const [hostingTier, setHostingTier] = useState<MatchTier | null>(null)
   const [showSchedule, setShowSchedule] = useState(true)
@@ -140,8 +141,11 @@ export function HomePage() {
   const played = save.playedMatchIds ?? []
   const openMatches = schedule.filter((m) => !played.includes(m.id)).length
   const beds = barracksOf(save)
-  // 引导进度全部从存档推导 —— 唯一的例外是"自办过"，那条查不出来，用本地标记
-  const guide = guideProgress(save, { hosted: guideFlags.hosted() })
+  // 引导进度从存档推导；"信看过没""单子收起没""自办过没"记在 save.guide 里，
+  // 所以换设备、换浏览器都跟着账号走
+  const guide = guideProgress(save)
+  const letterOpen = shouldShowOpeningLetter(save) && !letterClosed
+  const guideOff = (save.guide?.dismissed ?? false) || guideClosed
   const listedCount = save.listings?.length ?? 0
   // 门牌上只报「今天摊上最好的是什么」—— 那是玩家决定去不去的唯一依据。
   // 报「4 人待售」等于没报：数字每天都一样。
@@ -372,8 +376,8 @@ export function HomePage() {
                 <GuideScroll
                   progress={guide}
                   onDismiss={() => {
-                    guideFlags.dismiss()
-                    setGuideOff(true)
+                    setGuideClosed(true)
+                    void markGuide({ dismissed: true })
                   }}
                 />
               )}
@@ -409,8 +413,8 @@ export function HomePage() {
           managerName={manager.name}
           gold={manager.gold}
           onClose={() => {
-            guideFlags.markLetterSeen()
-            setLetterOpen(false)
+            setLetterClosed(true)
+            void markGuide({ letterSeen: true })
           }}
         />
       )}

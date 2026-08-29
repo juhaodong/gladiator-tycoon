@@ -11,7 +11,6 @@ import type { AskKey } from '../data/roster'
 import type { ExpeditionKind } from '../data/expeditions'
 import type { FacilityKey } from '../data/facilities'
 import { Rng, randomSeed } from '../domain/rng'
-import { guideFlags } from '../lib/guideFlags'
 
 interface BattleSession {
   events: readonly BattleEvent[]
@@ -95,6 +94,9 @@ interface SaveState {
   /** 最近一次卖人拿到多少钱，UI 闪一下 */
   lastSale?: { name: string; price: number }
   clearLastSale(): void
+
+  /** 引导：开场信看过了 / 单子收起了。落存档，跟着账号走。 */
+  markGuide(patch: { letterSeen?: boolean; dismissed?: boolean }): Promise<void>
 
   /** 按报名/自办时定死的方案开赛（对手、票价、到场人数都已在 plan 里）。 */
   startMatch(plan: MatchPlan): Promise<void>
@@ -311,11 +313,19 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     set({ save: next, pendingFallen: pendingFallen.slice(1) })
   },
 
+  async markGuide(patch) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.markGuide(save, patch) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
   async startMatch(plan) {
     const save = get().save
     if (!save || plan.blueIds.length === 0) return
-    // 引导要知道玩家自办过没有；playedMatchIds 收工会清空，这里留个本地标记
-    if (plan.hosted) guideFlags.markHosted()
     const blueRoster = save.fighters.filter((f) => plan.blueIds.includes(f.id))
     const startMood = matchService.startMood(save, plan.ticket)
 

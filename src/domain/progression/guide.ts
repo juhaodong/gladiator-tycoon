@@ -5,8 +5,9 @@
 // 改成每一步自己回答"我做完了吗"，存档是唯一真相，读档、换设备、
 // 中途重开都不会错位。
 //
-// 唯一例外是"自办过一场"：`playedMatchIds` 收工时会清空，事后查不出来，
-// 所以那一条由 UI 在开赛时记一个本地标记传进来。丢了也只是引导多显示一步。
+// 唯一推导不出来的是"自办过一场"：`playedMatchIds` 收工时会清空，事后查不出来，
+// 所以它和"信看过没""单子收起没"一起记在存档的 guide 字段里（models/Save.ts）——
+// 记的是**发生过什么**，不是"走到第几步"，所以仍然不会和实际状态打架。
 
 import { fighterRecord } from '../../models/Fighter'
 import type { Save } from '../../models/Save'
@@ -33,8 +34,19 @@ export interface GuideProgress {
 }
 
 export interface GuideFlags {
-  /** 玩家自办过一场（本地标记，见文件头） */
+  /** 玩家自办过一场（存档里的 guide.hosted，见文件头） */
   hosted?: boolean
+}
+
+/**
+ * 该不该给这个存档看开场信。
+ *
+ * 除了"没看过"，还要求这确实是**一局还没开始的存档** —— 否则给 guide 字段
+ * 加上去的那天，所有老玩家都会被一封"欢迎新任经理"的信糊脸。
+ */
+export function shouldShowOpeningLetter(save: Save): boolean {
+  if (save.guide?.letterSeen) return false
+  return save.manager.dayIndex === 1 && save.fighters.length === 0 && totalFights(save) === 0
 }
 
 /** 这个存档里所有斗士打过的总场次。 */
@@ -43,6 +55,7 @@ export function totalFights(save: Save): number {
 }
 
 export function guideProgress(save: Save, flags: GuideFlags = {}): GuideProgress {
+  const hosted = flags.hosted ?? save.guide?.hosted ?? false
   const steps: GuideStep[] = [
     {
       id: 'recruit',
@@ -70,7 +83,7 @@ export function guideProgress(save: Save, flags: GuideFlags = {}): GuideProgress
       title: '自办一场，卖你自己的票',
       why: '受邀是押胜负，自办是卖票：先掏主办费、自己定票价，门票分成归你。',
       where: '赛程条最右的「自办一场」',
-      done: !!flags.hosted,
+      done: hosted,
     },
   ]
 
