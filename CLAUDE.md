@@ -97,6 +97,7 @@ src/
 │       ├── estate.ts      # 庄园 tiers — the only *source* of lifestock
 │       ├── expedition.ts  # send a squad away for N days; they return with supplies
 │       ├── ledger.ts      # buildLedger — where the money goes, how long it lasts
+│       ├── guide.ts       # 新手引导进度 — 从存档推导，不落库。see docs/00「新玩家的前十分钟」
 │       ├── schedule.ts    # generateDaySchedule / upcomingCalendar / checkEligibility
 │       └── status.ts      # prestige → socialStatus tier lookup
 ├── lib/            # Cross-cutting infra. Currently just firebase.ts (initializeApp,
@@ -123,6 +124,7 @@ src/
 ├── hooks/          # useCombatSession (event-stream replay timing), useArenaAudio (事件流 → 声音)
 ├── components/     # FighterCard, FighterAvatar, BattleArena, BattleLog, ScheduleBoard,
 │                   # MatchDialog (点将 + 对手 + 票价 + 账),
+│                   # OpeningLetter (开场信) + GuideScroll (开张单子),
 │                   # BattleEndModal, DeathLetterModal, StatBar, SkillBadge, Button
 └── pages/          # SignIn, Home, Recruit, Collection, FighterDetail, Battle, Calendar
 ```

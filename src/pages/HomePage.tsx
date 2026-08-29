@@ -14,6 +14,8 @@ import { Button } from '../components/Button'
 import { CalendarStamp } from '../components/CalendarStamp'
 import { DeathLetterModal } from '../components/DeathLetterModal'
 import { DebtTablet } from '../components/DebtTablet'
+import { GuideScroll } from '../components/GuideScroll'
+import { OpeningLetter } from '../components/OpeningLetter'
 import { EstateDialog } from '../components/EstateDialog'
 import { ExpeditionDialog } from '../components/ExpeditionDialog'
 import { FacilityDialog } from '../components/FacilityDialog'
@@ -32,6 +34,7 @@ import {
   buildLedger,
   estateState,
   generateDaySchedule,
+  guideProgress,
   hostedMatch,
   levelOf,
   marketStock,
@@ -41,6 +44,7 @@ import {
   seasonOf,
   socialStatusTitle,
 } from '../domain/progression'
+import { guideFlags } from '../lib/guideFlags'
 import { barracksOf, canAffordFuneral } from '../services/SaveService'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
@@ -82,6 +86,9 @@ export function HomePage() {
 
   const [openFacility, setOpenFacility] = useState<FacilityKey | null>(null)
   const [openMatch, setOpenMatch] = useState<ScheduledMatch | null>(null)
+  // 引导：开场信只在真正的第一次露面；单子做完或手动收起就不再出现
+  const [letterOpen, setLetterOpen] = useState(() => !guideFlags.letterSeen())
+  const [guideOff, setGuideOff] = useState(() => guideFlags.dismissed())
   /** 非空 = 这张名帖是"自己攒的局"，可以挑档次与票价 */
   const [hostingTier, setHostingTier] = useState<MatchTier | null>(null)
   const [showSchedule, setShowSchedule] = useState(true)
@@ -133,6 +140,8 @@ export function HomePage() {
   const played = save.playedMatchIds ?? []
   const openMatches = schedule.filter((m) => !played.includes(m.id)).length
   const beds = barracksOf(save)
+  // 引导进度全部从存档推导 —— 唯一的例外是"自办过"，那条查不出来，用本地标记
+  const guide = guideProgress(save, { hosted: guideFlags.hosted() })
   const listedCount = save.listings?.length ?? 0
   // 门牌上只报「今天摊上最好的是什么」—— 那是玩家决定去不去的唯一依据。
   // 报「4 人待售」等于没报：数字每天都一样。
@@ -282,12 +291,16 @@ export function HomePage() {
         <div className="mt-1.5 text-[10px] text-ink-300">
           {openMatches > 0 ? `今日还有 ${openMatches} 场` : '场次已尽'}
         </div>
-        <button
-          onClick={() => void grantGold(5000)}
-          className="mt-0.5 text-[10px] text-ink-300 underline decoration-dotted hover:text-bronze-400"
-        >
-          金主 +5000
-        </button>
+        {/* 调试用的钱袋只在本地开发时出现 ——
+            线上给人玩的时候，一个"点一下 +5000"的按钮会把经济那条线整个抽掉 */}
+        {import.meta.env.DEV && (
+          <button
+            onClick={() => void grantGold(5000)}
+            className="mt-0.5 text-[10px] text-ink-300 underline decoration-dotted hover:text-bronze-400"
+          >
+            金主 +5000
+          </button>
+        )}
       </div>
 
       {/* 讣告排在最前：远征没回来的人也在这条队列里，死讯比日常账目要紧 */}
@@ -355,6 +368,15 @@ export function HomePage() {
         {showSchedule && (
           <div className="bg-gradient-to-t from-sand-950 via-sand-950/92 to-transparent px-6 pb-5 pt-8">
             <div className="flex items-stretch gap-3 overflow-x-auto pb-1">
+              {!guideOff && (
+                <GuideScroll
+                  progress={guide}
+                  onDismiss={() => {
+                    guideFlags.dismiss()
+                    setGuideOff(true)
+                  }}
+                />
+              )}
               <ScheduleBoard compact save={save} matches={schedule} onEnter={setOpenMatch} />
               <button
                 onClick={() => {
@@ -382,6 +404,17 @@ export function HomePage() {
       </div>
 
       {/* ── 对话框 ─────────────────────────────────── */}
+      {letterOpen && (
+        <OpeningLetter
+          managerName={manager.name}
+          gold={manager.gold}
+          onClose={() => {
+            guideFlags.markLetterSeen()
+            setLetterOpen(false)
+          }}
+        />
+      )}
+
       {openMatch && (
         <MatchDialog
           match={openMatch}
