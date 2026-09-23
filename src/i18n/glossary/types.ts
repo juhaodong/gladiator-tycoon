@@ -10,8 +10,6 @@ type Seven = readonly [string, string, string, string, string, string, string]
 export interface Glossary {
   /** 文化：name = 人群/形容词；from = "来自 X" 里的地名；flavor = 人设关键词 */
   cultures: Record<string, { name: string; from: string; flavor: string }>
-  /** 技能：desc = 技能说明；text = 战斗日志模板，占位符 {a} 攻方 / {d} 守方 / {s} 持有者 / {n} 数值 / {w} 武器 */
-  skills: Record<string, { name: string; desc: string; text: string }>
   weapons: Record<string, string>
   rares: Record<RareType, string>
   properties: Six
@@ -26,8 +24,6 @@ export interface Glossary {
   chases: Record<string, string>
   /** 人称占位符：key 是占位符名，值是 [男, 女] */
   pronouns: Record<string, readonly [string, string]>
-  /** RuleBased / 引擎写死的 reasoning 短句 */
-  reasoning: Record<string, string>
   /** 非拉丁字母的名字 → 转写 */
   names: Record<string, string>
 }

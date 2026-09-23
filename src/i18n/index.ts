@@ -9,24 +9,22 @@ import { CULTURES } from '../data/cultures'
 import type { RareType } from '../data/rares'
 import { PROPERTY_NAMES } from '../data/properties'
 import { PROFICIENCY_NAMES } from '../data/proficiencies'
-import { getSkill, type SkillTiming } from '../data/skills'
+import type { SkillTiming } from '../data/skills'
 import type { BattleEvent } from '../models/Battle'
 import type { Fighter, FighterStatus, Gender } from '../models/Fighter'
 import type { Glossary } from './glossary/types'
 import { deGlossary } from './glossary/de'
 import { enGlossary } from './glossary/en'
+import { reasoningText, skillDesc, skillName, skillText } from './glossary/battle'
+import { interpolate, type Params } from './interpolate'
 import type { Locale } from './locales'
-import { de } from './messages/de'
-import { en } from './messages/en'
-import type { MessageKey, Messages } from './messages/types'
-import { zh } from './messages/zh'
+import { MESSAGES, type MessageKey, type Messages } from './messages'
 
 export * from './locales'
-export type { MessageKey } from './messages/types'
+export { interpolate, type Params } from './interpolate'
+export type { MessageKey, Messages } from './messages'
+export { MESSAGES }
 
-export type Params = Record<string, string | number>
-
-export const MESSAGES: Record<Locale, Messages> = { zh, en, de }
 /** zh 为 null：中文名本身就是显示文本 */
 export const GLOSSARIES: Record<Locale, Glossary | null> = {
   zh: null,
@@ -35,12 +33,6 @@ export const GLOSSARIES: Record<Locale, Glossary | null> = {
 }
 
 const CULTURE_FLAVORS = new Map(CULTURES.map((c) => [c.name, c.flavor]))
-
-/** '{name}' 占位符替换；未提供的占位符原样保留 */
-export function interpolate(template: string, params?: Params): string {
-  if (!params) return template
-  return template.replace(/\{(\w+)\}/g, (m, k: string) => (k in params ? String(params[k]) : m))
-}
 
 function lookup(messages: Messages, key: string): string {
   let node: unknown = messages
@@ -114,29 +106,10 @@ export function createTranslator(locale: Locale): Translator {
 
     culture: (name) => g?.cultures[name]?.name ?? name,
     cultureFlavor: (name) => g?.cultures[name]?.flavor ?? CULTURE_FLAVORS.get(name) ?? '',
-    skill: (name) => g?.skills[name]?.name ?? name,
-    skillDesc: (name) => {
-      if (g?.skills[name]) return g.skills[name].desc
-      try {
-        return getSkill(name).description
-      } catch {
-        return ''
-      }
-    },
-    skillText: (e, nameOf) => {
-      if (!g) return e.text
-      const entry = g.skills[e.skillName]
-      // 旧回放没有 params —— 退回技能说明，避免显示中文
-      if (!entry || !e.params) return entry?.desc ?? e.text
-      const p = e.params
-      const params: Params = {}
-      if (p.a) params.a = nameOf(p.a)
-      if (p.d) params.d = nameOf(p.d)
-      if (p.s) params.s = nameOf(p.s)
-      if (p.n !== undefined) params.n = p.n
-      if (p.w) params.w = weapon(p.w)
-      return interpolate(entry.text, params)
-    },
+    // 技能 / reasoning 的翻译归战斗区域管（glossary/battle.ts）
+    skill: (name) => skillName(locale, name),
+    skillDesc: (name) => skillDesc(locale, name),
+    skillText: (e, nameOf) => skillText(locale, e, nameOf, weapon),
     weapon,
     rare: (type) => g?.rares[type as RareType] ?? type,
     property: (i) => g?.properties[i] ?? PROPERTY_NAMES[i],
@@ -148,7 +121,7 @@ export function createTranslator(locale: Locale): Translator {
     gender: (gd) => (gd === '她' ? messages.fighter.female : messages.fighter.male),
     status: (s) => messages.fighter.status[s],
     profession,
-    reasoning: (text) => g?.reasoning[text] ?? text,
+    reasoning: (text) => reasoningText(locale, text),
     givenName,
     fullName: (f) => `${givenName(f.name)}·${f.familyName}`,
 

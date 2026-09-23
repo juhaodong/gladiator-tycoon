@@ -3,11 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { CULTURES } from '../src/data/cultures'
 import { GIVEN_NAMES } from '../src/data/names'
 import { RARES } from '../src/data/rares'
-import { SKILLS } from '../src/data/skills'
 import { ADULT_HOODS, CHASES, CHILD_HOODS, PROFESSIONS, REASONS } from '../src/data/stories'
 import { TALENTS } from '../src/data/talents'
 import { WEAPONS } from '../src/data/weapons'
-import { runBattle } from '../src/domain/combat'
 import { fighterStory, generateFighter } from '../src/domain/fighter/generate'
 import { Rng } from '../src/domain/rng'
 import { createTranslator, detectLocale, GLOSSARIES, type Locale } from '../src/i18n'
@@ -29,17 +27,11 @@ describe('i18n glossary 覆盖 data/ 全部条目', () => {
     const missing = (keys: readonly string[], table: Record<string, unknown>) =>
       keys.filter((k) => !(k in table))
 
-    it(`${locale}: 文化 / 技能 / 武器 / 稀有度 / 天赋`, () => {
+    it(`${locale}: 文化 / 武器 / 稀有度 / 天赋`, () => {
       expect(
         missing(
           CULTURES.map((c) => c.name),
           g.cultures,
-        ),
-      ).toEqual([])
-      expect(
-        missing(
-          SKILLS.map((s) => s.name),
-          g.skills,
         ),
       ).toEqual([])
       expect(
@@ -101,37 +93,6 @@ describe('斗士故事', () => {
     const f = fighters(1)[0]
     expect(tr.story({ ...f, gender: '她' }).startsWith('Sie war einst')).toBe(true)
     expect(tr.story({ ...f, gender: '他' }).startsWith('Er war einst')).toBe(true)
-  })
-})
-
-describe('战斗日志', () => {
-  it('技能日志与规则型 reasoning 在 en / de 下都能完整翻译', async () => {
-    const texts: string[] = []
-    for (let s = 1; s <= 15; s++) {
-      const [blue, red] = [generateFighter(new Rng(s * 7)), generateFighter(new Rng(s * 13))]
-      const names = new Map([
-        [blue.id, blue.name],
-        [red.id, red.name],
-      ])
-      const { events } = await runBattle({ blueRoster: [blue], redRoster: [red], seed: s })
-      for (const locale of FOREIGN) {
-        const tr = createTranslator(locale)
-        const nameOf = (id: string) => tr.givenName(names.get(id) ?? id)
-        for (const e of events) {
-          if (e.type === 'skill-trigger') {
-            expect(e.params, e.skillName).toBeDefined()
-            texts.push(tr.skill(e.skillName), tr.skillText(e, nameOf))
-          }
-          if (e.type === 'action-announce' && e.reasoning) texts.push(tr.reasoning(e.reasoning))
-          if (e.type === 'weapon-switch') texts.push(tr.weapon(e.toWeapon))
-        }
-      }
-    }
-    expect(texts.length).toBeGreaterThan(0)
-    for (const t of texts) {
-      expect(t, t).not.toMatch(CJK)
-      expect(t, t).not.toMatch(PLACEHOLDER)
-    }
   })
 })
 
