@@ -31,7 +31,10 @@ import type { Fighter } from '../models/Fighter'
 import type { Save } from '../models/Save'
 import { SAVE_SCHEMA_VERSION } from '../models/Save'
 import type { SaveRepository } from '../repositories/SaveRepository'
+import { LudusError } from './LudusError'
 import { rosterNames } from './RecruitService'
+
+export { LudusError } from './LudusError'
 
 export function emptySave(ownerId: string, managerName: string): Save {
   const now = Date.now()
@@ -216,7 +219,8 @@ export class SaveService {
    * 钱不够就只能草草处理 —— 调用方先用 canAffordFuneral 判断。
    */
   async holdFuneral(save: Save): Promise<Save> {
-    if (!canAffordFuneral(save)) throw new Error('办不起葬礼 —— 金币或生活用品不够')
+    if (!canAffordFuneral(save))
+      throw new LudusError('办不起葬礼 —— 金币或生活用品不够', [{ code: 'save.funeral' }])
     const next: Save = {
       ...save,
       manager: {
@@ -233,7 +237,13 @@ export class SaveService {
   /** 升一级设施。钱不够就抛错 —— 调用方先用 quoteUpgrade 判断。 */
   async upgradeFacility(save: Save, key: FacilityKey): Promise<Save> {
     const quote = quoteUpgrade(save.facilities, key, save.manager.gold)
-    if (!quote.ok) throw new Error(`${FACILITIES[key].name}升不了：${quote.reasons.join('；')}`)
+    if (!quote.ok) {
+      throw new LudusError(
+        `${FACILITIES[key].name}升不了：${quote.reasons.join('；')}`,
+        quote.issues,
+        { code: 'facility.blocked', params: { facility: key } },
+      )
+    }
     const next: Save = {
       ...save,
       facilities: upgraded(save.facilities, key),
@@ -247,7 +257,12 @@ export class SaveService {
   /** 扩建庄园 —— 生活用品的唯一产地。 */
   async expandEstate(save: Save): Promise<Save> {
     const q = quoteEstate(save.manager.estateTier, save.manager.gold)
-    if (!q.ok || !q.next) throw new Error(q.reason ?? '田产已经到顶了')
+    if (!q.ok || !q.next) {
+      throw new LudusError(
+        q.reason ?? '田产已经到顶了',
+        q.issue ? [q.issue] : [{ code: 'estate.maxed' }],
+      )
+    }
     const out: Save = {
       ...save,
       manager: {
@@ -273,7 +288,7 @@ export class SaveService {
       influence: save.manager.influence,
       away: awayFighterIds(save.expeditions),
     })
-    if (!gate.ok) throw new Error(gate.reasons.join('；'))
+    if (!gate.ok) throw new LudusError(gate.reasons.join('；'), gate.issues)
     const exp = startExpedition({ kind, fighterIds, dayIndex: save.manager.dayIndex })
     const out: Save = { ...save, expeditions: [...(save.expeditions ?? []), exp] }
     await this.repo.upsert(out)
@@ -283,9 +298,11 @@ export class SaveService {
   async expandBarracks(save: Save): Promise<Save> {
     const tier = save.manager.barracksTier ?? 0
     const next = BARRACKS_TIERS[tier + 1]
-    if (!next) throw new Error('宿舍已经扩到头了')
+    if (!next) throw new LudusError('宿舍已经扩到头了', [{ code: 'barracks.maxed' }])
     if (save.manager.gold < next.cost) {
-      throw new Error(`扩建要 ${next.cost} 金币（现有 ${save.manager.gold}）`)
+      throw new LudusError(`扩建要 ${next.cost} 金币（现有 ${save.manager.gold}）`, [
+        { code: 'barracks.gold', params: { cost: next.cost, gold: save.manager.gold } },
+      ])
     }
     const out: Save = {
       ...save,
@@ -302,9 +319,9 @@ export class SaveService {
   /** 卖给中介：当日成交，价低，但立刻腾出床位。 */
   async sellToBroker(save: Save, fighterId: string): Promise<{ save: Save; price: number }> {
     const f = save.fighters.find((x) => x.id === fighterId)
-    if (!f) throw new Error('查无此人')
+    if (!f) throw new LudusError('查无此人', [{ code: 'fighter.notFound' }])
     if (save.listings?.some((l) => l.fighterId === fighterId)) {
-      throw new Error('这个人还挂在市场上 —— 先撤牌')
+      throw new LudusError('这个人还挂在市场上 —— 先撤牌', [{ code: 'fighter.listedSell' }])
     }
     const price = brokerPrice(f)
     const out: Save = {
@@ -319,8 +336,9 @@ export class SaveService {
   /** 挂到奴隶市场。人还在院里占床吃饭，但不能出战，也不一定卖得掉。 */
   async listOnMarket(save: Save, fighterId: string, askKey: AskKey): Promise<Save> {
     const f = save.fighters.find((x) => x.id === fighterId)
-    if (!f) throw new Error('查无此人')
-    if (save.listings?.some((l) => l.fighterId === fighterId)) throw new Error('已经挂着了')
+    if (!f) throw new LudusError('查无此人', [{ code: 'fighter.notFound' }])
+    if (save.listings?.some((l) => l.fighterId === fighterId))
+      throw new LudusError('已经挂着了', [{ code: 'fighter.alreadyListed' }])
     const out: Save = {
       ...save,
       listings: [...(save.listings ?? []), makeListing(f, askKey)],
@@ -368,7 +386,10 @@ export class SaveService {
    * 注意不能写 undefined —— Firestore 会拒收 undefined 字段值，
    * 所以这里只合并调用方明确给出的键。
    */
-  async markGuide(save: Save, patch: { letterSeen?: boolean; dismissed?: boolean; hosted?: boolean }): Promise<Save> {
+  async markGuide(
+    save: Save,
+    patch: { letterSeen?: boolean; dismissed?: boolean; hosted?: boolean },
+  ): Promise<Save> {
     const next: Save = { ...save, guide: { ...(save.guide ?? {}), ...patch } }
     await this.repo.upsert(next)
     return next

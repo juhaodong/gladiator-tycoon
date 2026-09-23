@@ -10,6 +10,7 @@ import type { RareType } from '../data/rares'
 import { PROPERTY_NAMES } from '../data/properties'
 import { PROFICIENCY_NAMES } from '../data/proficiencies'
 import type { SkillTiming } from '../data/skills'
+import { nicknameOf, nicknameParts } from '../domain/fighter/nickname'
 import type { BattleEvent } from '../models/Battle'
 import type { Fighter, FighterStatus, Gender } from '../models/Fighter'
 import type { Glossary } from './glossary/types'
@@ -71,7 +72,15 @@ export interface Translator {
   /** RuleBased 的固定短句会被翻译；LLM 生成的自由文本原样返回 */
   reasoning(text: string): string
   givenName(name: string): string
+  familyName(name: string): string
+  /** 「马库斯·磐石」/ "Marcus Stone" */
   fullName(f: Pick<Fighter, 'name' | 'familyName'>): string
+  /** 绰号本身（不带引号）：「沉默的磐石」→ "Silent Rock" / "Stummer Fels" */
+  nickname(f: Fighter): string
+  /** 带引号的绰号：「沉默的磐石」/ “Silent Rock” / „Stummer Fels“ */
+  nicknameQuoted(f: Fighter): string
+  /** 绰号 + 全名，正式场合用（讣告、结算）。zh 与 domain 的 fullTitle() 逐字一致 */
+  fullTitle(f: Fighter): string
   story(f: Fighter): string
 }
 
@@ -83,6 +92,22 @@ export function createTranslator(locale: Locale): Translator {
 
   const weapon = (name: string) => g?.weapons[name] ?? name
   const givenName = (name: string) => g?.names[name] ?? name
+  const familyName = (name: string) => g?.familyNames[name] ?? name
+  const fullName = (f: Pick<Fighter, 'name' | 'familyName'>) =>
+    t('fighter.fullName', { given: givenName(f.name), family: familyName(f.familyName) })
+
+  const nickname = (f: Fighter) => {
+    const zh = nicknameOf(f)
+    if (!g) return zh
+    const parts = nicknameParts(zh)
+    const noun = parts && g.epithetNouns[parts.noun]
+    const mod = parts && g.epithetModifiers[parts.modifier]
+    // 拆不开或缺译文 —— 原样显示中文，总比显示错的强
+    if (!noun || !mod) return zh
+    const e = noun.genus ? (g.epithetEndings?.[noun.genus] ?? '') : ''
+    return interpolate(mod, { noun: noun.word, e })
+  }
+  const nicknameQuoted = (f: Fighter) => t('fighter.nickname', { nick: nickname(f) })
 
   const pronounParams = (gender: Gender): Params => {
     if (!g) return { He: gender }
@@ -123,7 +148,11 @@ export function createTranslator(locale: Locale): Translator {
     profession,
     reasoning: (text) => reasoningText(locale, text),
     givenName,
-    fullName: (f) => `${givenName(f.name)}·${f.familyName}`,
+    familyName,
+    fullName,
+    nickname,
+    nicknameQuoted,
+    fullTitle: (f) => t('fighter.fullTitle', { nick: nicknameQuoted(f), name: fullName(f) }),
 
     story(f) {
       const pron = pronounParams(f.gender)

@@ -14,6 +14,8 @@ import {
   seasonOf,
   type ScheduledMatch,
 } from '../domain/progression'
+import { useI18n } from '../hooks/useI18n'
+import { eligibilityText, tierName } from '../i18n/glossary/arena'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
 
@@ -50,8 +52,10 @@ const COLS = 7
 export function CalendarPage() {
   const save = useSaveStore((s) => s.save)
   const navigate = useUIStore((s) => s.navigate)
+  const { t, locale } = useI18n()
 
   if (!save) return null
+  const zh = locale === 'zh'
 
   const today = save.manager.dayIndex
   const sd = seasonDay(today)
@@ -76,7 +80,8 @@ export function CalendarPage() {
   /** 未来的场次只看门槛；今天的还要看打过没。 */
   function gateOf(m: ScheduledMatch, isToday: boolean) {
     const el = checkEligibility(m, save!.manager, save!.fighters, played, save!.listings, away)
-    const reasons = isToday ? el.reasons : el.reasons.filter((r) => !r.includes('已经打过'))
+    const details = isToday ? el.details : el.details.filter((d) => d.code !== 'played')
+    const reasons = details.map((d) => eligibilityText(locale, d))
     return { open: reasons.length === 0, reasons }
   }
 
@@ -92,16 +97,18 @@ export function CalendarPage() {
           onClick={() => navigate('home')}
           className="font-serif text-sm text-ink-300 hover:text-bronze-400"
         >
-          ← 返回
+          {t('common.back')}
         </button>
         <div className="text-center">
-          <h1 className="font-serif text-4xl tracking-[0.15em] text-bronze-400">赛季日历</h1>
+          <h1 className="font-serif text-4xl tracking-[0.15em] text-bronze-400">
+            {t('calendar.title')}
+          </h1>
           <p className="mt-1 text-[11px] uppercase tracking-[0.4em] text-ink-300/70">
-            第 {season} 赛季 · 第 {sd} / {SEASON_DAYS} 天
+            {t('calendar.subtitle', { season, day: sd, days: SEASON_DAYS })}
           </p>
         </div>
         <Button variant="secondary" onClick={() => navigate('home')}>
-          今日赛程
+          {t('calendar.today')}
         </Button>
       </header>
 
@@ -109,14 +116,18 @@ export function CalendarPage() {
       <div className="parchment rounded-sm px-6 py-5">
         {/* 图例 */}
         <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs">
-          {HEADLINE_TIERS.map((t) => (
-            <span key={t} className="flex items-center gap-1.5">
-              <span className={`inline-block h-2.5 w-2.5 rounded-full ${TIER_STYLE[t].dot}`} />
-              <span className={`font-serif ${TIER_STYLE[t].text}`}>{TOURNAMENTS[t].label}</span>
-              <span className="text-ink-500">{TOURNAMENTS[t].squadSize} 人</span>
+          {HEADLINE_TIERS.map((tier) => (
+            <span key={tier} className="flex items-center gap-1.5">
+              <span className={`inline-block h-2.5 w-2.5 rounded-full ${TIER_STYLE[tier].dot}`} />
+              <span className={`font-serif ${TIER_STYLE[tier].text}`}>
+                {tierName(locale, tier)}
+              </span>
+              <span className="text-ink-500">
+                {t('calendar.squad', { n: TOURNAMENTS[tier].squadSize })}
+              </span>
             </span>
           ))}
-          <span className="text-ink-500">· 小赛每日 1–3 场，只报个数</span>
+          <span className="text-ink-500">{t('calendar.dailyNote')}</span>
         </div>
 
         <div className="my-4 h-px bg-ink-900/20" />
@@ -154,7 +165,7 @@ export function CalendarPage() {
                   </span>
                   {c.isToday && (
                     <span className="rounded-sm bg-blood-700 px-1.5 py-0.5 text-[10px] tracking-wider text-parchment-50">
-                      今天
+                      {t('calendar.todayBadge')}
                     </span>
                   )}
                 </div>
@@ -166,7 +177,9 @@ export function CalendarPage() {
                     return (
                       <div
                         key={m.id}
-                        title={g.open ? '门槛已达成' : g.reasons.join('；')}
+                        title={
+                          g.open ? t('calendar.gateOpen') : g.reasons.join(t('calendar.reasonSep'))
+                        }
                         className={`flex items-center gap-1.5 text-xs leading-5 ${
                           g.open ? st.text : 'text-ink-500'
                         }`}
@@ -176,7 +189,7 @@ export function CalendarPage() {
                             g.open ? st.dot : 'bg-ink-500/50'
                           }`}
                         />
-                        <span className="truncate">{m.def.label}</span>
+                        <span className="truncate">{tierName(locale, m.tier)}</span>
                         {!g.open && <span className="shrink-0 opacity-60">🔒</span>}
                       </div>
                     )
@@ -184,13 +197,15 @@ export function CalendarPage() {
                 </div>
 
                 <div className="mt-1 flex items-center justify-between text-[11px] text-ink-500">
-                  <span>小赛 ×{c.dailies}</span>
+                  <span>
+                    {t('calendar.dailies', { tier: tierName(locale, 'daily'), n: c.dailies })}
+                  </span>
                   {c.isToday && (
                     <button
                       onClick={() => navigate('home')}
                       className="font-serif text-blood-700 underline decoration-dotted hover:text-blood-600"
                     >
-                      报名
+                      {t('calendar.enter')}
                     </button>
                   )}
                 </div>
@@ -203,7 +218,9 @@ export function CalendarPage() {
       {/* 备战清单 */}
       {upcomingHeadline.length > 0 && (
         <section>
-          <h2 className="mb-3 font-serif text-2xl tracking-wide text-bronze-400">还没到的大场子</h2>
+          <h2 className="mb-3 font-serif text-2xl tracking-wide text-bronze-400">
+            {t('calendar.upcoming')}
+          </h2>
           <div className="space-y-2">
             {upcomingHeadline.map(({ match: m, dayIndex, seasonDay: sday, isToday }) => {
               const g = gateOf(m, isToday)
@@ -214,30 +231,35 @@ export function CalendarPage() {
                   key={m.id}
                   className="tablet flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md px-5 py-3"
                 >
-                  <span className="flex w-32 shrink-0 items-center gap-2">
+                  <span className={`flex shrink-0 items-center gap-2 ${zh ? 'w-32' : 'w-56'}`}>
                     <span className={`inline-block h-2 w-2 rounded-full ${st.dot}`} />
                     <span
                       className={`font-serif text-lg ${
                         g.open ? 'text-bronze-400' : 'text-ink-300'
                       }`}
                     >
-                      {m.def.label}
+                      {tierName(locale, m.tier)}
                     </span>
                   </span>
-                  <span className="w-28 shrink-0 text-xs tabular-nums text-ink-300">
-                    第 {sday} 天{away === 0 ? ' · 今天' : ` · ${away} 天后`}
+                  <span
+                    className={`shrink-0 text-xs tabular-nums text-ink-300 ${zh ? 'w-28' : 'w-36'}`}
+                  >
+                    {t('calendar.when', { day: sday })}
+                    {away === 0 ? t('calendar.whenToday') : t('calendar.whenIn', { n: away })}
                   </span>
-                  <span className="w-40 shrink-0 text-xs text-ink-300">
-                    派 {m.def.squadSize} 人 ·{' '}
+                  <span className={`shrink-0 text-xs text-ink-300 ${zh ? 'w-40' : 'w-48'}`}>
+                    {t('calendar.send', { n: m.def.squadSize })}{' '}
                     <span className="tabular-nums text-bronze-400">
                       {m.def.goldWinMin}–{m.def.goldWinMax} g
                     </span>
                   </span>
                   <span className="min-w-0 flex-1 text-xs">
                     {g.open ? (
-                      <span className="text-bronze-400">门槛已达成，随时可报</span>
+                      <span className="text-bronze-400">{t('calendar.ready')}</span>
                     ) : (
-                      <span className="text-blood-400">{g.reasons.join('；')}</span>
+                      <span className="text-blood-400">
+                        {g.reasons.join(t('calendar.reasonSep'))}
+                      </span>
                     )}
                   </span>
                   {isToday && g.open && (
@@ -245,7 +267,7 @@ export function CalendarPage() {
                       onClick={() => navigate('home')}
                       className="shrink-0 !px-3 !py-1 text-xs"
                     >
-                      报名
+                      {t('calendar.enter')}
                     </Button>
                   )}
                 </div>
@@ -256,7 +278,7 @@ export function CalendarPage() {
       )}
 
       <p className="text-center text-[11px] text-ink-500">
-        赛季共 {SEASON_DAYS} 天，第 {SEASON_DAYS} 天是终局赛。
+        {t('calendar.footer', { days: SEASON_DAYS, finale: tierName(locale, 'finale') })}
       </p>
     </div>
   )

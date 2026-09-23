@@ -3,6 +3,8 @@
 import { ESTATE_TIERS, type EstateTier } from '../../data/estate'
 import { LIFESTOCK_PRICE } from '../../data/debt'
 
+import type { LudusIssue } from './roster'
+
 /** 当前档位的定义。越界一律夹回合法范围（老存档 / 脏数据都走这条）。 */
 export function estateAt(tier: number | undefined): EstateTier {
   const i = Math.max(0, Math.min(tier ?? 0, ESTATE_TIERS.length - 1))
@@ -46,6 +48,8 @@ export interface EstateQuote {
   /** 差多少钱；够则 0 */
   short: number
   reason?: string
+  /** reason 的结构化版本 */
+  issue?: LudusIssue
   /**
    * 建成之后每天能省下多少金币 —— 按「否则要按应急价买这么多」算。
    * 这是玩家决定要不要投的那个数。
@@ -58,7 +62,14 @@ export interface EstateQuote {
 export function quoteEstate(tier: number | undefined, gold: number): EstateQuote {
   const st = estateState(tier)
   if (!st.next) {
-    return { ok: false, cost: 0, short: 0, reason: '田产已经到顶了。', savesPerDay: 0 }
+    return {
+      ok: false,
+      cost: 0,
+      short: 0,
+      reason: '田产已经到顶了。',
+      issue: { code: 'estate.maxed' },
+      savesPerDay: 0,
+    }
   }
   const gained = st.next.lifestock - st.def.lifestock
   const extraGold = st.next.gold - st.def.gold
@@ -70,6 +81,7 @@ export function quoteEstate(tier: number | undefined, gold: number): EstateQuote
     cost: st.next.cost,
     short,
     reason: short > 0 ? `还差 ${short} 金币` : undefined,
+    issue: short > 0 ? { code: 'estate.short', params: { short } } : undefined,
     savesPerDay,
     paybackDays: savesPerDay > 0 ? Math.ceil(st.next.cost / savesPerDay) : undefined,
   }

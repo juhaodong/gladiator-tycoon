@@ -6,7 +6,11 @@
 //   还能撑几天？     —— 这是决定「要不要现在扩建」的那个数
 
 import { LOAN } from '../data/debt'
-import type { Ledger } from '../domain/progression'
+import type { FacilityKey } from '../data/facilities'
+import type { Ledger, LedgerLine } from '../domain/progression'
+import { useI18n, type I18n } from '../hooks/useI18n'
+import { tierName } from '../i18n/glossary/arena'
+import { ludusText } from '../i18n/glossary/ludus'
 import { Button } from './Button'
 
 interface Props {
@@ -18,6 +22,8 @@ interface Props {
 export function LedgerDialog({ ledger, onClose, onRepay }: Props) {
   const { matches, debt } = ledger
   const bleeding = ledger.dailyNet < 0
+  const i18n = useI18n()
+  const { t, rich, locale } = i18n
 
   return (
     <div
@@ -31,84 +37,88 @@ export function LedgerDialog({ ledger, onClose, onRepay }: Props) {
         <div className="h-1 bg-gradient-to-r from-bronze-600 via-bronze-400 to-bronze-600" />
         <div className="px-7 py-6">
           <div className="flex items-baseline justify-between">
-            <h2 className="font-serif text-2xl text-ink-900">账本</h2>
+            <h2 className="font-serif text-2xl text-ink-900">{t('ledger.title')}</h2>
             <span className="font-serif text-2xl tabular-nums text-ink-900">
               {ledger.gold.toLocaleString()}
-              <span className="ml-1 text-sm text-ink-500">金币</span>
+              <span className="ml-1 text-sm text-ink-500">{t('common.gold')}</span>
             </span>
           </div>
 
           {/* ── 每日固定收支 ──────────────────────── */}
-          <Section title="每日固定">
+          <Section title={t('ledger.daily')}>
             {ledger.lines.length === 0 ? (
-              <p className="font-serif text-sm text-ink-500">还没有任何固定开支。</p>
+              <p className="font-serif text-sm text-ink-500">{t('ledger.noLines')}</p>
             ) : (
               <ul className="space-y-1">
                 {ledger.lines.map((l) => (
                   <li key={l.key}>
                     <div className="flex justify-between font-serif text-sm tabular-nums">
-                      <span className="text-ink-700">{l.label}</span>
+                      <span className="text-ink-700">{lineLabel(i18n, l)}</span>
                       <span className={l.gold < 0 ? 'text-blood-700' : 'text-ink-900'}>
                         {l.gold > 0 ? '+' : ''}
                         {l.gold}
                       </span>
                     </div>
-                    {l.note && <div className="text-[11px] text-ink-500">{l.note}</div>}
+                    {l.note && <div className="text-[11px] text-ink-500">{lineNote(i18n, l)}</div>}
                   </li>
                 ))}
               </ul>
             )}
             <div className="mt-2 flex justify-between border-t border-ink-900/15 pt-1.5 font-serif tabular-nums">
-              <span className="text-ink-900">合计</span>
+              <span className="text-ink-900">{t('ledger.total')}</span>
               <span className={bleeding ? 'text-blood-700' : 'text-ink-900'}>
-                {ledger.dailyNet > 0 ? '+' : ''}
-                {ledger.dailyNet} / 日
+                {t('ledger.perDay', {
+                  n: `${ledger.dailyNet > 0 ? '+' : ''}${ledger.dailyNet}`,
+                })}
               </span>
             </div>
           </Section>
 
           {/* ── 仓储 ──────────────────────────────── */}
-          <Section title="仓储">
+          <Section title={t('ledger.stores')}>
             <div className="flex justify-between font-serif text-sm tabular-nums text-ink-700">
-              <span>每日消耗生活用品</span>
+              <span>{t('ledger.usage')}</span>
               <span>{ledger.lifestockPerDay}</span>
             </div>
             <p className="mt-1 font-serif text-sm leading-6 text-ink-700">
               {ledger.lifestockDaysLeft === Infinity ? (
-                '存货只增不减 —— 眼下不用操心口粮。'
+                t('ledger.growing')
               ) : ledger.lifestockDaysLeft > 0 ? (
-                <>
-                  仓里的货还够{' '}
-                  <span className="tabular-nums text-ink-900">{ledger.lifestockDaysLeft}</span> 天。
-                  空了之后每天要花{' '}
-                  <span className="tabular-nums text-blood-700">{ledger.foodGoldPerDay}</span>{' '}
-                  金币买粮。
-                </>
+                rich('ledger.lasts', {
+                  days: (
+                    <span className="tabular-nums text-ink-900">{ledger.lifestockDaysLeft}</span>
+                  ),
+                  gold: (
+                    <span className="tabular-nums text-blood-700">{ledger.foodGoldPerDay}</span>
+                  ),
+                })
               ) : (
                 <span className="text-blood-700">
-                  仓已经空了 —— 每天照价买粮 {ledger.foodGoldPerDay} 金币，这笔钱已经算在上面。
+                  {t('ledger.empty', { n: ledger.foodGoldPerDay })}
                 </span>
               )}
             </p>
           </Section>
 
           {/* ── 今日还能进账 ──────────────────────── */}
-          <Section title="今日还能进账">
+          <Section title={t('ledger.income')}>
             {matches.count === 0 ? (
-              <p className="font-serif text-sm text-ink-500">今天的场次都打完了 —— 只出不进。</p>
+              <p className="font-serif text-sm text-ink-500">{t('ledger.noMatches')}</p>
             ) : (
               <>
                 <div className="flex justify-between font-serif text-sm tabular-nums">
                   <span className="text-ink-700">
-                    {matches.breakdown.map((b) => `${b.label} ×${b.count}`).join(' · ')}
+                    {matches.breakdown
+                      .map((b) =>
+                        t('ledger.breakdown', { tier: tierName(locale, b.tier), n: b.count }),
+                      )
+                      .join(' · ')}
                   </span>
                   <span className="text-ink-900">
                     +{matches.goldMin.toLocaleString()} ~ +{matches.goldMax.toLocaleString()}
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] text-ink-500">
-                  按全胜算。输了没有奖金，还可能折人。
-                </p>
+                <p className="mt-1 text-[11px] text-ink-500">{t('ledger.assumeWins')}</p>
               </>
             )}
           </Section>
@@ -124,23 +134,21 @@ export function LedgerDialog({ ledger, onClose, onRepay }: Props) {
             }`}
           >
             {ledger.daysToBroke === null ? (
-              <p className="font-serif text-sm leading-6 text-ink-700">
-                照这个流速，金库不会见底 —— 可以考虑扩建了。
-              </p>
+              <p className="font-serif text-sm leading-6 text-ink-700">{t('ledger.safe')}</p>
             ) : (
               <p className="font-serif text-sm leading-6 text-ink-700">
-                照这个流速，金库还能撑{' '}
-                <span
-                  className={`font-serif text-lg tabular-nums ${
-                    ledger.daysToBroke <= 7 ? 'text-blood-700' : 'text-ink-900'
-                  }`}
-                >
-                  {ledger.daysToBroke}
-                </span>{' '}
-                天。
-                <span className="text-ink-500">
-                  （已经把「仓空之后改花金币买粮」那一档跳升算进去了。）
-                </span>
+                {rich('ledger.broke', {
+                  days: (
+                    <span
+                      className={`font-serif text-lg tabular-nums ${
+                        ledger.daysToBroke <= 7 ? 'text-blood-700' : 'text-ink-900'
+                      }`}
+                    >
+                      {ledger.daysToBroke}
+                    </span>
+                  ),
+                })}
+                <span className="text-ink-500">{t('ledger.brokeNote')}</span>
               </p>
             )}
           </div>
@@ -148,31 +156,35 @@ export function LedgerDialog({ ledger, onClose, onRepay }: Props) {
           {/* ── 欠账 ──────────────────────────────── */}
           {debt && (
             <div className="mt-3 border-l-4 border-blood-700 bg-blood-700/8 py-2.5 pl-4">
-              <div className="font-serif text-sm text-ink-900">放贷人的账</div>
+              <div className="font-serif text-sm text-ink-900">{t('ledger.lender')}</div>
               <p className="mt-0.5 font-serif text-sm leading-6 text-ink-700">
-                欠 <span className="tabular-nums">{debt.amount.toLocaleString()}</span>，还剩{' '}
-                <span className={debt.daysLeft <= LOAN.warnDays ? 'text-blood-700' : ''}>
-                  {debt.daysLeft} 天
-                </span>
-                。拖到期满要还{' '}
-                <span className="tabular-nums text-blood-700">
-                  {debt.dueTotal.toLocaleString()}
-                </span>
-                。
+                {rich('ledger.debt', {
+                  amount: <span className="tabular-nums">{debt.amount.toLocaleString()}</span>,
+                  days: (
+                    <span className={debt.daysLeft <= LOAN.warnDays ? 'text-blood-700' : ''}>
+                      {t('ledger.days', { n: debt.daysLeft })}
+                    </span>
+                  ),
+                  due: (
+                    <span className="tabular-nums text-blood-700">
+                      {debt.dueTotal.toLocaleString()}
+                    </span>
+                  ),
+                })}
               </p>
               {onRepay && (
                 <button
                   onClick={onRepay}
                   className="mt-1 font-serif text-xs text-bronze-600 underline decoration-dotted"
                 >
-                  去还债 →
+                  {t('ledger.repay')}
                 </button>
               )}
             </div>
           )}
 
           <div className="mt-6 flex justify-end">
-            <Button onClick={onClose}>合上</Button>
+            <Button onClick={onClose}>{t('ledger.close')}</Button>
           </div>
         </div>
       </div>
@@ -187,4 +199,21 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       <div className="mt-1.5">{children}</div>
     </section>
   )
+}
+
+/** 账本行名：设施 / 田产交给庄园区域的 glossary，其余按 key 取文案。 */
+function lineLabel(i18n: I18n, l: LedgerLine): string {
+  if (l.key === 'estate') return ludusText(i18n.locale, 'estate', l.label, l.label)
+  if (l.key.startsWith('fac:')) {
+    return ludusText(i18n.locale, 'facility', l.key.slice(4) as FacilityKey, l.label)
+  }
+  if (l.key === 'food') return i18n.t('ledger.line.food')
+  if (l.key === 'interest') return i18n.t('ledger.line.interest')
+  return l.label
+}
+
+/** 账本行注释。老数据没有结构化 notes 时原样显示中文。 */
+function lineNote(i18n: I18n, l: LedgerLine): string | undefined {
+  if (!l.notes || i18n.locale === 'zh') return l.note
+  return l.notes.map((n) => i18n.t(`ledger.note.${n.key}`, n.params)).join(i18n.t('ledger.noteSep'))
 }

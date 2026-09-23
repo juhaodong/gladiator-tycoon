@@ -5,6 +5,8 @@ import { useEffect } from 'react'
 
 import { FACILITIES, type FacilityKey } from '../data/facilities'
 import { levelOf, quoteUpgrade, tierOf, type FacilityLevels } from '../domain/progression'
+import { useI18n } from '../hooks/useI18n'
+import { ludusIssues, ludusText } from '../i18n/glossary/ludus'
 import { Button } from './Button'
 
 interface Props {
@@ -29,6 +31,10 @@ export function FacilityDialog({
   const level = levelOf(facilities, facilityKey)
   const current = tierOf(facilities, facilityKey)
   const quote = quoteUpgrade(facilities, facilityKey, gold)
+  const i18n = useI18n()
+  const { t, locale } = i18n
+  const text = (field: string, zh: string) => ludusText(locale, 'facility', facilityKey, zh, field)
+  const effectOf = (lv: number, zh: string) => text(`effect${lv}`, zh)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -50,10 +56,14 @@ export function FacilityDialog({
         <div className="h-1 bg-gradient-to-r from-blood-700 via-bronze-600 to-blood-700" />
         <div className="px-7 py-6">
           <div className="flex items-baseline justify-between">
-            <h2 className="font-serif text-2xl tracking-wide text-ink-900">{def.name}</h2>
-            <span className="text-xs uppercase tracking-[0.2em] text-ink-500">{def.en}</span>
+            <h2 className="font-serif text-2xl tracking-wide text-ink-900">
+              {text('name', def.name)}
+            </h2>
+            <span className="text-xs uppercase tracking-[0.2em] text-ink-500">
+              {text('latin', def.en)}
+            </span>
           </div>
-          <p className="mt-1 font-serif text-sm text-ink-700">{def.blurb}</p>
+          <p className="mt-1 font-serif text-sm text-ink-700">{text('blurb', def.blurb)}</p>
 
           {/* 三级进度 */}
           <div className="mt-4 flex gap-1.5">
@@ -67,7 +77,7 @@ export function FacilityDialog({
             ))}
           </div>
           <div className="mt-1 text-[11px] text-ink-500">
-            {level > 0 ? `第 ${level} 级 / 共 3 级` : '这一格还是空地'}
+            {level > 0 ? t('facility.levelOf', { level }) : t('facility.vacant')}
           </div>
 
           <div className="my-4 h-px bg-ink-900/15" />
@@ -75,44 +85,51 @@ export function FacilityDialog({
           <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-sm">
             {current ? (
               <>
-                <dt className="text-ink-500">现在</dt>
-                <dd className="m-0 text-ink-900">{current.effect}</dd>
-                <dt className="text-ink-500">每日</dt>
+                <dt className="text-ink-500">{t('facility.now')}</dt>
+                <dd className="m-0 text-ink-900">{effectOf(level, current.effect)}</dd>
+                <dt className="text-ink-500">{t('facility.daily')}</dt>
                 <dd className="m-0 tabular-nums text-ink-900">
                   {current.gold !== 0 && (
                     <span className={current.gold > 0 ? '' : 'text-blood-700'}>
-                      {current.gold > 0 ? '+' : ''}
-                      {current.gold} 金币
+                      {t('facility.gold', { n: `${current.gold > 0 ? '+' : ''}${current.gold}` })}
                     </span>
                   )}
                   {current.gold !== 0 && current.lifestock !== 0 && ' · '}
                   {current.lifestock !== 0 && (
-                    <span className="text-blood-700">{current.lifestock} 生活用品</span>
+                    <span className="text-blood-700">
+                      {t('facility.lifestock', { n: current.lifestock })}
+                    </span>
                   )}
-                  {current.gold === 0 && current.lifestock === 0 && '不花钱'}
+                  {current.gold === 0 && current.lifestock === 0 && t('facility.free')}
                 </dd>
               </>
             ) : (
               <>
-                <dt className="text-ink-500">现状</dt>
-                <dd className="m-0 text-ink-700">没建。空着不花钱，也不是坏事。</dd>
+                <dt className="text-ink-500">{t('facility.state')}</dt>
+                <dd className="m-0 text-ink-700">{t('facility.unbuilt')}</dd>
               </>
             )}
 
             {detail && (
               <>
-                <dt className="text-ink-500">今日</dt>
+                <dt className="text-ink-500">{t('facility.today')}</dt>
                 <dd className="m-0 text-ink-900">{detail}</dd>
               </>
             )}
 
             {quote.nextEffect && (
               <>
-                <dt className="text-ink-500">{level > 0 ? `升到 L${quote.toLevel}` : '建起来'}</dt>
+                <dt className="text-ink-500">
+                  {level > 0
+                    ? t('facility.upgradeTo', { level: quote.toLevel })
+                    : t('facility.build')}
+                </dt>
                 <dd className="m-0 text-ink-700">
-                  <span className="font-serif tabular-nums text-ink-900">{quote.cost} 金币</span>
+                  <span className="font-serif tabular-nums text-ink-900">
+                    {t('facility.gold', { n: quote.cost })}
+                  </span>
                   {' — '}
-                  {quote.nextEffect}
+                  {effectOf(quote.toLevel, quote.nextEffect)}
                 </dd>
               </>
             )}
@@ -120,18 +137,18 @@ export function FacilityDialog({
 
           <div className="mt-6 flex items-center justify-between gap-3">
             <span className="text-[11px] text-blood-700">
-              {!quote.ok && quote.reasons.join('；')}
+              {!quote.ok && ludusIssues(locale, quote.issues)}
             </span>
             <div className="flex shrink-0 gap-2">
               <button
                 onClick={onClose}
                 className="rounded-sm px-3 py-2 text-xs text-ink-600 underline decoration-dotted underline-offset-2 hover:text-ink-900"
               >
-                关闭
+                {t('facility.close')}
               </button>
               {level < 3 && (
                 <Button onClick={() => onUpgrade(facilityKey)} disabled={!quote.ok}>
-                  {level > 0 ? '升 级' : '动 土'}
+                  {level > 0 ? t('facility.upgradeBtn') : t('facility.buildBtn')}
                 </Button>
               )}
             </div>

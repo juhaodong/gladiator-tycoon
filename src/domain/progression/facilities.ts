@@ -12,6 +12,8 @@ import {
   type FacilityLevel,
 } from '../../data/facilities'
 
+import type { LudusIssue } from './roster'
+
 /** 存档里存的就是这个：一个 key → 等级的表。0 表示没建。 */
 export type FacilityLevels = Partial<Record<FacilityKey, FacilityLevel>>
 
@@ -122,6 +124,8 @@ export interface UpgradeQuote {
   cost: number
   /** 不能升的原因，逐条给玩家看 */
   reasons: readonly string[]
+  /** reasons 的结构化版本，一一对应 */
+  issues: readonly LudusIssue[]
   /** 升上去之后的效果描述 */
   nextEffect?: string
 }
@@ -136,14 +140,22 @@ export function quoteUpgrade(
   const cur = levelOf(levels, key)
   const to = (cur + 1) as FacilityLevel
   const reasons: string[] = []
+  const issues: LudusIssue[] = []
 
   if (cur >= 3) {
-    return { ok: false, toLevel: 3, cost: 0, reasons: ['已经是顶级了'] }
+    return {
+      ok: false,
+      toLevel: 3,
+      cost: 0,
+      reasons: ['已经是顶级了'],
+      issues: [{ code: 'facility.maxed' }],
+    }
   }
 
   const tier = def.tiers[to - 1]
   if (gold < tier.cost) {
     reasons.push(`需要 ${tier.cost} 金币（现有 ${gold}）`)
+    issues.push({ code: 'facility.gold', params: { cost: tier.cost, gold } })
   }
 
   return {
@@ -151,6 +163,7 @@ export function quoteUpgrade(
     toLevel: to,
     cost: tier.cost,
     reasons,
+    issues,
     nextEffect: tier.effect,
   }
 }

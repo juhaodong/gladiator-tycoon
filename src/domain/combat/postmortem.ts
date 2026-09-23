@@ -9,7 +9,7 @@
 
 import type { BattleEvent } from '../../models/Battle'
 
-import { narrateBattle, type NarrationActor } from './narrate'
+import { narrateBattle, type NarrationActor, type NarrationBook } from './narrate'
 
 export interface FallenSummary {
   fighterId: string
@@ -33,8 +33,10 @@ export interface FallenSummary {
 export function summarizeFallen(
   events: readonly BattleEvent[],
   actors: ReadonlyMap<string, NarrationActor>,
+  /** 纪事词典；缺省为中文。非中文界面用它把致命一击讲成本地语言 */
+  book?: NarrationBook,
 ): FallenSummary[] {
-  const lines = narrateBattle(events, actors)
+  const lines = narrateBattle(events, actors, book)
   // 事件下标 → 那一行散文（damage 事件产出的第一行就是命中描写）
   const proseByIndex = new Map<number, string>()
   for (const l of lines) {

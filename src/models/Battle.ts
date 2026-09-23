@@ -26,6 +26,8 @@ export interface SkillTextParams {
   s?: string // 技能持有者
   n?: number // 数值（伤害 / 加成）
   w?: string // 武器名（data/weapons 的中文名）
+  /** 同一技能的文案变体（缴械空手 / 震慑压制 / 脱手原因等）；缺省 = 主文案 */
+  v?: string
 }
 
 export type BattleEvent =
@@ -141,6 +143,11 @@ export interface FallenFighter {
   skillName?: string
   /** 致命一击那一句战斗纪事 */
   fatalLine?: string
+  /**
+   * 同一句致命一击的其他语言版本（en / de）。讣告通常在主页弹出，那时已经没有事件流可重讲，
+   * 所以结算时按各语言各叙述一遍存下。老存档没有这个字段，讣告退回通用句。
+   */
+  fatalLines?: Partial<Record<'en' | 'de', string>>
   /** 玩家是否已经为 ta 办过身后事 */
   buried?: boolean
 }

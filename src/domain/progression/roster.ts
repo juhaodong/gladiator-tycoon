@@ -17,6 +17,43 @@ import {
 import type { Fighter } from '../../models/Fighter'
 import type { Rng } from '../rng'
 
+/**
+ * 一条给玩家看的原因（为什么不能招 / 买 / 派 / 升）。
+ *
+ * domain 照旧产出中文的 `reasons` 字符串；`issues` 是同一批原因的结构化版本
+ * （稳定 code + 参数），界面按当前语言重新渲染 —— 见 i18n/glossary/ludus.ts 的 ludusIssue()。
+ * 参数里名为 `name` 的是斗士名，渲染时会经过名字转写。
+ */
+export type LudusIssueCode =
+  | 'facility.maxed'
+  | 'facility.gold'
+  | 'estate.maxed'
+  | 'estate.short'
+  | 'expedition.squadSize'
+  | 'expedition.influence'
+  | 'expedition.away'
+  | 'expedition.injured'
+  | 'expedition.gone'
+  | 'market.bought'
+  | 'market.short'
+  | 'market.noBed'
+  | 'roster.over'
+  | 'roster.full'
+  | 'roster.gold'
+  // 以下只出现在 services/ 抛出的 LudusError 里
+  | 'facility.blocked'
+  | 'barracks.maxed'
+  | 'barracks.gold'
+  | 'save.funeral'
+  | 'fighter.notFound'
+  | 'fighter.listedSell'
+  | 'fighter.alreadyListed'
+
+export interface LudusIssue {
+  code: LudusIssueCode
+  params?: Record<string, string | number>
+}
+
 /** 挂在市场上的一条牌。存在 Save 里。 */
 export interface FighterListing {
   fighterId: string
@@ -68,6 +105,8 @@ export function barracksState(tier: number, fighters: readonly Fighter[]): Barra
 export interface RecruitCheck {
   ok: boolean
   reasons: readonly string[]
+  /** reasons 的结构化版本，一一对应 */
+  issues: readonly LudusIssue[]
 }
 
 /** 能不能再招一个。床位与钱一起看。 */
@@ -79,15 +118,23 @@ export function canTakeAnother(
 ): RecruitCheck {
   const st = barracksState(tier, fighters)
   const reasons: string[] = []
+  const issues: LudusIssue[] = []
   if (st.full) {
     reasons.push(
       st.over
         ? `宿舍超编（${st.used} 人挤 ${st.beds} 张床）—— 先卖掉或退役几个`
         : `宿舍住满了（${st.used} / ${st.beds}）—— 先腾一张床`,
     )
+    issues.push({
+      code: st.over ? 'roster.over' : 'roster.full',
+      params: { used: st.used, beds: st.beds },
+    })
   }
-  if (gold < cost) reasons.push(`需要 ${cost} 金币（现有 ${gold}）`)
-  return { ok: reasons.length === 0, reasons }
+  if (gold < cost) {
+    reasons.push(`需要 ${cost} 金币（现有 ${gold}）`)
+    issues.push({ code: 'roster.gold', params: { cost, gold } })
+  }
+  return { ok: reasons.length === 0, reasons, issues }
 }
 
 // ── 出手 ──────────────────────────────────────────────────────

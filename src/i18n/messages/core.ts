@@ -31,6 +31,10 @@ export const core = defineMessages({
       female: '她',
       injured: '受伤',
       weaponLine: '{weapon}（熟练度 {n}）',
+      fullName: '{given}·{family}',
+      nickname: '「{nick}」',
+      fullTitle: '{nick}{name}',
+      fallbackName: '斗士',
       status: {
         healthy: '健康',
         injured: '受伤',
@@ -111,6 +115,10 @@ export const core = defineMessages({
       female: 'Female',
       injured: 'Injured',
       weaponLine: '{weapon} (proficiency {n})',
+      fullName: '{given} {family}',
+      nickname: '“{nick}”',
+      fullTitle: '{nick} {name}',
+      fallbackName: 'Fighter',
       status: {
         healthy: 'healthy',
         injured: 'injured',
@@ -191,6 +199,10 @@ export const core = defineMessages({
       female: 'Frau',
       injured: 'Verletzt',
       weaponLine: '{weapon} (Fertigkeit {n})',
+      fullName: '{given} {family}',
+      nickname: '„{nick}“',
+      fullTitle: '{nick} {name}',
+      fallbackName: 'Kämpfer',
       status: {
         healthy: 'gesund',
         injured: 'verletzt',

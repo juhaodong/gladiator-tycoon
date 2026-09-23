@@ -1,6 +1,7 @@
 // 战斗相关的数据翻译：技能（名称 / 说明 / 日志模板）、规则型 reasoning 短句。
 // key 为 data/ 或 domain/ 中的中文原文。
 
+import { RULE_INTENT_PHRASES, type RuleIntentKey } from '../../data/combatNarration'
 import { getSkill } from '../../data/skills'
 import type { BattleEvent } from '../../models/Battle'
 import { interpolate, type Params } from '../interpolate'
@@ -11,12 +12,93 @@ export interface SkillGloss {
   desc: string
   /** 战斗日志模板：{a} 攻方 / {d} 守方 / {s} 持有者 / {n} 数值 / {w} 武器 */
   text: string
+  /** 同一技能的其他文案变体，key 对应 SkillTextParams.v */
+  variants?: Record<string, string>
 }
 
 export interface BattleGlossary {
   skills: Record<string, SkillGloss>
   /** RuleBased / 引擎写死的 reasoning 短句 */
   reasoning: Record<string, string>
+}
+
+/** 规则型心声（data/combatNarration.ts RULE_INTENT_PHRASES）的译文，条数与中文一一对应 */
+type IntentTable = { [K in RuleIntentKey]: readonly string[] }
+
+const INTENT_EN: IntentTable = {
+  attack: [
+    'Close in.',
+    'Now.',
+    'No room to breathe.',
+    'That opening will do.',
+    'Half a step more.',
+    'Keep the pressure on.',
+  ],
+  approach: ['Advance.', 'Not close enough yet.', 'Push forward.', 'Close the gap.'],
+  intoRange: ['Get into range.', 'One more step and I can reach.', 'Hold this spot.'],
+  kite: [
+    'Open the distance.',
+    'Can’t let them close in.',
+    'Fight while falling back.',
+    'Keep this distance.',
+  ],
+  retreat: ['Step back and reset.', 'Bad range for me — pull back.'],
+  rest: ['Catch my breath.', 'Winded — ease off a moment.', 'Steady the breathing.'],
+  idle: ['The sand is still quiet.', 'Let them move first.'],
+  stuck: ['Boxed in — wait it out.', 'No way through. Wait.'],
+  getup: ['Up.', 'Push off the sand and rise.'],
+  rebalance: ['Find my footing.', 'Get my balance back.'],
+  switchRange: ['Change weapons for this range.', 'Wrong weapon for this. Switch.'],
+  switchDry: ['Bow spent — blade out.', 'Out of arrows. Draw steel.'],
+  surrender: ['I can’t hold on…', 'Enough — I yield.', 'Hands up. No more.'],
+}
+
+const INTENT_DE: IntentTable = {
+  attack: [
+    'Nachsetzen.',
+    'Jetzt.',
+    'Keine Atempause.',
+    'Die Lücke reicht.',
+    'Noch einen halben Schritt.',
+    'Druck halten.',
+  ],
+  approach: ['Vorrücken.', 'Noch nicht nah genug.', 'Nach vorn drängen.', 'Abstand verkürzen.'],
+  intoRange: [
+    'Rein in die Reichweite.',
+    'Ein Schritt noch, dann reicht es.',
+    'Diese Stellung halten.',
+  ],
+  kite: [
+    'Abstand gewinnen.',
+    'Nicht herankommen lassen.',
+    'Im Rückzug kämpfen.',
+    'Diesen Abstand halten.',
+  ],
+  retreat: ['Zurücktreten, neu ansetzen.', 'Schlechte Distanz – zurück.'],
+  rest: ['Kurz durchatmen.', 'Die Luft wird knapp – kurz verschnaufen.', 'Den Atem beruhigen.'],
+  idle: ['Noch ist es still im Sand.', 'Abwarten, wer sich zuerst rührt.'],
+  stuck: ['Eingekeilt – erst mal abwarten.', 'Kein Durchkommen. Warten.'],
+  getup: ['Hoch.', 'Vom Sand hochstemmen.'],
+  rebalance: ['Wieder Stand finden.', 'Das Gleichgewicht zurückholen.'],
+  switchRange: ['Waffe wechseln für diese Distanz.', 'Falsche Waffe dafür. Wechseln.'],
+  switchDry: ['Köcher leer – Klinge raus.', 'Keine Pfeile mehr. Blank ziehen.'],
+  surrender: ['Ich halte nicht mehr durch …', 'Genug – ich gebe auf.', 'Hände hoch. Nicht mehr.'],
+}
+
+/** 中文心声 → 译文，按下标对齐 */
+function intentPairs(table: IntentTable): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const key of Object.keys(RULE_INTENT_PHRASES) as RuleIntentKey[]) {
+    RULE_INTENT_PHRASES[key].forEach((zh, i) => {
+      out[zh] = table[key][i]
+    })
+  }
+  return out
+}
+
+export const INTENT_TRANSLATIONS: Record<Exclude<Locale, 'zh'>, IntentTable> = {
+  en: INTENT_EN,
+  de: INTENT_DE,
 }
 
 export const BATTLE_GLOSSARY: Record<Exclude<Locale, 'zh'>, BattleGlossary> = {
@@ -75,7 +157,19 @@ export const BATTLE_GLOSSARY: Record<Exclude<Locale, 'zh'>, BattleGlossary> = {
       缴械: {
         name: 'Disarm',
         desc: 'Knocks the foe’s weapon to the ground.',
-        text: '{d}’s weapon goes flying — forced to fall back on the {w}.',
+        text: '{d}’s weapon goes flying — {d} makes do with the {w}.',
+        variants: {
+          bare: '{d}’s weapon goes flying; both hands are empty.',
+        },
+      },
+      脱手: {
+        name: 'Weapon Lost',
+        desc: 'The weapon slips from the fighter’s grasp.',
+        text: 'Both hands on the foe, {s} lets the weapon fall.',
+        variants: {
+          grapple: 'Both hands on the foe, {s} lets the weapon fall.',
+          bare: '{s} is down to bare fists.',
+        },
       },
       灵活脚步: {
         name: 'Nimble Feet',
@@ -95,7 +189,7 @@ export const BATTLE_GLOSSARY: Record<Exclude<Locale, 'zh'>, BattleGlossary> = {
       迅捷: {
         name: 'Swift',
         desc: 'Swift as the wind.',
-        text: '{s} moves like the wind.',
+        text: '{s} {s|move|moves} like the wind.',
       },
       快速回避: {
         name: 'Quick Evasion',
@@ -120,7 +214,7 @@ export const BATTLE_GLOSSARY: Record<Exclude<Locale, 'zh'>, BattleGlossary> = {
       力竭一击: {
         name: 'Last-Gasp Strike',
         desc: 'Blocked? Throws everything into one more try.',
-        text: '{a} grits their teeth and lunges again.',
+        text: 'Teeth gritted, {a} lunges in again.',
       },
       绝境之虎: {
         name: 'Cornered Tiger',
@@ -136,6 +230,9 @@ export const BATTLE_GLOSSARY: Record<Exclude<Locale, 'zh'>, BattleGlossary> = {
         name: 'Intimidate',
         desc: 'Overawes the whole arena.',
         text: '{s} roars and the whole arena trembles.',
+        variants: {
+          cowed: '{d} wilts under the pressure; all attributes slip.',
+        },
       },
       全能之神: {
         name: 'Omnipotent',
@@ -165,6 +262,7 @@ export const BATTLE_GLOSSARY: Record<Exclude<Locale, 'zh'>, BattleGlossary> = {
       挣扎着起身: 'Struggling to my feet',
       挣扎起身: 'Struggling to my feet',
       气力不济: 'Out of strength',
+      ...intentPairs(INTENT_EN),
     },
   },
   de: {
@@ -222,7 +320,19 @@ export const BATTLE_GLOSSARY: Record<Exclude<Locale, 'zh'>, BattleGlossary> = {
       缴械: {
         name: 'Entwaffnen',
         desc: 'Schlägt dem Gegner die Waffe aus der Hand.',
-        text: '{d} verliert die Waffe und muss auf {w} ausweichen.',
+        text: 'Die Waffe von {d} fliegt davon – Ersatz: {w}.',
+        variants: {
+          bare: 'Die Waffe von {d} fliegt davon; die Hände sind leer.',
+        },
+      },
+      脱手: {
+        name: 'Waffe verloren',
+        desc: 'Die Waffe entgleitet der Hand.',
+        text: 'Beide Hände am Gegner – {s} lässt die Waffe fallen.',
+        variants: {
+          grapple: 'Beide Hände am Gegner – {s} lässt die Waffe fallen.',
+          bare: '{s} hat nur noch die Fäuste.',
+        },
       },
       灵活脚步: {
         name: 'Leichtfüßig',
@@ -283,6 +393,9 @@ export const BATTLE_GLOSSARY: Record<Exclude<Locale, 'zh'>, BattleGlossary> = {
         name: 'Einschüchtern',
         desc: 'Schüchtert die ganze Arena ein.',
         text: '{s} brüllt, und die ganze Arena erbebt.',
+        variants: {
+          cowed: '{d} knickt unter dem Druck ein; alle Attribute sinken.',
+        },
       },
       全能之神: {
         name: 'Allmacht',
@@ -312,6 +425,7 @@ export const BATTLE_GLOSSARY: Record<Exclude<Locale, 'zh'>, BattleGlossary> = {
       挣扎着起身: 'Mühsam aufrappeln',
       挣扎起身: 'Mühsam aufrappeln',
       气力不济: 'Keine Kraft mehr',
+      ...intentPairs(INTENT_DE),
     },
   },
 }
@@ -344,16 +458,18 @@ export function skillText(
   const bg = glossOf(locale)
   if (!bg) return e.text
   const entry = bg.skills[e.skillName]
-  // 旧回放没有 params —— 退回技能说明，避免显示中文
-  if (!entry || !e.params) return entry?.desc ?? e.text
+  // 旧回放没有 params / 未知技能 —— 退回技能说明或技能名，避免显示中文
+  if (!entry) return skillName(locale, e.skillName)
+  if (!e.params) return entry.desc
   const p = e.params
+  const template = (p.v && entry.variants?.[p.v]) || entry.text
   const params: Params = {}
   if (p.a) params.a = nameOf(p.a)
   if (p.d) params.d = nameOf(p.d)
   if (p.s) params.s = nameOf(p.s)
   if (p.n !== undefined) params.n = p.n
   if (p.w) params.w = weapon(p.w)
-  return interpolate(entry.text, params)
+  return interpolate(template, params)
 }
 
 /** RuleBased 的固定短句会被翻译；LLM 生成的自由文本原样返回 */

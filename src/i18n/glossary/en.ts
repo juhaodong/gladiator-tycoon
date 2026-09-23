@@ -1,5 +1,11 @@
 // 游戏数据翻译 —— English。key 为 data/ 中的中文名。
 
+import {
+  EN_EPITHET_MODIFIERS,
+  EN_EPITHET_NOUNS,
+  EN_FAMILY_NAMES,
+  EN_GIVEN_NAMES,
+} from './fighter-names'
 import type { Glossary } from './types'
 
 export const enGlossary: Glossary = {
@@ -240,9 +246,10 @@ export const enGlossary: Glossary = {
     him: ['him', 'her'],
     himself: ['himself', 'herself'],
   },
-  names: {
-    景元: 'Jingyuan',
-    子奴: 'Zinu',
-    阿胜: 'Asheng',
-  },
+  names: EN_GIVEN_NAMES,
+  familyNames: EN_FAMILY_NAMES,
+  epithetNouns: Object.fromEntries(
+    Object.entries(EN_EPITHET_NOUNS).map(([zh, word]) => [zh, { word }]),
+  ),
+  epithetModifiers: EN_EPITHET_MODIFIERS,
 }

@@ -1,9 +1,9 @@
-import { PROPERTY_NAMES } from '../data/properties'
 import { getRare } from '../data/rares'
 import { WEAPONS } from '../data/weapons'
 import { getCulture } from '../data/cultures'
+import { PROPERTY_NAMES } from '../data/properties'
+import { useI18n } from '../hooks/useI18n'
 import type { Fighter } from '../models/Fighter'
-import { nicknameOf } from '../domain/fighter/nickname'
 import { FighterAvatar } from './FighterAvatar'
 import { SkillBadge } from './SkillBadge'
 
@@ -18,6 +18,8 @@ export function FighterCard({ fighter, onClick, compact = false }: Props) {
   const weapon = WEAPONS[fighter.preferredWeapon]
   const culture = getCulture(fighter.cultureName)
   const giftedSet = new Set(culture.giftedSkills)
+  const i18n = useI18n()
+  const { t } = i18n
 
   const statusClass =
     fighter.status === 'dead'
@@ -42,20 +44,21 @@ export function FighterCard({ fighter, onClick, compact = false }: Props) {
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2">
             <h3 className="min-w-0 font-serif text-lg font-semibold tracking-wide">
-              <span className="text-blood-700">「{nicknameOf(fighter)}」</span>
+              <span className="text-blood-700">{i18n.nicknameQuoted(fighter)}</span>
               <br />
-              <span className="truncate">
-                {fighter.name}·{fighter.familyName}
-              </span>
+              <span className="truncate">{i18n.fullName(fighter)}</span>
             </h3>
             <span className={`shrink-0 rounded-sm px-1.5 py-0.5 text-xs ${rare.badgeClass}`}>
-              {rare.type}
+              {i18n.rare(rare.type)}
             </span>
           </div>
 
           <div className="mt-0.5 text-xs text-stone-600">
-            {culture.name} · {fighter.profession.name} · {fighter.gender}
-            {fighter.status === 'injured' && <span className="ml-2 text-blood-700">受伤</span>}
+            {i18n.culture(culture.name)} · {i18n.profession(fighter)} ·{' '}
+            {i18n.gender(fighter.gender)}
+            {fighter.status === 'injured' && (
+              <span className="ml-2 text-blood-700">{t('fighter.injured')}</span>
+            )}
           </div>
         </div>
       </div>
@@ -64,8 +67,11 @@ export function FighterCard({ fighter, onClick, compact = false }: Props) {
         <>
           <div className="mt-2 grid grid-cols-6 gap-1 text-xs">
             {PROPERTY_NAMES.map((n, i) => (
-              <div key={n} className="flex flex-col items-center">
-                <span className="text-[10px] text-stone-600">{n}</span>
+              <div key={n} className="flex flex-col items-center" title={i18n.property(i)}>
+                {/* 中文两个字放得下；en / de 的全称在六列里挤不开，用缩写 */}
+                <span className="text-[10px] text-stone-600">
+                  {i18n.locale === 'zh' ? i18n.property(i) : i18n.propertyShort(i)}
+                </span>
                 <span className="font-medium text-stone-900 tabular-nums">
                   {fighter.properties[i]}
                 </span>
@@ -74,7 +80,11 @@ export function FighterCard({ fighter, onClick, compact = false }: Props) {
           </div>
 
           <div className="mt-2 text-xs text-stone-700">
-            ⚔ {weapon.name}（熟练度 {fighter.proficiencies[fighter.preferredWeapon]}）
+            ⚔{' '}
+            {t('fighter.weaponLine', {
+              weapon: i18n.weapon(weapon.name),
+              n: fighter.proficiencies[fighter.preferredWeapon],
+            })}
           </div>
 
           <div className="mt-2 flex flex-wrap gap-1">
@@ -85,7 +95,7 @@ export function FighterCard({ fighter, onClick, compact = false }: Props) {
 
           {fighter.talents.length > 0 && (
             <div className="mt-1 text-[11px] italic text-stone-600">
-              {fighter.talents.join(' · ')}
+              {fighter.talents.map(i18n.talent).join(' · ')}
             </div>
           )}
         </>

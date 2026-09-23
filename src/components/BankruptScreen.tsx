@@ -6,6 +6,7 @@
 
 import { useState } from 'react'
 
+import { useI18n } from '../hooks/useI18n'
 import { Button } from './Button'
 import type { Save } from '../models/Save'
 
@@ -16,6 +17,7 @@ interface Props {
 
 export function BankruptScreen({ save, onRestart }: Props) {
   const [confirming, setConfirming] = useState(false)
+  const { t, rich } = useI18n()
   const { manager } = save
   const days = save.bankruptAt ?? manager.dayIndex
   const owed = save.debt?.amount ?? 0
@@ -32,40 +34,40 @@ export function BankruptScreen({ save, onRestart }: Props) {
           Ludus Clausus
         </div>
         <h1 className="mt-3 font-serif text-5xl tracking-widest text-parchment-100 drop-shadow-[0_2px_10px_rgba(0,0,0,.9)]">
-          学校易主
+          {t('bankrupt.title')}
         </h1>
 
         <div className="rule-bronze my-7" />
 
         <p className="font-serif text-base leading-8 text-ink-300">
-          第 {days} 日，放贷人带着人来了。
+          {t('bankrupt.line1', { days })}
           <br />
-          账上还欠 <span className="text-blood-400">{owed.toLocaleString()}</span> 枚金币，
+          {rich('bankrupt.line2', {
+            owed: <span className="text-blood-400">{owed.toLocaleString()}</span>,
+          })}
           <br />
-          门、沙、以及还站着的 {left.length} 个人，都归了别人。
+          {t('bankrupt.line3', { n: left.length })}
         </p>
 
         <div className="mx-auto mt-8 grid max-w-sm grid-cols-3 gap-px overflow-hidden rounded-sm border border-bronze-600/30 bg-bronze-600/20">
-          <Stat label="撑了" value={`${days} 天`} />
-          <Stat label="声望" value={manager.prestige.toLocaleString()} />
-          <Stat label="埋掉" value={`${buried.length} 人`} />
+          <Stat label={t('bankrupt.lasted')} value={t('bankrupt.days', { n: days })} />
+          <Stat label={t('bankrupt.prestige')} value={manager.prestige.toLocaleString()} />
+          <Stat label={t('bankrupt.buried')} value={t('common.people', { n: buried.length })} />
         </div>
 
         <div className="mt-10">
           {confirming ? (
             <div className="space-y-3">
-              <p className="font-serif text-sm text-ink-500">
-                重开会抹掉这份存档 —— 名册、设施、所有战绩。
-              </p>
+              <p className="font-serif text-sm text-ink-500">{t('bankrupt.confirm')}</p>
               <div className="flex justify-center gap-3">
                 <Button variant="ghost" onClick={() => setConfirming(false)}>
-                  再看一会儿
+                  {t('bankrupt.cancel')}
                 </Button>
-                <Button onClick={onRestart}>抹掉，重来</Button>
+                <Button onClick={onRestart}>{t('bankrupt.erase')}</Button>
               </div>
             </div>
           ) : (
-            <Button onClick={() => setConfirming(true)}>从头再来</Button>
+            <Button onClick={() => setConfirming(true)}>{t('bankrupt.restart')}</Button>
           )}
         </div>
       </div>

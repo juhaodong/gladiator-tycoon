@@ -24,10 +24,16 @@ export interface AttendanceInput {
   seed: number
 }
 
+/** 到场因素的种类 —— UI 按它换语言；label / hint 是对应的中文 */
+export type AttendanceFactorKey = 'hype' | 'star' | 'ticket' | 'satisfaction' | 'away'
+
 export interface AttendanceFactor {
   label: string
   mult: number
   hint?: string
+  key?: AttendanceFactorKey
+  /** hint 的结构化参数：star → n；ticket → ticket（票价 id）；satisfaction → n */
+  params?: Readonly<Record<string, string | number>>
 }
 
 export interface AttendanceBreakdown {
@@ -66,14 +72,34 @@ export function estimateAttendance(input: AttendanceInput): AttendanceBreakdown 
   const rng = new Rng((input.seed ^ 0x5bf03635) >>> 0)
   const noise = rng.float(AUDIENCE.NOISE[0], AUDIENCE.NOISE[1])
 
+  const starN = Math.round(star)
+  const satN = Math.round(input.satisfaction)
   const factors: AttendanceFactor[] = [
-    { label: '赛事关注度', mult: input.hype },
-    { label: '明星效应', mult: starMult, hint: `双方星味合计 ${Math.round(star)}` },
-    { label: '票价', mult: input.ticket.attendanceMult, hint: input.ticket.name },
-    { label: '口碑', mult: satMult, hint: `满意度 ${Math.round(input.satisfaction)}` },
+    { label: '赛事关注度', mult: input.hype, key: 'hype' },
+    {
+      label: '明星效应',
+      mult: starMult,
+      hint: `双方星味合计 ${starN}`,
+      key: 'star',
+      params: { n: starN },
+    },
+    {
+      label: '票价',
+      mult: input.ticket.attendanceMult,
+      hint: input.ticket.name,
+      key: 'ticket',
+      params: { ticket: input.ticket.id },
+    },
+    {
+      label: '口碑',
+      mult: satMult,
+      hint: `满意度 ${satN}`,
+      key: 'satisfaction',
+      params: { n: satN },
+    },
   ]
   if (!input.hosted) {
-    factors.push({ label: '客场', mult: awayMult, hint: '看台不是你的' })
+    factors.push({ label: '客场', mult: awayMult, hint: '看台不是你的', key: 'away' })
   }
 
   const raw =

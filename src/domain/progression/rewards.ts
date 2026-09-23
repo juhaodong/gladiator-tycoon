@@ -66,11 +66,31 @@ export interface ShowSettlement {
   audienceAfter: number
 }
 
+/** 结算明细的种类 —— UI 按它换语言；label 是对应的中文句子 */
+export type SettlementLineKey =
+  | 'win'
+  | 'hostWin'
+  | 'lose'
+  | 'draw'
+  | 'surrender'
+  | 'death'
+  | 'hostCost'
+  | 'tickets'
+
+export interface SettlementLine {
+  label: string
+  gold?: number
+  prestige?: number
+  /** 结构化版本（多语言显示用）。params.tier 是赛事档次 key。 */
+  key?: SettlementLineKey
+  params?: Readonly<Record<string, string | number>>
+}
+
 export interface BattleSettlement {
   gold: number
   prestige: number
   /** 逐条明细，UI 直接渲染成一张战利品清单 */
-  lines: readonly { label: string; gold?: number; prestige?: number }[]
+  lines: readonly SettlementLine[]
   /** 看台那一半账。没传 show 就没有。 */
   show?: ShowSettlement
 }
@@ -78,7 +98,8 @@ export interface BattleSettlement {
 /** 算一场战斗的奖励 delta。不做 clamp —— clamp 在 applySettlement 里连同存档一起做。 */
 export function settleBattle(input: SettleBattleInput): BattleSettlement {
   const table = TOURNAMENTS[input.tier]
-  const lines: { label: string; gold?: number; prestige?: number }[] = []
+  const lines: SettlementLine[] = []
+  const tier = input.tier
 
   let gold: number
   let prestige: number
@@ -89,41 +110,65 @@ export function settleBattle(input: SettleBattleInput): BattleSettlement {
     // 自办主场：赏金本来就是你自己出的，赢了不会有人再给你一份
     gold = hosted ? 0 : input.rng.int(table.goldWinMin, table.goldWinMax)
     prestige = table.prestigeWin
-    lines.push({ label: hosted ? `${table.label}主场胜出` : `${table.label}胜出`, gold, prestige })
+    lines.push({
+      label: hosted ? `${table.label}主场胜出` : `${table.label}胜出`,
+      gold,
+      prestige,
+      key: hosted ? 'hostWin' : 'win',
+      params: { tier },
+    })
   } else if (input.winner === 'red') {
     gold = 0
     prestige = table.prestigeLose
-    lines.push({ label: `${table.label}落败`, gold, prestige })
+    lines.push({ label: `${table.label}落败`, gold, prestige, key: 'lose', params: { tier } })
   } else {
     gold = 0
     prestige = table.prestigeDraw
-    lines.push({ label: `${table.label}和局`, gold, prestige })
+    lines.push({ label: `${table.label}和局`, gold, prestige, key: 'draw', params: { tier } })
   }
 
   if (input.blueSurrenders > 0) {
     const p = PRESTIGE_PENALTY.surrender * input.blueSurrenders
     prestige += p
-    lines.push({ label: `己方投降 ×${input.blueSurrenders}`, prestige: p })
+    lines.push({
+      label: `己方投降 ×${input.blueSurrenders}`,
+      prestige: p,
+      key: 'surrender',
+      params: { n: input.blueSurrenders },
+    })
   }
 
   if (input.blueDeaths > 0) {
     const p = PRESTIGE_PENALTY.death * input.blueDeaths
     prestige += p
-    lines.push({ label: `己方阵亡 ×${input.blueDeaths}`, prestige: p })
+    lines.push({
+      label: `己方阵亡 ×${input.blueDeaths}`,
+      prestige: p,
+      key: 'death',
+      params: { n: input.blueDeaths },
+    })
   }
 
   const show = input.show ? settleShow(input.show, input.winner, input.blueDeaths) : undefined
   if (show) {
     if (show.hostCost > 0) {
       gold -= show.hostCost
-      lines.push({ label: `${table.label}主办费`, gold: -show.hostCost })
+      lines.push({
+        label: `${table.label}主办费`,
+        gold: -show.hostCost,
+        key: 'hostCost',
+        params: { tier },
+      })
     }
     if (show.ticketNet > 0) {
       gold += show.ticketNet
       const t = getTicketPrice(input.show!.ticket)
+      const share = Math.round(t.managerShare * 100)
       lines.push({
-        label: `门票分成（${show.attendance} 人 × ${t.price} g，实得 ${Math.round(t.managerShare * 100)}%）`,
+        label: `门票分成（${show.attendance} 人 × ${t.price} g，实得 ${share}%）`,
         gold: show.ticketNet,
+        key: 'tickets',
+        params: { attendance: show.attendance, price: t.price, share },
       })
     }
   }

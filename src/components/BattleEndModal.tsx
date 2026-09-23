@@ -8,6 +8,8 @@ import { useEffect } from 'react'
 
 import { moodBand } from '../data/audience'
 import { socialStatusTitle, type BattleSettlement } from '../domain/progression'
+import { useI18n, type I18n } from '../hooks/useI18n'
+import { arenaText, settlementLineText, statusTitle } from '../i18n/glossary/arena'
 import type { BattleResult, Side } from '../models/Battle'
 import { Button } from './Button'
 
@@ -57,6 +59,8 @@ export function BattleEndModal({
   onClose,
   onReplay,
 }: Props) {
+  const i18n = useI18n()
+  const { t, locale } = i18n
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
@@ -70,8 +74,15 @@ export function BattleEndModal({
 
   const won = winner === 'blue'
   const drew = winner === 'draw'
-  const verdict = drew ? '和　局' : won ? '你　赢　了' : '惜　败'
-  const stamp = drew ? '和' : won ? '胜' : '负'
+  const verdict = drew ? t('battleEnd.draw') : won ? t('battleEnd.win') : t('battleEnd.lose')
+  const stamp = drew
+    ? t('battleEnd.stampDraw')
+    : won
+      ? t('battleEnd.stampWin')
+      : t('battleEnd.stampLose')
+  // 结算明细与地位头衔由经营主界面区域的 domain 产出，翻译也归那边
+  const titleText =
+    statusUp === undefined ? '' : statusTitle(locale, statusUp, socialStatusTitle(statusUp))
 
   return (
     <div
@@ -106,23 +117,23 @@ export function BattleEndModal({
           <div className="text-center">
             <div className="text-[10px] uppercase tracking-[0.5em] text-ink-500">Finis</div>
             <h2
-              className={`mt-2 font-serif text-5xl font-bold tracking-[0.22em] ${
-                won ? 'text-ink-900' : drew ? 'text-ink-700' : 'text-blood-700'
-              }`}
+              className={`mt-2 font-serif text-5xl font-bold ${
+                locale === 'zh' ? 'tracking-[0.22em]' : 'tracking-[0.12em]'
+              } ${won ? 'text-ink-900' : drew ? 'text-ink-700' : 'text-blood-700'}`}
             >
               {verdict}
             </h2>
             <div className="mx-auto mt-4 flex max-w-xs items-center gap-3">
               <span className="h-px flex-1 bg-ink-900/25" />
               <span className="text-[11px] tabular-nums tracking-widest text-ink-500">
-                {totalRounds} 回合 · {totalTurns} 手
+                {t('battleEnd.roundsTurns', { rounds: totalRounds, turns: totalTurns })}
               </span>
               <span className="h-px flex-1 bg-ink-900/25" />
             </div>
             {mvpName && (
               <div className="mt-3 inline-flex items-center gap-2 rounded-sm border border-bronze-600/50 bg-bronze-600/10 px-3 py-1">
                 <span className="text-[10px] uppercase tracking-[0.25em] text-ink-500">
-                  全场最勇
+                  {t('battleEnd.mvp')}
                 </span>
                 <span className="font-serif text-base text-bronze-600">{mvpName}</span>
               </div>
@@ -138,22 +149,22 @@ export function BattleEndModal({
               <div className="flex items-end justify-between gap-6">
                 <div>
                   <div className="text-[10px] uppercase tracking-[0.3em] text-ink-500">
-                    赛事结算
+                    {t('battleEnd.settlement')}
                   </div>
                   <ul className="mt-1.5 space-y-0.5 text-xs text-ink-700">
                     {settlement.lines.map((l, i) => (
                       <li key={i} className="flex gap-4 tabular-nums">
-                        <span className="min-w-24">{l.label}</span>
+                        <span className="min-w-24">{settlementLineText(locale, l)}</span>
                         {l.gold !== undefined && l.gold !== 0 && (
                           <span className={l.gold > 0 ? '' : 'text-blood-700'}>
-                            {l.gold > 0 ? '+' : ''}
-                            {l.gold} 金
+                            {t('battleEnd.gold', { n: `${l.gold > 0 ? '+' : ''}${l.gold}` })}
                           </span>
                         )}
                         {l.prestige !== undefined && l.prestige !== 0 && (
                           <span className={l.prestige > 0 ? '' : 'text-blood-700'}>
-                            {l.prestige > 0 ? '+' : ''}
-                            {l.prestige} 声望
+                            {t('battleEnd.prestige', {
+                              n: `${l.prestige > 0 ? '+' : ''}${l.prestige}`,
+                            })}
                           </span>
                         )}
                       </li>
@@ -168,7 +179,7 @@ export function BattleEndModal({
                   >
                     {settlement.gold > 0 ? '+' : ''}
                     {settlement.gold.toLocaleString()}
-                    <span className="ml-1 text-base text-ink-500">金币</span>
+                    <span className="ml-1 text-base text-ink-500">{t('battleEnd.goldUnit')}</span>
                   </div>
                   <div
                     className={`mt-1 text-sm tabular-nums ${
@@ -179,25 +190,37 @@ export function BattleEndModal({
                           : 'text-ink-300'
                     }`}
                   >
-                    {settlement.prestige > 0 ? '+' : ''}
-                    {settlement.prestige} 声望
+                    {t('battleEnd.prestige', {
+                      n: `${settlement.prestige > 0 ? '+' : ''}${settlement.prestige}`,
+                    })}
                   </div>
                 </div>
               </div>
 
               {settlement.show && (
                 <div className="mt-3 grid grid-cols-4 gap-2 border-t border-ink-900/15 pt-2 text-center">
-                  <Figure label="到场" value={settlement.show.attendance.toLocaleString()} />
                   <Figure
-                    label="精彩度"
-                    value={`${settlement.show.excitement}`}
-                    hint={moodBand(settlement.show.excitement).label}
+                    label={t('battleEnd.attendance')}
+                    value={settlement.show.attendance.toLocaleString()}
                   />
-                  <Figure label="口碑" value={`${settlement.show.satisfaction}`} />
                   <Figure
-                    label="观众盘"
+                    label={t('battleEnd.excitement')}
+                    value={`${settlement.show.excitement}`}
+                    hint={arenaText(
+                      locale,
+                      'audience',
+                      moodBand(settlement.show.excitement).label,
+                      moodBand(settlement.show.excitement).label,
+                    )}
+                  />
+                  <Figure
+                    label={t('battleEnd.satisfaction')}
+                    value={`${settlement.show.satisfaction}`}
+                  />
+                  <Figure
+                    label={t('battleEnd.audience')}
                     value={`${settlement.show.audienceDelta >= 0 ? '+' : ''}${settlement.show.audienceDelta}`}
-                    hint={`现有 ${settlement.show.audienceAfter} 人`}
+                    hint={t('battleEnd.audienceNow', { n: settlement.show.audienceAfter })}
                     tone={
                       settlement.show.audienceDelta > 0
                         ? 'good'
@@ -211,7 +234,7 @@ export function BattleEndModal({
 
               {statusUp !== undefined && (
                 <div className="mt-3 border-t border-ink-900/15 pt-2 text-center font-serif text-sm text-bronze-600">
-                  社会地位晋升 —— 第 {statusUp} 级「{socialStatusTitle(statusUp)}」
+                  {t('battleEnd.statusUp', { n: statusUp, title: titleText })}
                 </div>
               )}
             </div>
@@ -219,28 +242,35 @@ export function BattleEndModal({
 
           {/* 双方 */}
           <div className="mt-6 grid grid-cols-2 gap-6">
-            <Tally side="blue" fighters={blue} />
-            <Tally side="red" fighters={red} />
+            <Tally side="blue" fighters={blue} i18n={i18n} />
+            <Tally side="red" fighters={red} i18n={i18n} />
           </div>
 
           {(deaths > 0 || injured > 0) && (
             <div className="mt-4 flex justify-center gap-6 text-xs">
-              {deaths > 0 && <span className="text-blood-700">阵亡 {deaths}</span>}
-              {injured > 0 && <span className="text-ink-500">重伤 {injured}</span>}
+              {deaths > 0 && (
+                <span className="text-blood-700">{t('battleEnd.deaths', { n: deaths })}</span>
+              )}
+              {injured > 0 && (
+                <span className="text-ink-500">{t('battleEnd.injured', { n: injured })}</span>
+              )}
             </div>
           )}
 
           {/* 对手的最后一句 */}
           {enemyLastLine && enemyLineFighter && (
             <blockquote className="mt-6 border-l-2 border-blood-700/50 pl-4">
-              <p className="font-serif text-base leading-7 text-ink-800">「{enemyLastLine}」</p>
+              <p className="font-serif text-base leading-7 text-ink-800">
+                {t('battleLog.quote', { text: i18n.reasoning(enemyLastLine) })}
+              </p>
               <footer className="mt-1 text-[11px] text-ink-500">
-                {enemyLineFighter.name} · {enemyLineFighter.cultureName} ·{' '}
+                {i18n.givenName(enemyLineFighter.name)} ·{' '}
+                {i18n.culture(enemyLineFighter.cultureName)} ·{' '}
                 {!enemyLineFighter.alive
-                  ? '临终遗言'
+                  ? t('battleEnd.lastWordsDead')
                   : enemyLineFighter.surrendered
-                    ? '俯首之言'
-                    : '最后一句'}
+                    ? t('battleEnd.lastWordsSurrender')
+                    : t('battleEnd.lastWords')}
               </footer>
             </blockquote>
           )}
@@ -250,9 +280,9 @@ export function BattleEndModal({
               onClick={onReplay}
               className="rounded-sm border border-ink-900/25 px-5 py-2 font-serif text-sm tracking-widest text-ink-700 transition hover:border-ink-900/50 hover:text-ink-900"
             >
-              重看一遍
+              {t('battleEnd.replay')}
             </button>
-            <Button onClick={onClose}>回 院 子</Button>
+            <Button onClick={onClose}>{t('battleEnd.back')}</Button>
           </div>
         </div>
       </div>
@@ -260,7 +290,16 @@ export function BattleEndModal({
   )
 }
 
-function Tally({ side, fighters }: { side: Side; fighters: readonly SimpleFighter[] }) {
+function Tally({
+  side,
+  fighters,
+  i18n,
+}: {
+  side: Side
+  fighters: readonly SimpleFighter[]
+  i18n: I18n
+}) {
+  const { t } = i18n
   const isBlue = side === 'blue'
   return (
     <div>
@@ -270,9 +309,11 @@ function Tally({ side, fighters }: { side: Side; fighters: readonly SimpleFighte
             isBlue ? 'bg-[#3d5a8c]' : 'bg-blood-700'
           }`}
         >
-          {isBlue ? '我方' : '客队'}
+          {isBlue ? t('battleEnd.ours') : t('battleEnd.theirs')}
         </span>
-        <span className="text-[10px] text-ink-500">{fighters.length} 人</span>
+        <span className="text-[10px] text-ink-500">
+          {t('common.people', { n: fighters.length })}
+        </span>
       </div>
       <ul className="space-y-1.5">
         {fighters.map((f) => {
@@ -280,13 +321,17 @@ function Tally({ side, fighters }: { side: Side; fighters: readonly SimpleFighte
           return (
             <li key={f.id}>
               <div className="flex items-baseline justify-between gap-2 text-xs">
-                <span className="truncate font-serif text-ink-900">{f.name}</span>
+                <span className="truncate font-serif text-ink-900">{i18n.givenName(f.name)}</span>
                 <span
                   className={`shrink-0 tabular-nums ${
                     !f.alive ? 'text-blood-700' : f.surrendered ? 'text-ink-500' : 'text-ink-700'
                   }`}
                 >
-                  {!f.alive ? '阵亡' : f.surrendered ? '投降' : `${Math.round(f.hp)}`}
+                  {!f.alive
+                    ? t('battle.state.dead')
+                    : f.surrendered
+                      ? t('battle.state.surrendered')
+                      : `${Math.round(f.hp)}`}
                 </span>
               </div>
               {f.alive && (
@@ -300,7 +345,7 @@ function Tally({ side, fighters }: { side: Side; fighters: readonly SimpleFighte
                 </div>
               )}
               <div className="mt-0.5 text-[10px] text-ink-500">
-                {f.cultureName} · {f.rare}
+                {i18n.culture(f.cultureName)} · {i18n.rare(f.rare)}
               </div>
             </li>
           )

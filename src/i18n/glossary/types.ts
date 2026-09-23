@@ -3,6 +3,7 @@
 // 只翻译显示文本；缺失的条目回落到中文原文。
 
 import type { RareType } from '../../data/rares'
+import type { Genus } from './fighter-names'
 
 type Six = readonly [string, string, string, string, string, string]
 type Seven = readonly [string, string, string, string, string, string, string]
@@ -24,6 +25,13 @@ export interface Glossary {
   chases: Record<string, string>
   /** 人称占位符：key 是占位符名，值是 [男, 女] */
   pronouns: Record<string, readonly [string, string]>
-  /** 非拉丁字母的名字 → 转写 */
+  /** 名（音译）→ 原文拼写。见 glossary/fighter-names.ts */
   names: Record<string, string>
+  /** 姓（意译）→ 本语言里的对应词 */
+  familyNames: Record<string, string>
+  /** 绰号名号（data/nicknames.ts EPITHET_NOUNS）。genus 给德语形容词变格用 */
+  epithetNouns: Record<string, { word: string; genus?: Genus }>
+  /** 绰号定语模板：{noun} = 名号；{e} = 按名号词性变化的形容词词尾（见 epithetEndings） */
+  epithetModifiers: Record<string, string>
+  epithetEndings?: Record<Genus, string>
 }

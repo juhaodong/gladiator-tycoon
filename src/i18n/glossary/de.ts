@@ -1,6 +1,13 @@
 // 游戏数据翻译 —— Deutsch。key 为 data/ 中的中文名。
 // 人称占位符按格变化拆开（{Er}/{sein}/{seinem}/…），见 pronouns。
 
+import {
+  DE_EPITHET_MODIFIERS,
+  DE_EPITHET_NOUNS,
+  DE_FAMILY_NAMES,
+  DE_GIVEN_NAMES,
+  DE_STRONG_ENDING,
+} from './fighter-names'
 import type { Glossary } from './types'
 
 export const deGlossary: Glossary = {
@@ -310,9 +317,11 @@ export const deGlossary: Glossary = {
     ihn: ['ihn', 'sie'],
     ihm: ['ihm', 'ihr'],
   },
-  names: {
-    景元: 'Jingyuan',
-    子奴: 'Zinu',
-    阿胜: 'Asheng',
-  },
+  names: DE_GIVEN_NAMES,
+  familyNames: DE_FAMILY_NAMES,
+  epithetNouns: Object.fromEntries(
+    Object.entries(DE_EPITHET_NOUNS).map(([zh, [word, genus]]) => [zh, { word, genus }]),
+  ),
+  epithetModifiers: DE_EPITHET_MODIFIERS,
+  epithetEndings: DE_STRONG_ENDING,
 }

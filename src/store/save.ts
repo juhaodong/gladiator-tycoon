@@ -39,6 +39,11 @@ interface SaveState {
   save: Save | null
   loading: boolean
   error?: string
+  /**
+   * 原始错误对象。error 只留了中文 message；LudusError 带着结构化 issues，
+   * 界面用 i18n/glossary/ludus.ts 的 ludusErrorText() 按当前语言重拼。
+   */
+  errorCause?: unknown
   /** 最近一只抽到的斗士（招募页用） */
   lastRecruit?: Fighter
   /** 当前战斗会话（战斗页用） */
@@ -112,12 +117,12 @@ export const useSaveStore = create<SaveState>((set, get) => ({
   pendingFallen: [],
 
   async loadFor(ownerId, managerName) {
-    set({ loading: true, error: undefined })
+    set({ loading: true, error: undefined, errorCause: undefined })
     try {
       const save = await saveService.loadOrCreate(ownerId, managerName)
       set({ save, loading: false })
     } catch (e) {
-      set({ loading: false, error: (e as Error).message })
+      set({ loading: false, error: (e as Error).message, errorCause: e })
     }
   },
 
@@ -128,7 +133,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
       const { save: next, fighter } = await recruitService.recruit(save)
       set({ save: next, lastRecruit: fighter })
     } catch (e) {
-      set({ error: (e as Error).message })
+      set({ error: (e as Error).message, errorCause: e })
     }
   },
 
@@ -143,7 +148,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
       const { save: next, fighter } = await recruitService.buy(save, slot)
       set({ save: next, lastRecruit: fighter })
     } catch (e) {
-      set({ error: (e as Error).message })
+      set({ error: (e as Error).message, errorCause: e })
     }
   },
 
@@ -172,7 +177,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
   async advanceDay() {
     const save = get().save
     if (!save || get().advancingDay) return
-    set({ advancingDay: true, error: undefined })
+    set({ advancingDay: true, error: undefined, errorCause: undefined })
     try {
       const { save: next, report } = await saveService.advanceDay(save, () =>
         generateFighter(new Rng(randomSeed())),
@@ -184,7 +189,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
         pendingFallen: [...get().pendingFallen, ...report.lostAbroad],
       })
     } catch (e) {
-      set({ advancingDay: false, error: (e as Error).message })
+      set({ advancingDay: false, error: (e as Error).message, errorCause: e })
     }
   },
 
@@ -200,7 +205,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
       const fresh = await saveService.restart(save.ownerId, save.manager.name)
       set({ save: fresh, loading: false, lastDailyReport: undefined, battleSession: undefined })
     } catch (e) {
-      set({ loading: false, error: (e as Error).message })
+      set({ loading: false, error: (e as Error).message, errorCause: e })
     }
   },
 
@@ -210,7 +215,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     try {
       set({ save: await saveService.repayDebt(save, amount) })
     } catch (e) {
-      set({ error: (e as Error).message })
+      set({ error: (e as Error).message, errorCause: e })
     }
   },
 
@@ -220,7 +225,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     try {
       set({ save: await saveService.expandBarracks(save) })
     } catch (e) {
-      set({ error: (e as Error).message })
+      set({ error: (e as Error).message, errorCause: e })
     }
   },
 
@@ -230,7 +235,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     try {
       set({ save: await saveService.expandEstate(save) })
     } catch (e) {
-      set({ error: (e as Error).message })
+      set({ error: (e as Error).message, errorCause: e })
     }
   },
 
@@ -240,7 +245,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     try {
       set({ save: await saveService.sendExpedition(save, kind, fighterIds) })
     } catch (e) {
-      set({ error: (e as Error).message })
+      set({ error: (e as Error).message, errorCause: e })
     }
   },
 
@@ -250,7 +255,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     try {
       set({ save: await saveService.upgradeFacility(save, key) })
     } catch (e) {
-      set({ error: (e as Error).message })
+      set({ error: (e as Error).message, errorCause: e })
     }
   },
 
@@ -262,7 +267,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
       const { save: next, price } = await saveService.sellToBroker(save, fighterId)
       set({ save: next, lastSale: { name, price } })
     } catch (e) {
-      set({ error: (e as Error).message })
+      set({ error: (e as Error).message, errorCause: e })
     }
   },
 
@@ -272,7 +277,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     try {
       set({ save: await saveService.listOnMarket(save, fighterId, askKey) })
     } catch (e) {
-      set({ error: (e as Error).message })
+      set({ error: (e as Error).message, errorCause: e })
     }
   },
 
@@ -282,7 +287,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     try {
       set({ save: await saveService.unlist(save, fighterId) })
     } catch (e) {
-      set({ error: (e as Error).message })
+      set({ error: (e as Error).message, errorCause: e })
     }
   },
 
@@ -292,7 +297,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     try {
       set({ save: await saveService.retireFighter(save, fighterId) })
     } catch (e) {
-      set({ error: (e as Error).message })
+      set({ error: (e as Error).message, errorCause: e })
     }
   },
 
@@ -308,7 +313,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
       try {
         next = await saveService.holdFuneral(save)
       } catch (e) {
-        set({ error: (e as Error).message })
+        set({ error: (e as Error).message, errorCause: e })
         return
       }
     }
@@ -321,7 +326,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     try {
       set({ save: await saveService.markGuide(save, patch) })
     } catch (e) {
-      set({ error: (e as Error).message })
+      set({ error: (e as Error).message, errorCause: e })
     }
   },
 
@@ -393,9 +398,10 @@ export const useSaveStore = create<SaveState>((set, get) => ({
         set({
           battleSession: { ...cur, running: false },
           error: (e as Error).message,
+          errorCause: e,
         })
       } else {
-        set({ error: (e as Error).message })
+        set({ error: (e as Error).message, errorCause: e })
       }
     }
   },

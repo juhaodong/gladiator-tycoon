@@ -26,10 +26,23 @@ export interface ScheduledMatch {
   dayIndex: number
 }
 
+/** 不能报名的原因种类 —— UI 按它换语言；reasons 里的中文句子与之一一对应 */
+export type EligibilityCode = 'played' | 'influence' | 'prestige' | 'socialStatus' | 'squad'
+
+export interface EligibilityReason {
+  code: EligibilityCode
+  /** 需要多少（played 没有） */
+  need?: number
+  /** 现有多少（played 没有） */
+  have?: number
+}
+
 export interface MatchEligibility {
   ok: boolean
   /** 不能报名的原因，逐条列给玩家看 */
   reasons: readonly string[]
+  /** 与 reasons 逐条对应的结构化版本（多语言显示用） */
+  details: readonly EligibilityReason[]
 }
 
 /** 赛季内的第几天（1..SEASON_DAYS）。 */
@@ -120,23 +133,31 @@ export function checkEligibility(
   away?: ReadonlySet<string>,
 ): MatchEligibility {
   const reasons: string[] = []
+  const details: EligibilityReason[] = []
   const r = match.def.requires
 
-  if (playedIds.includes(match.id)) reasons.push('今日这场已经打过了')
+  if (playedIds.includes(match.id)) {
+    reasons.push('今日这场已经打过了')
+    details.push({ code: 'played' })
+  }
   if (r.influence !== undefined && manager.influence < r.influence) {
     reasons.push(`影响力需 ${r.influence}（现有 ${manager.influence}）`)
+    details.push({ code: 'influence', need: r.influence, have: manager.influence })
   }
   if (r.prestige !== undefined && manager.prestige < r.prestige) {
     reasons.push(`声望需 ${r.prestige}（现有 ${manager.prestige}）`)
+    details.push({ code: 'prestige', need: r.prestige, have: manager.prestige })
   }
   if (r.socialStatus !== undefined && manager.socialStatus < r.socialStatus) {
     reasons.push(`社会地位需 ${r.socialStatus} 级（现为 ${manager.socialStatus} 级）`)
+    details.push({ code: 'socialStatus', need: r.socialStatus, have: manager.socialStatus })
   }
 
   const available = deployable(roster, listings, away)
   if (available.length < match.def.squadSize) {
     reasons.push(`需派 ${match.def.squadSize} 人出战（可用 ${available.length} 人）`)
+    details.push({ code: 'squad', need: match.def.squadSize, have: available.length })
   }
 
-  return { ok: reasons.length === 0, reasons }
+  return { ok: reasons.length === 0, reasons, details }
 }

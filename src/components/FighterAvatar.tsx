@@ -4,6 +4,7 @@
 import { useMemo } from 'react'
 
 import { portraitOf, type Portrait } from '../domain/avatar/portrait'
+import { useI18n } from '../hooks/useI18n'
 import type { Fighter } from '../models/Fighter'
 
 interface Props {
@@ -33,8 +34,9 @@ export function FighterAvatar({
   title,
 }: Props) {
   const p = useMemo(() => portrait ?? (fighter ? portraitOf(fighter) : null), [portrait, fighter])
+  const i18n = useI18n()
   if (!p) return null
-  const name = label ?? (fighter ? `${fighter.name}·${fighter.familyName}` : '斗士')
+  const name = label ?? (fighter ? i18n.fullName(fighter) : i18n.t('fighter.fallbackName'))
   const radius = shape === 'circle' ? '9999px' : '4px'
 
   return (
