@@ -3,7 +3,7 @@
 
 import type { Locale } from '../locales'
 
-export type ArenaKind = 'tournament' | 'progression'
+export type ArenaKind = 'tournament' | 'progression' | 'audience'
 
 /**
  * 翻译一条经营主界面数据。id 是 data/ 里的键（英文 key 或中文名，视表而定），
