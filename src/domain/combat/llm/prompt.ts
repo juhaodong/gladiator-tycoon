@@ -132,9 +132,18 @@ export function buildUserMessage(
     .map((t) => `(${t.pos[0]},${t.pos[1]}) cost ${t.cost}`)
     .join(' / ')
 
+  // 把身上挂着的增减原样告诉 LLM —— 它得知道自己现在是不是被强化/削弱了
   const buffStr =
-    self.buffs.length > 0
-      ? `buffs: ${self.buffs.map((b) => `${b.name}(+${b.effect})`).join(', ')}`
+    self.modifiers.length > 0
+      ? `buffs: ${self.modifiers
+          .map((m) => {
+            const parts: string[] = []
+            if (m.props) parts.push(`属性${m.props > 0 ? '+' : ''}${m.props}`)
+            if (m.move) parts.push(`移动${m.move > 0 ? '+' : ''}${m.move}`)
+            if (m.damageMult && m.damageMult !== 1) parts.push(`伤害×${m.damageMult}`)
+            return `${m.source}(${parts.join(' ') || '—'})`
+          })
+          .join(', ')}`
       : ''
 
   const stateLines: string[] = []

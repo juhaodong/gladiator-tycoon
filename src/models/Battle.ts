@@ -79,6 +79,19 @@ export type BattleEvent =
       /** 中文日志文本（规范版本，也喂给 LLM） */
       text: string
       params?: SkillTextParams
+      /**
+       * 这次触发挂上去的属性增减（如果有）。
+       * UI 靠它还原「他身上现在有什么」—— 事件流是回放的唯一真相来源，
+       * 不带上的话界面永远算不出实时属性。
+       */
+      modifier?: {
+        target: string
+        source: string
+        props?: number
+        move?: number
+        damageMult?: number
+        roundsLeft?: number
+      }
     }
   | {
       type: 'state-change'
@@ -93,6 +106,8 @@ export type BattleEvent =
       toWeapon: string
       ammo?: number
       shieldHp?: number
+      /** 不是主动换的，是被迫丢了手里的家伙（擒抱、缴械） */
+      dropped?: boolean
     }
   | { type: 'weapon-state'; fighterId: string; ammo?: number; shieldHp?: number }
   | { type: 'death'; fighterId: string }
@@ -111,6 +126,23 @@ export interface BattleResult {
   injured: string[]
   mvpId?: string
   totalTurns: number
+}
+
+/**
+ * 一名阵亡斗士的完整档案 + 死因。战后从存档里移除之前先抄一份出来，
+ * 讣告要靠它 —— 人已经不在 save.fighters 里了。详见 docs/06 §4.3。
+ */
+export interface FallenFighter {
+  fighter: Fighter
+  /** 死在第几日 */
+  dayIndex: number
+  killerName?: string
+  weapon?: string
+  skillName?: string
+  /** 致命一击那一句战斗纪事 */
+  fatalLine?: string
+  /** 玩家是否已经为 ta 办过身后事 */
+  buried?: boolean
 }
 
 export interface BattleReplay {

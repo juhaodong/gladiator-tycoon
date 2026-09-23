@@ -1,9 +1,8 @@
 import { useEffect } from 'react'
 
 import { Button } from './components/Button'
-import { useI18n } from './hooks/useI18n'
 import { BattlePage } from './pages/BattlePage'
-import { BattleSetupPage } from './pages/BattleSetupPage'
+import { CalendarPage } from './pages/CalendarPage'
 import { CollectionPage } from './pages/CollectionPage'
 import { FighterDetailPage } from './pages/FighterDetailPage'
 import { HomePage } from './pages/HomePage'
@@ -22,8 +21,6 @@ export default function App() {
   const saveLoading = useSaveStore((s) => s.loading)
   const saveError = useSaveStore((s) => s.error)
   const page = useUIStore((s) => s.page)
-  const { t } = useI18n()
-  const anonName = t('app.anonManager')
 
   useEffect(() => {
     return initAuth()
@@ -31,16 +28,14 @@ export default function App() {
 
   useEffect(() => {
     if (user && !save && !saveLoading && !saveError) {
-      const managerName = user.displayName ?? user.email ?? anonName
+      const managerName = user.displayName ?? user.email ?? '匿名经理'
       void loadFor(user.uid, managerName)
     }
-  }, [user, save, saveLoading, saveError, loadFor, anonName])
+  }, [user, save, saveLoading, saveError, loadFor])
 
   if (authLoading) {
     return (
-      <main className="flex min-h-screen items-center justify-center text-stone-400">
-        {t('common.loading')}
-      </main>
+      <main className="flex min-h-screen items-center justify-center text-stone-400">加载中……</main>
     )
   }
 
@@ -49,15 +44,15 @@ export default function App() {
   if (saveError && !save) {
     return (
       <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-6 text-center">
-        <p className="mb-2 text-blood-600">{t('app.saveLoadFailed')}</p>
+        <p className="mb-2 text-blood-600">存档拉取失败</p>
         <p className="mb-4 font-mono text-xs text-stone-400">{saveError}</p>
         <Button
           onClick={() => {
-            const managerName = user.displayName ?? user.email ?? anonName
+            const managerName = user.displayName ?? user.email ?? '匿名经理'
             void loadFor(user.uid, managerName)
           }}
         >
-          {t('common.retry')}
+          重试
         </Button>
       </main>
     )
@@ -66,7 +61,7 @@ export default function App() {
   if (!save) {
     return (
       <main className="flex min-h-screen items-center justify-center text-stone-400">
-        {t('app.loadingSave')}
+        正在拉取存档……
       </main>
     )
   }
@@ -80,10 +75,10 @@ export default function App() {
       return <CollectionPage />
     case 'fighter-detail':
       return <FighterDetailPage />
-    case 'battle-setup':
-      return <BattleSetupPage />
     case 'battle':
       return <BattlePage />
+    case 'calendar':
+      return <CalendarPage />
     default:
       return <HomePage />
   }

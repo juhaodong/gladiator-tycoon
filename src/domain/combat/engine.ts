@@ -2,13 +2,15 @@
 // 引擎纯函数 + 异步 — 给定相同 seed + 规则型 Strategist 100% 复盘。
 
 import { GAME_CONSTANTS } from '../../data/constants'
+import { moveMaxOf, tickModifiers } from './stats'
 import { WEAPONS } from '../../data/weapons'
 import type { Fighter } from '../../models/Fighter'
-import type { BattleEvent, BattleResult, Side } from '../../models/Battle'
+import type { BattleEvent, BattleResult, Pos, Side } from '../../models/Battle'
 import { Rng } from '../rng'
 import { chebyshev, occupiedSet, posKey } from './grid'
 import { resolveAttack } from './resolver'
 import { adjustStamina, setStamina } from './stamina'
+import { arenaWalls } from './shape'
 import { trySkillsAtTiming } from './skills'
 import { fallbackDecide, isLegalAction, makeRuleBasedStrategist } from './ai'
 import type {
@@ -45,7 +47,13 @@ export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput>
     height: input.config?.height ?? GAME_CONSTANTS.GRID_SIZE_DEFAULT[1],
     roundLimit: input.config?.roundLimit ?? GAME_CONSTANTS.ROUND_LIMIT_DAILY,
     seed: input.seed,
-    walls: input.config?.walls ?? [],
+    // 不传就按沙地形状削：可站区域贴合底图那块圆角沙地，四角是石墙
+    walls:
+      input.config?.walls ??
+      arenaWalls(
+        input.config?.width ?? GAME_CONSTANTS.GRID_SIZE_DEFAULT[0],
+        input.config?.height ?? GAME_CONSTANTS.GRID_SIZE_DEFAULT[1],
+      ),
   }
 
   const rng = new Rng(input.seed)
@@ -122,7 +130,8 @@ export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput>
     for (const f of fighters) {
       if (f.alive && !f.surrendered) {
         setStamina(f, f.st + GAME_CONSTANTS.STAMINA_RECOVERY_PER_ROUND, ctx.events)
-        f.movePointsRemaining = f.movePointsMax
+        f.movePointsRemaining = moveMaxOf(f)
+        tickModifiers(f)
       }
     }
 
@@ -242,7 +251,8 @@ async function runTurn(
       const dy = Math.abs(to[1] - from[1])
       const straight = Math.abs(dx - dy)
       const diag = Math.min(dx, dy)
-      const cost = straight * GAME_CONSTANTS.MOVE_COST_STRAIGHT + diag * GAME_CONSTANTS.MOVE_COST_DIAGONAL
+      const cost =
+        straight * GAME_CONSTANTS.MOVE_COST_STRAIGHT + diag * GAME_CONSTANTS.MOVE_COST_DIAGONAL
       if (cost > self.movePointsRemaining) {
         // 决策非法（理论上规则型不会，但兜底）
         break
@@ -292,15 +302,28 @@ function events(ctx: BattleContext): BattleEvent[] {
 
 // ============ 初始化 / 结束 ============
 
-function initFighterState(f: Fighter, side: Side): FighterBattleState {
+/**
+ * 入场时的衍生值。docs/02 §4。
+ *
+ * 单独导出是因为 **UI 在 battle-begin 到达之前也要画血条**。
+ * 让页面自己抄一遍公式的话必然会漂 —— 之前战斗页就抄成了 `体质 × 20`，
+ * 和这里的算法根本不是一回事。
+ */
+export function deriveVitals(f: Fighter) {
   const con = f.properties[0]
   const wil = f.properties[5]
   const agi = f.properties[1]
   const wilCoef = 1 - (20 - wil) / 100
-  const maxHp = Math.round((200 + con * 10) * wilCoef)
-  const maxSt = Math.round((30 + con * 3) * wilCoef)
-  const baseAttack = con * 2 + agi * 0.5
-  const movePoints = 6 + agi
+  return {
+    maxHp: Math.round((200 + con * 10) * wilCoef),
+    maxSt: Math.round((30 + con * 3) * wilCoef),
+    baseAttack: con * 2 + agi * 0.5,
+    movePoints: 6 + agi,
+  }
+}
+
+function initFighterState(f: Fighter, side: Side): FighterBattleState {
+  const { maxHp, maxSt, movePoints } = deriveVitals(f)
 
   const wDef = WEAPONS[f.preferredWeapon]
   const weapon: WeaponState = {
@@ -346,12 +369,10 @@ function initFighterState(f: Fighter, side: Side): FighterBattleState {
     maxHp,
     st: maxSt,
     maxSt,
-    baseAttack,
-    movePointsMax: movePoints,
     movePointsRemaining: movePoints,
     weapon,
     secondWeapon,
-    buffs: [],
+    modifiers: [],
     combo: 0,
     stun: false,
     skip: false,
@@ -381,14 +402,43 @@ function placeFighters(
   rng: Rng,
 ): void {
   const used = new Set<string>()
-  const blueCols = [0, 1, 2, 3, 4]
-  const redCols = [cfg.width - 5, cfg.width - 4, cfg.width - 3, cfg.width - 2, cfg.width - 1]
 
-  function place(team: FighterBattleState[], cols: number[]) {
+  // 出场带宽度按场地推：两边各留一条，中间**至少空出 STARTING_GAP_TILES 格**。
+  //
+  // 原来两边都写死 5 列，12 宽的小场地上就成了「蓝 0-4、红 7-11」——
+  // 最近处只隔 3 格，近战一个回合就贴上来了，弓箭手连一箭都放不出。
+  // GAME_CONSTANTS.STARTING_GAP_TILES 一直定义着却没人用，就是为了这件事。
+  const gap = GAME_CONSTANTS.STARTING_GAP_TILES
+  const band = Math.max(1, Math.min(5, Math.floor((cfg.width - gap) / 2)))
+
+  // 沙地是圆角的（见 domain/combat/shape.ts），最外侧那几列只有中间几行能站。
+  // 所以出场带不能只按列数取 —— 得先把带内**真正能站的格子**列出来，
+  // 数量不够就一列一列往中间放宽，直到装得下这一队。
+  const walls = new Set((cfg.walls ?? []).map((w) => `${w[0]},${w[1]}`))
+  function legalCells(colsOf: (n: number) => number[], need: number): Pos[] {
+    for (let width = band; width <= cfg.width; width++) {
+      const cells: Pos[] = []
+      for (const c of colsOf(width)) {
+        for (let r = 0; r < cfg.height; r++) {
+          if (!walls.has(`${c},${r}`)) cells.push([c, r])
+        }
+      }
+      if (cells.length >= need) return cells
+    }
+    // 兜底：整块沙地
+    const all: Pos[] = []
+    for (let c = 0; c < cfg.width; c++) {
+      for (let r = 0; r < cfg.height; r++) {
+        if (!walls.has(`${c},${r}`)) all.push([c, r])
+      }
+    }
+    return all
+  }
+
+  function place(team: FighterBattleState[], cells: Pos[]) {
     for (const f of team) {
       for (let tries = 0; tries < 200; tries++) {
-        const c = cols[rng.int(0, cols.length - 1)]
-        const r = rng.int(0, cfg.height - 1)
+        const [c, r] = cells[rng.int(0, cells.length - 1)]
         const k = `${c},${r}`
         if (!used.has(k)) {
           used.add(k)
@@ -399,8 +449,14 @@ function placeFighters(
     }
   }
 
-  place(blue, blueCols)
-  place(red, redCols)
+  place(
+    blue,
+    legalCells((n) => Array.from({ length: n }, (_, i) => i), blue.length),
+  )
+  place(
+    red,
+    legalCells((n) => Array.from({ length: n }, (_, i) => cfg.width - 1 - i), red.length),
+  )
 }
 
 function isOver(fighters: readonly FighterBattleState[]): boolean {

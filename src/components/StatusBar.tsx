@@ -1,0 +1,224 @@
+// 顶栏：四项资源 + 一个登出。
+//
+// 上一版是四个「小标签 + 数字」并排，四项长得一模一样 ——
+// 钱、名声、人脉、粮食在视觉上没有任何区别，扫一眼只看得到「四个数」。
+// 现在每一项配一枚罗马味的刻纹（钱币 / 桂冠 / 神庙柱 / 双耳瓶），
+// 中间用青铜细线断开，这样才能不读字就认出哪个是哪个。
+//
+// 登出从数字堆里挪出去了 —— 它不是一项资源，跟金币并排是分类错误。
+// 现在是最右边一枚独立的小图标，隔着一道竖线。
+//
+// 配色的一条铁律：**深色 HUD 上的次要文字用 ink-300，绝不用 ink-500。**
+// ink-* 是给羊皮纸用的墨色调色板，ink-500 (#7a6244) 压在 sand-950 (#14100c)
+// 上根本读不出来 —— 何况这些标签只有 9px。字越小越需要对比度，不是越不需要。
+
+import type { ReactNode } from 'react'
+
+interface Props {
+  gold: number
+  prestige: number
+  influence: number
+  lifestock: number
+  /** 距下一级社会地位还差多少声望；已顶格则为 null */
+  toNextStatus: number | null
+  email?: string
+  onSignOut: () => void
+  /** 点金币开账本 —— 顶栏报的是余额，账本报的是流速 */
+  onOpenLedger: () => void
+}
+
+/** 生活用品低于这个数就开始示警。低于 0 就是已经在借钱买粮了。 */
+const LIFESTOCK_WARN = 60
+
+export function StatusBar({
+  gold,
+  prestige,
+  influence,
+  lifestock,
+  toNextStatus,
+  email,
+  onSignOut,
+  onOpenLedger,
+}: Props) {
+  const lowStock = lifestock < LIFESTOCK_WARN
+
+  return (
+    <div className="absolute right-5 top-5 z-20 flex items-stretch rounded-sm border border-bronze-600/50 bg-sand-800/92 shadow-[0_8px_28px_-10px_rgba(0,0,0,.9)] backdrop-blur-sm">
+      <Cell
+        label="金币"
+        value={gold}
+        glyph={<CoinGlyph />}
+        accent="text-bronze-400"
+        title="点开账本：钱往哪儿去了、今天还能进多少、还能撑几天。"
+        onClick={onOpenLedger}
+      />
+      <Divider />
+      <Cell
+        label="声望"
+        value={prestige}
+        glyph={<WreathGlyph />}
+        sub={toNextStatus === null ? '已顶格' : `再 ${toNextStatus} 升级`}
+        title={
+          toNextStatus === null
+            ? '声望已到顶格，社会地位不会再涨。'
+            : `再攒 ${toNextStatus} 点声望就升一级社会地位。`
+        }
+      />
+      <Divider />
+      <Cell
+        label="影响力"
+        value={influence}
+        glyph={<ColumnGlyph />}
+        title="人脉。高档次的赛事按影响力设门槛。"
+      />
+      <Divider />
+      <Cell
+        label="生活用品"
+        value={lifestock}
+        glyph={<AmphoraGlyph />}
+        accent={lowStock ? 'text-blood-400' : undefined}
+        sub={lifestock < 0 ? '已见底' : lowStock ? '快没了' : undefined}
+        subTone={lowStock ? 'text-blood-400' : undefined}
+        title={
+          lifestock < 0
+            ? '仓里空了 —— 收工时会自动花金币补货，金币不够就得借高利贷。'
+            : '斗士每天的口粮。空了会自动采购，每份 5 金币。'
+        }
+      />
+
+      <Divider />
+      <button
+        onClick={onSignOut}
+        title={email ? `登出 ${email}` : '登出'}
+        aria-label="登出"
+        className="grid place-items-center px-3 text-ink-300 transition hover:text-bronze-400"
+      >
+        <PowerGlyph />
+      </button>
+    </div>
+  )
+}
+
+function Divider() {
+  return <span className="my-2 w-px bg-bronze-600/45" />
+}
+
+function Cell({
+  label,
+  value,
+  glyph,
+  accent = 'text-parchment-100',
+  sub,
+  subTone = 'text-ink-300',
+  title,
+  onClick,
+}: {
+  label: string
+  value: number
+  glyph: ReactNode
+  accent?: string
+  sub?: string
+  subTone?: string
+  title: string
+  onClick?: () => void
+}) {
+  // 能点的那格给一个明确的可点样式；不能点的保持 div，
+  // 免得整条栏看上去哪儿都能按，按下去又没反应。
+  const Tag = onClick ? 'button' : 'div'
+  return (
+    // 四格等宽：数字长度天天在变，不定宽的话整条栏会左右抽搐
+    <Tag
+      onClick={onClick}
+      className={`w-[6.75rem] px-3 py-2 text-right leading-tight ${
+        onClick ? 'transition hover:bg-bronze-600/15' : ''
+      }`}
+      title={title}
+    >
+      <div className="text-[10px] tracking-[0.16em] text-parchment-200/80">{label}</div>
+      <div className={`mt-0.5 flex items-center justify-end gap-1.5 ${accent}`}>
+        <span className="shrink-0">{glyph}</span>
+        <span className="font-serif text-xl tabular-nums drop-shadow-[0_1px_4px_rgba(0,0,0,.9)]">
+          {value.toLocaleString()}
+        </span>
+      </div>
+      {/* 占位保高：只有两格有副标题，不留位置的话那两格会比另外两格矮一截 */}
+      <div className={`h-[14px] text-[10px] ${subTone}`}>{sub ?? ''}</div>
+    </Tag>
+  )
+}
+
+// ── 刻纹 ──────────────────────────────────────
+// 全部 16×16，吃 currentColor。没有图标库（CLAUDE.md 里禁了），所以手画。
+//
+// 走了两版弯路，记下来免得再走一遍：
+//   一版画细描边，14px 上桂冠糊成「∪」、神庙柱糊成「Ⅱ」；
+//   二版放大到 16px、砍掉笔画，仍然糊 —— 因为 1.7px 的描边在 16px 的画布上
+//   本身就占了十分之一，笔画之间根本留不出空隙。
+// 结论：**这个尺寸下用实心剪影，不用描边。** 实心形状只靠轮廓就能认，
+// 不依赖内部细节，16px 也立得住。
+
+const S = { width: 16, height: 16, viewBox: '0 0 24 24' }
+
+/** 钱币：实心圆挖一个内圈（evenodd）。 */
+function CoinGlyph() {
+  return (
+    <svg {...S} aria-hidden="true">
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zm0 5.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"
+      />
+    </svg>
+  )
+}
+
+/** 桂冠：两片对开的叶瓣。剪影本身就是叶子的形状，不靠内部刻线。 */
+function WreathGlyph() {
+  return (
+    <svg {...S} aria-hidden="true">
+      <path fill="currentColor" d="M11.2 21.4C4.8 18.2 3 11.2 6.4 3.2c3.2 3 4.4 9 4.8 18.2z" />
+      <path fill="currentColor" d="M12.8 21.4c6.4-3.2 8.2-10.2 4.8-18.2-3.2 3-4.4 9-4.8 18.2z" />
+    </svg>
+  )
+}
+
+/** 神庙柱：柱头、柱身、柱础三块实心。 */
+function ColumnGlyph() {
+  return (
+    <svg {...S} aria-hidden="true">
+      <rect x="2.5" y="3" width="19" height="3.6" rx="1.2" fill="currentColor" />
+      <rect x="8.6" y="6.6" width="6.8" height="10.8" fill="currentColor" />
+      <rect x="2.5" y="17.4" width="19" height="3.6" rx="1.2" fill="currentColor" />
+    </svg>
+  )
+}
+
+/** 双耳瓶：细颈、圆肚，两只耳挂在肩上。 */
+function AmphoraGlyph() {
+  return (
+    <svg {...S} aria-hidden="true">
+      <path
+        fill="currentColor"
+        d="M9.2 2.4h5.6v3.2c3.2 1.6 5.2 4.7 5.2 8.2a8 8 0 0 1-16 0c0-3.5 2-6.6 5.2-8.2V2.4z"
+      />
+      <path
+        fill="currentColor"
+        d="M8.6 5.6 4.4 8.2a1.1 1.1 0 0 0 1.2 1.9l3.6-2.2zM15.4 5.6l4.2 2.6a1.1 1.1 0 0 1-1.2 1.9l-3.6-2.2z"
+      />
+    </svg>
+  )
+}
+
+/** 登出。这个是通用图标，描边反而更好认，就留着描边。 */
+function PowerGlyph() {
+  return (
+    <svg {...S} fill="none" aria-hidden="true">
+      <path
+        d="M12 3.5v8M6.5 7a8 8 0 1 0 11 0"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}

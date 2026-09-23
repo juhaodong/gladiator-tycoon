@@ -2,9 +2,14 @@ import { create } from 'zustand'
 
 import type { Fighter, StrategistType } from '../models/Fighter'
 import type { Save, SaveSettings } from '../models/Save'
-import { battleService, recruitService, saveService } from '../services'
-import type { BattleReplay, BattleEvent, BattleResult } from '../models/Battle'
+import { battleService, matchService, recruitService, saveService } from '../services'
+import type { BattleReplay, BattleEvent, BattleResult, FallenFighter } from '../models/Battle'
 import { generateFighter } from '../domain/fighter/generate'
+import type { BattleSettlement, DailyReport, MarketSlot } from '../domain/progression'
+import type { MatchPlan } from '../models/Match'
+import type { AskKey } from '../data/roster'
+import type { ExpeditionKind } from '../data/expeditions'
+import type { FacilityKey } from '../data/facilities'
 import { Rng, randomSeed } from '../domain/rng'
 import { LLM_REPLY_LANGUAGE } from '../i18n'
 import { useLocaleStore } from './locale'
@@ -15,6 +20,14 @@ interface BattleSession {
   result?: BattleResult
   /** 完成后才 set */
   replay?: BattleReplay
+  /** 战利品清单（奖金 / 声望 / 门票 / 观众），结算 modal 用 */
+  settlement?: BattleSettlement
+  /** 本场的筹办方案 —— 看台要它的到场人数、票价、主客场 */
+  plan: MatchPlan
+  /** 观众入场情绪，看台 UI 从它起算 */
+  startMood: number
+  /** 本场打上去的社会地位新等级；没升级则 undefined */
+  statusUp?: number
   /** 蓝/红方原始 roster — 用于 BattlePage 即使战斗未结束也能渲染初始状态 */
   blueRoster: readonly Fighter[]
   redRoster: readonly Fighter[]
@@ -30,30 +43,73 @@ interface SaveState {
   lastRecruit?: Fighter
   /** 当前战斗会话（战斗页用） */
   battleSession?: BattleSession
+  /** 最近一次"收工"的当日简报（主页用，点掉即消失） */
+  lastDailyReport?: DailyReport
+  /**
+   * 待办的讣告队列。**战斗阵亡与远征阵亡共用这一个** ——
+   * 它原本挂在 battleSession 上，于是日推进里死掉的人够不着它，
+   * 远征只能在简报里报个名字。死在墙外和死在沙地上一样值得一封信。
+   * 见 docs/99 §7.22。
+   */
+  pendingFallen: readonly FallenFighter[]
+  /** 日推进正在写盘 */
+  advancingDay: boolean
 
   loadFor(ownerId: string, managerName: string): Promise<void>
   recruit(): Promise<void>
   clearLastRecruit(): void
+  /** 从奴隶市场买下一个看得见的人 */
+  buyFromMarket(slot: MarketSlot): Promise<void>
 
   setStrategist(fighterId: string, type: StrategistType): Promise<void>
   setSettings(patch: Partial<SaveSettings>): Promise<void>
   grantGold(amount: number): Promise<void>
 
-  /** 派多名己方斗士开打，红方按相同人数随机生成 */
-  startMatch(blueIds: readonly string[]): Promise<void>
-  clearBattle(): void
-}
+  /** 收工进入下一日 */
+  advanceDay(): Promise<void>
+  clearDailyReport(): void
 
-function makeNpcRoster(seed: number, count: number): Fighter[] {
-  const rng = new Rng(seed)
-  const npcs: Fighter[] = []
-  for (let i = 0; i < count; i++) npcs.push(generateFighter(rng))
-  return npcs
+  /** 还高利贷。给多少还多少。 */
+  repayDebt(amount: number): Promise<void>
+  /** 破产之后抹档重开 */
+  restart(): Promise<void>
+
+  /** 为讣告队列里的第一位办葬礼 / 草草处理，两者都会把 ta 移出队列 */
+  buryFallen(withFuneral: boolean): Promise<void>
+
+  /** 扩建宿舍 */
+  expandBarracks(): Promise<void>
+  /** 扩建庄园 */
+  expandEstate(): Promise<void>
+  /** 派一支队伍出远门 */
+  sendExpedition(kind: ExpeditionKind, fighterIds: readonly string[]): Promise<void>
+  /** 建 / 升一处设施 */
+  upgradeFacility(key: FacilityKey): Promise<void>
+  /** 卖给中介：当日成交，价低 */
+  sellToBroker(fighterId: string): Promise<void>
+  /** 挂到奴隶市场 */
+  listOnMarket(fighterId: string, askKey: AskKey): Promise<void>
+  /** 撤牌 */
+  unlist(fighterId: string): Promise<void>
+  /** 退役：不给钱，但立刻腾床 */
+  retireFighter(fighterId: string): Promise<void>
+  /** 最近一次卖人拿到多少钱，UI 闪一下 */
+  lastSale?: { name: string; price: number }
+  clearLastSale(): void
+
+  /** 引导：开场信看过了 / 单子收起了。落存档，跟着账号走。 */
+  markGuide(patch: { letterSeen?: boolean; dismissed?: boolean }): Promise<void>
+
+  /** 按报名/自办时定死的方案开赛（对手、票价、到场人数都已在 plan 里）。 */
+  startMatch(plan: MatchPlan): Promise<void>
+  clearBattle(): void
 }
 
 export const useSaveStore = create<SaveState>((set, get) => ({
   save: null,
   loading: false,
+  advancingDay: false,
+  pendingFallen: [],
 
   async loadFor(ownerId, managerName) {
     set({ loading: true, error: undefined })
@@ -80,6 +136,17 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     set({ lastRecruit: undefined })
   },
 
+  async buyFromMarket(slot) {
+    const save = get().save
+    if (!save) return
+    try {
+      const { save: next, fighter } = await recruitService.buy(save, slot)
+      set({ save: next, lastRecruit: fighter })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
   async setStrategist(fighterId, type) {
     const save = get().save
     if (!save) return
@@ -102,19 +169,176 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     set({ save: next })
   },
 
-  async startMatch(blueIds) {
+  async advanceDay() {
     const save = get().save
-    if (!save || blueIds.length === 0) return
-    const seed = randomSeed()
-    const red = makeNpcRoster(seed, blueIds.length)
-    const blueRoster = save.fighters.filter((f) => blueIds.includes(f.id))
+    if (!save || get().advancingDay) return
+    set({ advancingDay: true, error: undefined })
+    try {
+      const { save: next, report } = await saveService.advanceDay(save, () =>
+        generateFighter(new Rng(randomSeed())),
+      )
+      set({
+        save: next,
+        lastDailyReport: report,
+        advancingDay: false,
+        pendingFallen: [...get().pendingFallen, ...report.lostAbroad],
+      })
+    } catch (e) {
+      set({ advancingDay: false, error: (e as Error).message })
+    }
+  },
+
+  clearDailyReport() {
+    set({ lastDailyReport: undefined })
+  },
+
+  async restart() {
+    const save = get().save
+    if (!save) return
+    set({ loading: true })
+    try {
+      const fresh = await saveService.restart(save.ownerId, save.manager.name)
+      set({ save: fresh, loading: false, lastDailyReport: undefined, battleSession: undefined })
+    } catch (e) {
+      set({ loading: false, error: (e as Error).message })
+    }
+  },
+
+  async repayDebt(amount) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.repayDebt(save, amount) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async expandBarracks() {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.expandBarracks(save) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async expandEstate() {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.expandEstate(save) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async sendExpedition(kind, fighterIds) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.sendExpedition(save, kind, fighterIds) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async upgradeFacility(key) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.upgradeFacility(save, key) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async sellToBroker(fighterId) {
+    const save = get().save
+    if (!save) return
+    const name = save.fighters.find((f) => f.id === fighterId)?.name ?? '某人'
+    try {
+      const { save: next, price } = await saveService.sellToBroker(save, fighterId)
+      set({ save: next, lastSale: { name, price } })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async listOnMarket(fighterId, askKey) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.listOnMarket(save, fighterId, askKey) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async unlist(fighterId) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.unlist(save, fighterId) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async retireFighter(fighterId) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.retireFighter(save, fighterId) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  clearLastSale() {
+    set({ lastSale: undefined })
+  },
+
+  async buryFallen(withFuneral) {
+    const { save, pendingFallen } = get()
+    if (!save || pendingFallen.length === 0) return
+    let next = save
+    if (withFuneral) {
+      try {
+        next = await saveService.holdFuneral(save)
+      } catch (e) {
+        set({ error: (e as Error).message })
+        return
+      }
+    }
+    set({ save: next, pendingFallen: pendingFallen.slice(1) })
+  },
+
+  async markGuide(patch) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.markGuide(save, patch) })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+
+  async startMatch(plan) {
+    const save = get().save
+    if (!save || plan.blueIds.length === 0) return
+    const blueRoster = save.fighters.filter((f) => plan.blueIds.includes(f.id))
+    const startMood = matchService.startMood(save, plan.ticket)
 
     // 立即 set 一个空 session — UI 切到 battle 页就能看见双方上场动画 + 等待提示
     set({
       battleSession: {
         events: [],
+        plan,
+        startMood,
         blueRoster,
-        redRoster: red,
+        redRoster: plan.redRoster,
         running: true,
       },
     })
@@ -133,11 +357,13 @@ export const useSaveStore = create<SaveState>((set, get) => ({
         save: nextSave,
         output,
         replay,
+        settlement,
+        statusUp,
+        fallen,
       } = await battleService.start({
         save,
-        blueIds,
-        redRoster: red,
-        seed,
+        plan,
+        startMood,
         onEvent,
         replyLanguage: LLM_REPLY_LANGUAGE[useLocaleStore.getState().locale],
       })
@@ -151,8 +377,12 @@ export const useSaveStore = create<SaveState>((set, get) => ({
             events: output.events,
             result: output.result,
             replay,
+            settlement,
+            statusUp,
             running: false,
           },
+          // 讣告进全局队列 —— 和远征阵亡共用同一条
+          pendingFallen: [...get().pendingFallen, ...fallen],
         })
       } else {
         set({ save: nextSave })

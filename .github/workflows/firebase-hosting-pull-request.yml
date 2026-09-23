@@ -1,0 +1,73 @@
+# 每个 PR 开一条 preview channel，并把链接贴成 PR 评论。
+#
+# 认证同样走 Workload Identity Federation，没有长期密钥。
+# preview 域名（gladiator-tycoon-jhd--pr-N-xxxx.web.app）会被 Firebase
+# 自动加进 Auth 授权域名，所以预览站上的 Google 登录开箱可用。
+#
+# fork 来的 PR 直接跳过：它拿不到 id-token 权限，跑了也只是红叉。
+
+name: 部署 PR 预览（Firebase Hosting）
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write # 贴预览链接的评论
+
+jobs:
+  build_and_preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx tsc --noEmit -p tsconfig.app.json
+      - run: npm run lint
+      - run: npm run test:run
+
+      - run: npm run build
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/613785644331/locations/global/workloadIdentityPools/github/providers/github
+          service_account: github-deployer@gladiator-tycoon-jhd.iam.gserviceaccount.com
+
+      - name: 开一条预览
+        id: preview
+        run: |
+          npx --yes firebase-tools@15 hosting:channel:deploy "pr-${{ github.event.number }}" \
+            --project gladiator-tycoon-jhd --expires 7d --json > channel.json
+          echo "url=$(jq -r '.result[].url' channel.json)" >> "$GITHUB_OUTPUT"
+          echo "expire=$(jq -r '.result[].expireTime' channel.json)" >> "$GITHUB_OUTPUT"
+
+      - name: 把链接贴到 PR 上
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          URL: ${{ steps.preview.outputs.url }}
+          EXPIRE: ${{ steps.preview.outputs.expire }}
+        run: |
+          BODY=$(printf '🏟️ **预览站已就绪** — %s\n\n提交 `%s` · %s 过期。预览站的 Google 登录可以直接用。' \
+            "$URL" "${GITHUB_SHA:0:7}" "$EXPIRE")
+          # 同一个 PR 反复推送时改上一条评论，不刷屏
+          gh pr comment "${{ github.event.number }}" --edit-last --body "$BODY" \
+            || gh pr comment "${{ github.event.number }}" --body "$BODY"
+
+      - name: 记一笔
+        run: echo "预览 → ${{ steps.preview.outputs.url }}" >> "$GITHUB_STEP_SUMMARY"

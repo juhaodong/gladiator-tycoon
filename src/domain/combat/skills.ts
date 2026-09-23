@@ -2,10 +2,12 @@
 // MVP 实现了对战斗体验最重要的若干 effect；其余仅产出 skill-trigger 日志事件（仍按 chance 滚检定）。
 // 缺失的 effect 在 TODO 中标注，Phase 2.5+ 补全。
 
+import { addModifier, attackOf } from './stats'
 import type { SkillTiming } from '../../data/skills'
 import { getSkill } from '../../data/skills'
-import type { BattleEvent, SkillTextParams } from '../../models/Battle'
-import type { FighterBattleState, Buff } from './types'
+import { WEAPONS, type WeaponType } from '../../data/weapons'
+import type { BattleEvent } from '../../models/Battle'
+import type { FighterBattleState, Modifier } from './types'
 import type { Rng } from '../rng'
 import { adjustStamina } from './stamina'
 
@@ -21,14 +23,63 @@ export interface SkillContext {
 
 type SkillFn = (ctx: SkillContext) => void
 
-function emit(
+function emit(ctx: SkillContext, fighterId: string, skillName: string, text: string) {
+  ctx.events.push({ type: 'skill-trigger', fighterId, skillName, text })
+}
+
+/**
+ * 挂一条属性增减，**并把它写进事件流**。
+ *
+ * 两件事必须一起做：事件流是回放的唯一真相，
+ * 只改状态不发事件的话，UI 永远算不出「他身上现在有什么」。
+ */
+function buff(
   ctx: SkillContext,
-  fighterId: string,
+  target: FighterBattleState,
   skillName: string,
+  m: Omit<Modifier, 'source'>,
   text: string,
-  params?: SkillTextParams,
 ) {
-  ctx.events.push({ type: 'skill-trigger', fighterId, skillName, text, params })
+  addModifier(target, { source: skillName, ...m })
+  ctx.events.push({
+    type: 'skill-trigger',
+    fighterId: ctx.self.id,
+    skillName,
+    text,
+    modifier: { target: target.id, source: skillName, ...m },
+  })
+}
+
+/** 远程武器 —— 投射类，够不到就摔不了人。 */
+function isRanged(t: WeaponType): boolean {
+  return t === 'Arrow' || t === 'Spire'
+}
+
+/**
+ * 丢掉手里的主武器，改用拳头。副武器还在腰上，之后可以花一个回合抽出来。
+ *
+ * 发 weapon-switch 事件（带 dropped 标记）—— 沙场上的小人和战斗纪事
+ * 都靠这个事件更新，不发的话画面上他还举着一把已经掉了的剑。
+ */
+function dropWeapon(ctx: SkillContext, f: FighterBattleState, text: string): void {
+  if (f.weapon.type === 'BareHand') return
+  const bare = WEAPONS[0]
+  f.weapon = {
+    proficiency: bare.proficiency,
+    name: bare.name,
+    type: bare.type,
+    rear: bare.rear,
+    far: bare.far,
+    toughness: bare.toughness,
+    damage: bare.damage,
+  }
+  ctx.events.push({
+    type: 'weapon-switch',
+    fighterId: f.id,
+    toWeapon: bare.name,
+    dropped: true,
+  })
+  ctx.events.push({ type: 'skill-trigger', fighterId: f.id, skillName: '脱手', text })
 }
 
 // ============ 具体 effect ============
@@ -37,23 +88,31 @@ const heavyStrike: SkillFn = (ctx) => {
   const { defender, attacker, self } = ctx
   if (!defender) return
   defender.stun = true
-  emit(ctx, self.id, '沉重打击', `${defender.name} 被击倒在地。`, {
-    d: defender.id,
-  })
+  emit(ctx, self.id, '沉重打击', `${defender.name} 被击倒在地。`)
   ctx.events.push({ type: 'state-change', fighterId: defender.id, change: 'stun' })
   if (attacker) attacker.combo += 0 // 沉重打击不直接给 combo，但攻击方得"再行动"待 engine 处理
 }
 
+/**
+ * 擒抱：扑上去把人按倒。
+ *
+ * 两条限制：
+ * 1. **手里拿着远程武器就扑不了。**timing 是 Hitted，弓箭手在十格外命中
+ *    同样会触发 —— 隔着半个场子把人摔倒显然说不通。
+ * 2. **扑上去就得撒手。**两只手都在按人，握不住兵器。
+ *    这让擒抱变成一个真正的取舍：换来一次击倒，代价是自己空着手，
+ *    要么改用拳头，要么花一个回合抽副武器。
+ */
 const grapple: SkillFn = (ctx) => {
   const { defender, attacker, self } = ctx
   if (!defender || !attacker) return
   if (defender.stun) return
+  if (isRanged(attacker.weapon.type)) return
+
   defender.stun = true
-  emit(ctx, self.id, '擒抱', `${attacker.name} 将 ${defender.name} 按倒在地。`, {
-    a: attacker.id,
-    d: defender.id,
-  })
+  emit(ctx, self.id, '擒抱', `${attacker.name} 将 ${defender.name} 按倒在地。`)
   ctx.events.push({ type: 'state-change', fighterId: defender.id, change: 'stun' })
+  dropWeapon(ctx, attacker, `${attacker.name} 双手按住对手，兵器脱手落地。`)
 }
 
 const quickPunch: SkillFn = (ctx) => {
@@ -67,34 +126,28 @@ const quickPunch: SkillFn = (ctx) => {
     self.id,
     '快速拳击',
     `${attacker.name} 一记冷拳让 ${defender.name} 步伐凌乱（-${con} HP）。`,
-    {
-      a: attacker.id,
-      d: defender.id,
-      n: con,
-    },
   )
 }
 
 const shieldBreak: SkillFn = (ctx) => {
-  const { defender, attacker, self } = ctx
+  const { defender, attacker } = ctx
   if (!defender || !attacker) return
   if (defender.weapon.type !== 'Shield') return
-  const buff: Buff = { name: 'BuffDamageUp', effect: 0.4, duration: 1, count: 0 }
-  attacker.buffs.push(buff)
-  emit(ctx, self.id, '碎盾攻击', `盾面出现裂痕，${attacker.name} 的下一击势如破竹。`, {
-    a: attacker.id,
-  })
+  buff(
+    ctx,
+    attacker,
+    '碎盾攻击',
+    { damageMult: 1.4, roundsLeft: 1 },
+    `盾面出现裂痕，${attacker.name} 的下一击势如破竹。`,
+  )
 }
 
 const fatalStrike: SkillFn = (ctx) => {
   const { defender, attacker, self } = ctx
   if (!defender || !attacker) return
-  const extra = Math.round(attacker.baseAttack)
+  const extra = Math.round(attackOf(attacker))
   defender.hp = Math.max(0, defender.hp - extra)
-  emit(ctx, self.id, '致命攻击', `致命一击！${defender.name} 再失 ${extra} HP。`, {
-    d: defender.id,
-    n: extra,
-  })
+  emit(ctx, self.id, '致命攻击', `致命一击！${defender.name} 再失 ${extra} HP。`)
   ctx.events.push({
     type: 'damage',
     attackerId: attacker.id,
@@ -105,13 +158,16 @@ const fatalStrike: SkillFn = (ctx) => {
 }
 
 const ghostCombo: SkillFn = (ctx) => {
-  const { attacker, self } = ctx
+  const { attacker } = ctx
   if (!attacker) return
   if (attacker.combo < 7) return
-  attacker.buffs.push({ name: 'DoubleDamage', effect: 1.0, duration: 1, count: 0 })
-  emit(ctx, self.id, '幽灵连击', `连击进入幽灵之境，${attacker.name} 下一击翻倍。`, {
-    a: attacker.id,
-  })
+  buff(
+    ctx,
+    attacker,
+    '幽灵连击',
+    { damageMult: 2, roundsLeft: 1 },
+    `连击进入幽灵之境，${attacker.name} 下一击翻倍。`,
+  )
 }
 
 const mercifulEnd: SkillFn = (ctx) => {
@@ -119,7 +175,7 @@ const mercifulEnd: SkillFn = (ctx) => {
   if (!defender || !attacker) return
   if (!defender.stun) return
   defender.hp = 0
-  emit(ctx, self.id, '恩赐解脱', `「你已超脱苦海。」`, {})
+  emit(ctx, self.id, '恩赐解脱', `「你已超脱苦海。」`)
   ctx.events.push({
     type: 'damage',
     attackerId: attacker.id,
@@ -133,7 +189,7 @@ const mightyForce: SkillFn = (ctx) => {
   const { defender, self } = ctx
   if (!defender) return
   adjustStamina(defender, -40, ctx.events)
-  emit(ctx, self.id, '力大无穷', `${defender.name} 一时喘不过气。`, { d: defender.id })
+  emit(ctx, self.id, '力大无穷', `${defender.name} 一时喘不过气。`)
 }
 
 const followUp: SkillFn = (ctx) => {
@@ -141,30 +197,34 @@ const followUp: SkillFn = (ctx) => {
   if (!attacker || !defender || !resolveAttack) return
   if (ctx.self.usedSkillFlags['连击-thisAttack']) return // 防止 attack 触发 attack 再触发的无限链
   ctx.self.usedSkillFlags['连击-thisAttack'] = true
-  emit(ctx, self.id, '连击', `${attacker.name} 又是一击！`, { a: attacker.id })
+  emit(ctx, self.id, '连击', `${attacker.name} 又是一击！`)
   resolveAttack(attacker, defender)
   ctx.self.usedSkillFlags['连击-thisAttack'] = false
 }
 
 const stunningStrike: SkillFn = (ctx) => {
-  const { defender, self } = ctx
+  const { defender } = ctx
   if (!defender) return
-  for (let i = 0; i < 6; i++) defender.properties[i] = Math.max(0, defender.properties[i] - 1)
-  emit(ctx, self.id, '眩晕重击', `${defender.name} 头晕目眩，状态下降。`, { d: defender.id })
+  buff(ctx, defender, '眩晕重击', { props: -1 }, `${defender.name} 头晕目眩，状态下降。`)
 }
 
 const disarm: SkillFn = (ctx) => {
   const { defender, self } = ctx
   if (!defender) return
   if (defender.weapon.type === 'BareHand') return
-  if (!defender.secondWeapon) return
+
+  // 没有副武器就是真的空手了。
+  // 原来这里直接 return —— 而「对手没有备用兵器」恰恰是缴械最该生效的时候。
+  if (!defender.secondWeapon) {
+    emit(ctx, self.id, '缴械', `${defender.name} 的兵器被打飞，两手空空。`)
+    dropWeapon(ctx, defender, `${defender.name} 空着两手，只剩拳头。`)
+    return
+  }
+
   const tmp = defender.weapon
   defender.weapon = defender.secondWeapon
   defender.secondWeapon = tmp
-  emit(ctx, self.id, '缴械', `${defender.name} 的兵器被打飞，临时换用 ${defender.weapon.name}。`, {
-    d: defender.id,
-    w: defender.weapon.name,
-  })
+  emit(ctx, self.id, '缴械', `${defender.name} 的兵器被打飞，临时换用 ${defender.weapon.name}。`)
   ctx.events.push({
     type: 'weapon-switch',
     fighterId: defender.id,
@@ -178,53 +238,46 @@ const crippleStrike: SkillFn = (ctx) => {
   const { defender, self } = ctx
   if (!defender) return
   defender.properties[1] = Math.max(0, defender.properties[1] - 3)
-  emit(ctx, self.id, '致残攻击', `${defender.name} 腿脚变得迟缓。`, { d: defender.id })
+  emit(ctx, self.id, '致残攻击', `${defender.name} 腿脚变得迟缓。`)
 }
 
 const swift: SkillFn = (ctx) => {
-  ctx.self.movePointsMax += 4
   ctx.self.movePointsRemaining += 4
-  emit(ctx, ctx.self.id, '迅捷', `${ctx.self.name} 步伐如风。`, { s: ctx.self.id })
+  buff(ctx, ctx.self, '迅捷', { move: 4 }, `${ctx.self.name} 步伐如风。`)
 }
 
 const cornered: SkillFn = (ctx) => {
   const f = ctx.self
   f.hp = Math.min(f.maxHp, f.hp + 50)
-  for (let i = 0; i < 6; i++) f.properties[i] += 2
-  emit(ctx, f.id, '绝境之虎', `${f.name} 困兽之斗，力量爆发！`, { s: f.id })
+  buff(ctx, f, '绝境之虎', { props: 2 }, `${f.name} 困兽之斗，力量爆发！`)
 }
 
 const omnipotent: SkillFn = (ctx) => {
   const f = ctx.self
   f.hp = Math.min(f.maxHp, f.hp + 50)
-  for (let i = 0; i < 6; i++) f.properties[i] += 3
-  emit(ctx, f.id, '全能之神', `神明垂青，${f.name} 状态全面跃升！`, { s: f.id })
+  buff(ctx, f, '全能之神', { props: 3 }, `神明垂青，${f.name} 状态全面跃升！`)
 }
 
 const bloodthirst: SkillFn = (ctx) => {
   const f = ctx.self
   const bonus = Math.floor((f.maxHp - f.hp) / 30)
   if (bonus <= 0) return
-  for (let i = 0; i < 6; i++) f.properties[i] += bonus
-  emit(ctx, f.id, '嗜血渴望', `失血让 ${f.name} 越战越凶（+${bonus} 全属性）。`, {
-    s: f.id,
-    n: bonus,
-  })
+  buff(ctx, f, '嗜血渴望', { props: bonus }, `失血让 ${f.name} 越战越凶（+${bonus} 全属性）。`)
 }
 
 const intimidate: SkillFn = (ctx) => {
   // 此 effect 需要"对手列表"，由 engine 在 timing=Rest 触发时把每个敌人当 defender 传入
   const enemy = ctx.defender
   if (!enemy) return
-  for (let i = 0; i < 6; i++) enemy.properties[i] = Math.max(0, enemy.properties[i] - 3)
-  emit(ctx, ctx.self.id, '震慑', `${ctx.self.name} 一声怒吼，全场为之一颤。`, { s: ctx.self.id })
+  buff(ctx, enemy, '震慑', { props: -3 }, `${enemy.name} 被气势压住，状态下滑。`)
+  emit(ctx, ctx.self.id, '震慑', `${ctx.self.name} 一声怒吼，全场为之一颤。`)
 }
 
 const blockCounter: SkillFn = (ctx) => {
   const { attacker, defender, self, resolveAttack } = ctx
   if (!attacker || !defender || !resolveAttack) return
   adjustStamina(defender, -10, ctx.events)
-  emit(ctx, self.id, '格挡反击', `${defender.name} 顺势反击！`, { d: defender.id })
+  emit(ctx, self.id, '格挡反击', `${defender.name} 顺势反击！`)
   resolveAttack(defender, attacker)
 }
 
@@ -232,7 +285,7 @@ const desperateHit: SkillFn = (ctx) => {
   const { attacker, defender, self, resolveAttack } = ctx
   if (!attacker || !defender || !resolveAttack) return
   adjustStamina(attacker, -20, ctx.events)
-  emit(ctx, self.id, '力竭一击', `${attacker.name} 咬牙再次扑上。`, { a: attacker.id })
+  emit(ctx, self.id, '力竭一击', `${attacker.name} 咬牙再次扑上。`)
   resolveAttack(attacker, defender)
 }
 
@@ -241,21 +294,21 @@ const dodgeCounter: SkillFn = (ctx) => {
   if (!attacker || !defender || !resolveAttack) return
   if (defender.usedSkillFlags['灵活反击-fight']) return
   defender.usedSkillFlags['灵活反击-fight'] = true
-  emit(ctx, self.id, '灵活反击', `${defender.name} 闪过后反手一击！`, { d: defender.id })
+  emit(ctx, self.id, '灵活反击', `${defender.name} 闪过后反手一击！`)
   resolveAttack(defender, attacker)
 }
 
 const evasion: SkillFn = (ctx) => {
   // MVP: 闪避后下一次 dodge 检定 +20pp，记一个临时 buff
-  ctx.self.buffs.push({ name: 'EvasionBoost', effect: 0.2, duration: 1, count: 0 })
-  emit(ctx, ctx.self.id, '快速回避', `${ctx.self.name} 步法连绵不断。`, { s: ctx.self.id })
+  addModifier(ctx.self, { source: '快速回避', dodge: 0.2, roundsLeft: 1 })
+  emit(ctx, ctx.self.id, '快速回避', `${ctx.self.name} 步法连绵不断。`)
 }
 
 const deflect: SkillFn = (ctx) => {
   const { attacker } = ctx
   if (!attacker) return
   attacker.skip = true
-  emit(ctx, ctx.self.id, '偏斜', `${attacker.name} 攻势被引偏，下回合失衡。`, { a: attacker.id })
+  emit(ctx, ctx.self.id, '偏斜', `${attacker.name} 攻势被引偏，下回合失衡。`)
   ctx.events.push({ type: 'state-change', fighterId: attacker.id, change: 'skip' })
 }
 
@@ -263,34 +316,35 @@ const jumpAttack: SkillFn = (ctx) => {
   if (ctx.self.usedSkillFlags['跳跃攻击']) return
   ctx.self.usedSkillFlags['跳跃攻击'] = true
   // 选最近的敌人作为目标 — 简化版（engine 已传入 defender 为当前 turn 的目标）
-  emit(ctx, ctx.self.id, '跳跃攻击', `${ctx.self.name} 跃身突进！`, { s: ctx.self.id })
+  emit(ctx, ctx.self.id, '跳跃攻击', `${ctx.self.name} 跃身突进！`)
   const { attacker, defender, resolveAttack } = ctx
   if (attacker && defender && resolveAttack) resolveAttack(attacker, defender)
 }
 
 const nimbleSteps: SkillFn = (ctx) => {
   // 仅作为 AI 决策旗标（"距离 < far 时风筝"），由 RuleBasedStrategist 通过技能列表识别
-  emit(ctx, ctx.self.id, '灵活脚步', `${ctx.self.name} 以灵活脚步保持距离。`, {
-    s: ctx.self.id,
-  })
+  emit(ctx, ctx.self.id, '灵活脚步', `${ctx.self.name} 以灵活脚步保持距离。`)
 }
 
 const drainAvatar: SkillFn = (ctx) => {
-  const { attacker, defender, self } = ctx
+  const { attacker, defender } = ctx
   if (!attacker || !defender) return
-  const heal = Math.floor(attacker.baseAttack * 2 * 0.1)
+  const heal = Math.floor(attackOf(attacker) * 2 * 0.1)
   attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal)
-  attacker.buffs.push({ name: 'DoubleDamage', effect: 1.0, duration: 1, count: 0 })
-  emit(ctx, self.id, '毁灭化身', `${attacker.name} 吸取鲜血并陷入狂暴。`, { a: attacker.id })
+  buff(
+    ctx,
+    attacker,
+    '毁灭化身',
+    { damageMult: 2, roundsLeft: 1 },
+    `${attacker.name} 吸取鲜血并陷入狂暴。`,
+  )
 }
 
 // 默认仅日志
 const justLog =
   (name: string): SkillFn =>
   (ctx) => {
-    emit(ctx, ctx.self.id, name, `触发 ${name}（视觉效果）。`, {
-      s: ctx.self.id,
-    })
+    emit(ctx, ctx.self.id, name, `触发 ${name}（视觉效果）。`)
   }
 
 const REGISTRY: Record<string, SkillFn> = {

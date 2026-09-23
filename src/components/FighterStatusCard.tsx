@@ -7,7 +7,7 @@ import { getRare } from '../data/rares'
 import { getSkill, type SkillTiming } from '../data/skills'
 import { WEAPONS } from '../data/weapons'
 import type { FighterMark } from '../hooks/useCombatSession'
-import { useI18n } from '../hooks/useI18n'
+import { FighterAvatar } from './FighterAvatar'
 import { SkillBadge } from './SkillBadge'
 
 interface Props {
@@ -31,6 +31,20 @@ const TIMING_ORDER: SkillTiming[] = [
   'NearDeath',
 ]
 
+const TIMING_SHORT: Record<SkillTiming, string> = {
+  Initial: '开局',
+  Rest: '休整',
+  BeforeHit: '出招前',
+  Hitted: '命中',
+  GetHitted: '被命中',
+  Blocked: '格挡',
+  GetBlocked: '被格挡',
+  NotHitted: '未命中',
+  Dogded: '闪避',
+  NearDeath: '濒死',
+  Moving: '移动',
+}
+
 const TIMING_HUE: Record<SkillTiming, string> = {
   Initial: 'text-purple-300 border-purple-400/40',
   BeforeHit: 'text-rose-300 border-rose-400/40',
@@ -49,8 +63,6 @@ const PROP_BARS_MAX = 40
 const PROF_BARS_MAX = 60
 
 export function FighterStatusCard({ fighter, active, expanded = true, onToggle }: Props) {
-  const i18n = useI18n()
-  const { t } = i18n
   const rare = getRare(fighter.rare)
   const culture = (() => {
     try {
@@ -59,7 +71,7 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
       return null
     }
   })()
-  const flavor = culture ? i18n.cultureFlavor(culture.name) : undefined
+  const flavor = culture?.flavor
   const hpRatio = fighter.maxHp > 0 ? Math.max(0, fighter.hp / fighter.maxHp) : 0
 
   const sideAccent = fighter.side === 'blue' ? 'bg-blue-700' : 'bg-blood-700'
@@ -80,24 +92,11 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
   const giftedSet = new Set(fighter.giftedSkills)
 
   const stateBadges: { text: string; cls: string }[] = []
-  if (dead)
-    stateBadges.push({ text: t('battle.state.dead'), cls: 'text-blood-600 border-blood-700' })
-  else if (surrendered)
-    stateBadges.push({
-      text: t('battle.state.surrendered'),
-      cls: 'text-stone-400 border-stone-600',
-    })
+  if (dead) stateBadges.push({ text: '阵亡', cls: 'text-blood-600 border-blood-700' })
+  else if (surrendered) stateBadges.push({ text: '投降', cls: 'text-stone-400 border-stone-600' })
   if (!dead && !surrendered) {
-    if (fighter.stun)
-      stateBadges.push({
-        text: t('battle.state.stunned'),
-        cls: 'text-yellow-500 border-yellow-600',
-      })
-    if (fighter.skip)
-      stateBadges.push({
-        text: t('battle.state.offBalance'),
-        cls: 'text-yellow-500 border-yellow-600',
-      })
+    if (fighter.stun) stateBadges.push({ text: '击倒', cls: 'text-yellow-500 border-yellow-600' })
+    if (fighter.skip) stateBadges.push({ text: '失衡', cls: 'text-yellow-500 border-yellow-600' })
   }
 
   let maxPropIdx = 0
@@ -116,7 +115,7 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
       // ignore
     }
   }
-  const orderedTimings = TIMING_ORDER.filter((tm) => skillsByTiming.has(tm))
+  const orderedTimings = TIMING_ORDER.filter((t) => skillsByTiming.has(t))
 
   return (
     <div
@@ -137,24 +136,30 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
           disabled={!onToggle}
           className="-mx-1 flex w-[calc(100%+0.5rem)] items-start justify-between gap-2 rounded-sm px-1 text-left transition disabled:cursor-default hover:enabled:bg-stone-800/40"
         >
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              {onToggle && (
-                <span className="text-stone-500 text-[10px]">{expanded ? '▾' : '▸'}</span>
-              )}
-              <h3 className="truncate font-serif text-lg leading-tight font-bold tracking-wide text-stone-100">
-                {fighter.name}
-              </h3>
-            </div>
-            <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
-              <span className="text-stone-300">{i18n.culture(fighter.cultureName)}</span>
-              {flavor && <span className="truncate italic text-stone-500">「{flavor}」</span>}
+          <div className="flex min-w-0 items-center gap-2">
+            <FighterAvatar
+              portrait={fighter.portrait}
+              label={fighter.name}
+              size={expanded ? 44 : 32}
+              dead={!fighter.alive}
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                {onToggle && (
+                  <span className="text-stone-500 text-[10px]">{expanded ? '▾' : '▸'}</span>
+                )}
+                <h3 className="truncate font-serif text-lg leading-tight font-bold tracking-wide text-stone-100">
+                  {fighter.name}
+                </h3>
+              </div>
+              <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
+                <span className="text-stone-300">{fighter.cultureName}</span>
+                {flavor && <span className="truncate italic text-stone-500">「{flavor}」</span>}
+              </div>
             </div>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-0.5">
-            <span className={`text-[10px] font-medium ${rare.colorClass}`}>
-              {i18n.rare(rare.type)}
-            </span>
+            <span className={`text-[10px] font-medium ${rare.colorClass}`}>{rare.type}</span>
             {stateBadges.map((b) => (
               <span
                 key={b.text}
@@ -212,19 +217,15 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
         {/* 折叠模式下显示主武器小标签 */}
         {!expanded && (
           <div className="flex items-center justify-between text-[10px]">
-            <span className="text-bronze-400">⚔ {i18n.weapon(fighter.weaponName)}</span>
-            <span className="text-stone-500">
-              {t('battle.card.prof', { n: fighter.mainWeaponProf })}
-            </span>
+            <span className="text-bronze-400">⚔ {fighter.weaponName}</span>
+            <span className="text-stone-500">熟 {fighter.mainWeaponProf}</span>
           </div>
         )}
 
         {/* 属性 6 列柱 */}
         {expanded && (
           <div>
-            <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">
-              {t('battle.card.attributes')}
-            </div>
+            <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">属性</div>
             <div className="grid grid-cols-6 gap-1">
               {PROPERTY_NAMES.map((name, i) => {
                 const val = fighter.properties[i]
@@ -233,7 +234,6 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
                 return (
                   <div
                     key={name}
-                    title={i18n.property(i)}
                     className={`relative aspect-[2/3] overflow-hidden rounded-sm border bg-stone-950/70 ${
                       isMax ? 'border-bronze-400/70' : 'border-stone-700/60'
                     }`}
@@ -252,7 +252,7 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
                           isMax ? 'text-bronze-400' : 'text-stone-400'
                         }`}
                       >
-                        {i18n.propertyShort(i)}
+                        {name[0]}
                       </span>
                       <span
                         className={`font-serif text-sm leading-none font-bold tabular-nums ${
@@ -275,9 +275,7 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
         {/* 武器 */}
         {expanded && (
           <div>
-            <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">
-              {t('battle.card.gear')}
-            </div>
+            <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">装备</div>
             <div className="space-y-1">
               <WeaponLine
                 name={fighter.weaponName}
@@ -301,17 +299,17 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
         {expanded && fighter.skills.length > 0 && (
           <div>
             <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">
-              {t('battle.card.skills', { n: fighter.skills.length })}
+              技能 · {fighter.skills.length}
             </div>
             <div className="space-y-1">
-              {orderedTimings.map((tm) => (
-                <div key={tm} className="flex flex-wrap items-center gap-1">
+              {orderedTimings.map((t) => (
+                <div key={t} className="flex flex-wrap items-center gap-1">
                   <span
-                    className={`shrink-0 rounded-sm border bg-stone-950/60 px-1 py-0.5 text-[9px] tracking-wider ${TIMING_HUE[tm]}`}
+                    className={`shrink-0 rounded-sm border bg-stone-950/60 px-1 py-0.5 text-[9px] tracking-wider ${TIMING_HUE[t]}`}
                   >
-                    {i18n.timingShort(tm)}
+                    {TIMING_SHORT[t]}
                   </span>
-                  {skillsByTiming.get(tm)!.map((s) => (
+                  {skillsByTiming.get(t)!.map((s) => (
                     <SkillBadge key={s} name={s} gifted={giftedSet.has(s)} />
                   ))}
                 </div>
@@ -337,8 +335,6 @@ function WeaponLine({
   ammo?: number
   shieldHp?: number
 }) {
-  const i18n = useI18n()
-  const { t } = i18n
   const ratio = Math.min(1, prof / PROF_BARS_MAX)
   const accent = primary ? 'bg-gradient-to-r from-bronze-600 to-bronze-400' : 'bg-stone-500/70'
 
@@ -352,12 +348,12 @@ function WeaponLine({
     <div className="space-y-0.5">
       <div className="flex items-center gap-2 text-[11px]">
         <span
-          className={`flex w-24 shrink-0 items-baseline gap-1 ${
+          className={`flex w-16 shrink-0 items-baseline gap-1 ${
             primary ? 'text-bronze-400' : 'text-stone-400'
           }`}
         >
           <span className="text-xs">{primary ? '⚔' : '◇'}</span>
-          <span className={`truncate ${primary ? 'font-medium' : ''}`}>{i18n.weapon(name)}</span>
+          <span className={`truncate ${primary ? 'font-medium' : ''}`}>{name}</span>
         </span>
         <div className="relative h-2 flex-1 overflow-hidden rounded-sm bg-stone-900">
           <div
@@ -366,17 +362,17 @@ function WeaponLine({
           />
         </div>
         <span
-          className={`w-12 shrink-0 text-right whitespace-nowrap text-[10px] tabular-nums ${
+          className={`w-9 shrink-0 text-right text-[10px] tabular-nums ${
             primary ? 'text-bronze-400' : 'text-stone-400'
           }`}
         >
-          {t('battle.card.prof', { n: prof })}
+          熟 {prof}
         </span>
       </div>
 
       {showAmmo && (
         <ConsumableLine
-          label={t('battle.card.ammo')}
+          label="弹"
           current={ammo}
           max={ammoMax}
           color="bg-gradient-to-r from-amber-700 to-amber-400"
@@ -385,7 +381,7 @@ function WeaponLine({
       )}
       {showShieldHp && (
         <ConsumableLine
-          label={t('battle.card.shield')}
+          label="盾"
           current={shieldHp}
           max={shieldHpMax}
           color="bg-gradient-to-r from-sky-700 to-sky-400"
@@ -413,7 +409,7 @@ function ConsumableLine({
   const critical = ratio <= 0.2
   return (
     <div className="flex items-center gap-2 pl-3 text-[10px]">
-      <span className="w-20 shrink-0 truncate text-stone-500">
+      <span className="w-12 shrink-0 text-stone-500">
         <span className="text-stone-600">↳</span> {label}
       </span>
       <div className="relative h-1.5 flex-1 overflow-hidden rounded-sm bg-stone-900">

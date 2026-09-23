@@ -2,6 +2,8 @@
 
 > 2D 网格战术 + AI agent 驱动的古罗马角斗士俱乐部经营游戏。
 
+**线上：https://gladiator-tycoon-jhd.web.app**
+
 抽斗士，规划设施，派他们去 2D 沙地竞技场战斗。每个斗士都是独立的 AI agent —— 蛮族真的会冲锋、希腊真的会智斗、东方真的会用诡计 —— 你**不能在战斗中干预**，只能看他们用自己的性格在沙地上拼出名声、金币与影响力，同时随时可能死在场上。
 
 ## 状态
@@ -46,6 +48,31 @@ npm run test:run   # 单次跑单测（CI 用）
 npm run lint       # ESLint
 npm run format     # Prettier 格式化（含 docs/）
 ```
+
+## 部署
+
+托管在 Firebase Hosting（项目 `gladiator-tycoon-jhd`），配置在 `firebase.json` 的 `hosting` 段：
+`dist/` 为根、所有路径 rewrite 到 `index.html`（SPA）、`assets/**` 长缓存 + `index.html` 不缓存。
+
+```bash
+npm run build && firebase deploy --only hosting    # 手动发一次正式站
+firebase hosting:channel:deploy <名字> --expires 7d # 开一条临时预览
+```
+
+平时不用手动发 —— `.github/workflows/` 里两条流水线接管了：
+
+| 触发 | 干什么 |
+|---|---|
+| push 到 `main` | 类型检查 → lint → 单测 → 构建 → 发布到正式站 |
+| 开 / 更新 PR | 同上，但发到一条 7 天后过期的 preview channel，并把链接贴成 PR 评论 |
+
+认证走 **Workload Identity Federation**：仓库里**没有任何长期密钥**。每次运行由 GitHub 签发
+一个 OIDC 令牌，在 Google 那边换成 `github-deployer` 服务账号的短期凭证；池与提供方绑死了
+`repo=juhaodong/gladiator-tycoon`，别的仓库拿不到。CI 只依赖 6 个 `VITE_FIREBASE_*` variables
+（前端配置，本来就会打进 bundle，是公开值）。
+
+> preview channel 的域名（`...--pr-N-xxxx.web.app`）会被 Firebase **自动加进 Auth 授权域名**，
+> 所以预览站上的 Google 登录开箱可用。
 
 ## 仓库布局
 
