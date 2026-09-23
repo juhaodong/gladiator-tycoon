@@ -1,4 +1,7 @@
 import { Button } from '../components/Button'
+import { LanguageSwitcher } from '../components/LanguageSwitcher'
+import { GAME_CONSTANTS } from '../data/constants'
+import { useI18n } from '../hooks/useI18n'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
 import { useAuthStore } from '../store/auth'
@@ -9,6 +12,7 @@ export function HomePage() {
   const navigate = useUIStore((s) => s.navigate)
   const user = useAuthStore((s) => s.user)
   const signOut = useAuthStore((s) => s.signOut)
+  const { t } = useI18n()
 
   if (!save) return null
   const { manager } = save
@@ -19,27 +23,27 @@ export function HomePage() {
       <header className="flex items-baseline justify-between">
         <div>
           <h1 className="font-serif text-3xl font-semibold tracking-wide text-bronze-400">
-            竞技场经理
+            {t('home.title')}
           </h1>
-          <p className="text-sm text-stone-500">Gladiator Tycoon · Phase 2 MVP</p>
+          <p className="text-sm text-stone-500">{t('home.subtitle')}</p>
         </div>
-        <div className="text-right text-xs text-stone-500">
-          {user?.displayName ?? user?.email}
-          <button
-            onClick={() => void signOut()}
-            className="ml-2 underline hover:text-bronze-400"
-          >
-            登出
-          </button>
+        <div className="flex flex-col items-end gap-2 text-right text-xs text-stone-500">
+          <LanguageSwitcher />
+          <div>
+            {user?.displayName ?? user?.email}
+            <button onClick={() => void signOut()} className="ml-2 underline hover:text-bronze-400">
+              {t('home.signOut')}
+            </button>
+          </div>
         </div>
       </header>
 
       <section className="rounded-md border border-stone-700 bg-stone-800/60 p-4">
         <div className="flex items-baseline justify-between">
-          <h2 className="font-serif text-lg text-bronze-400">经理面板</h2>
+          <h2 className="font-serif text-lg text-bronze-400">{t('home.managerPanel')}</h2>
           <div className="flex items-center gap-2">
             <span className="text-[10px] uppercase tracking-wider text-stone-500">
-              测试金主
+              {t('home.testSponsor')}
             </span>
             <Button variant="secondary" onClick={() => void grantGold(5000)}>
               + 5000 g
@@ -47,31 +51,40 @@ export function HomePage() {
           </div>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Stat label="姓名" value={manager.name} />
-          <Stat label="社会地位" value={`${manager.socialStatus} 级`} />
-          <Stat label="第几日" value={`Day ${manager.dayIndex}`} />
-          <Stat label="斗士在册" value={`${aliveFighters.length} 人`} />
-          <Stat label="金币" value={manager.gold} highlight />
-          <Stat label="生活用品" value={manager.lifestock} />
-          <Stat label="声望" value={manager.prestige} />
-          <Stat label="影响力" value={manager.influence} />
+          <Stat label={t('home.stat.name')} value={manager.name} />
+          <Stat
+            label={t('home.stat.socialStatus')}
+            value={t('home.socialStatusValue', { n: manager.socialStatus })}
+          />
+          <Stat label={t('home.stat.day')} value={t('home.dayValue', { n: manager.dayIndex })} />
+          <Stat
+            label={t('home.stat.roster')}
+            value={t('home.rosterValue', { n: aliveFighters.length })}
+          />
+          <Stat label={t('home.stat.gold')} value={manager.gold} highlight />
+          <Stat label={t('home.stat.lifestock')} value={manager.lifestock} />
+          <Stat label={t('home.stat.prestige')} value={manager.prestige} />
+          <Stat label={t('home.stat.influence')} value={manager.influence} />
         </div>
       </section>
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <NavCard
-          title="招募斗士"
-          desc={`花 300 金币换一只未知。当前 ${manager.gold} g`}
+          title={t('home.nav.recruitTitle')}
+          desc={t('home.nav.recruitDesc', {
+            cost: GAME_CONSTANTS.RECRUIT_COST,
+            gold: manager.gold,
+          })}
           onClick={() => navigate('recruit')}
         />
         <NavCard
-          title="斗士收藏"
-          desc={`${aliveFighters.length} 名斗士在册`}
+          title={t('home.nav.collectionTitle')}
+          desc={t('home.nav.collectionDesc', { n: aliveFighters.length })}
           onClick={() => navigate('collection')}
         />
         <NavCard
-          title="安排出战"
-          desc={`挑两个，让他们在网格里互殴`}
+          title={t('home.nav.battleTitle')}
+          desc={t('home.nav.battleDesc')}
           onClick={() => navigate('battle-setup')}
         />
       </section>
@@ -102,15 +115,7 @@ function Stat({
   )
 }
 
-function NavCard({
-  title,
-  desc,
-  onClick,
-}: {
-  title: string
-  desc: string
-  onClick: () => void
-}) {
+function NavCard({ title, desc, onClick }: { title: string; desc: string; onClick: () => void }) {
   return (
     <button
       onClick={onClick}

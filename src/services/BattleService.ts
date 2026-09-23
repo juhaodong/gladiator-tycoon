@@ -23,6 +23,8 @@ export interface StartBattleInput {
   seed?: number
   /** 流式回调：runBattle 每 emit 一个 event 就调一次（store 用它做实时 UI） */
   onEvent?: (event: BattleEvent) => void
+  /** LLM reasoning 的输出语言（如 'English'）；缺省 = 中文 */
+  replyLanguage?: string
 }
 
 export class BattleService {
@@ -34,7 +36,9 @@ export class BattleService {
     this.replays = replays
   }
 
-  async start(input: StartBattleInput): Promise<{ save: Save; output: RunBattleOutput; replay: BattleReplay }> {
+  async start(
+    input: StartBattleInput,
+  ): Promise<{ save: Save; output: RunBattleOutput; replay: BattleReplay }> {
     const blueRoster = input.save.fighters.filter((f) => input.blueIds.includes(f.id))
     if (blueRoster.length === 0) throw new Error('请选择至少一个出战斗士')
     const seed = input.seed ?? randomSeed()
@@ -46,7 +50,13 @@ export class BattleService {
       seed,
     }
 
-    const strategists = buildStrategists(blueRoster, input.redRoster, input.save, cfg)
+    const strategists = buildStrategists(
+      blueRoster,
+      input.redRoster,
+      input.save,
+      cfg,
+      input.replyLanguage,
+    )
 
     const output = await runBattle({
       blueRoster,
@@ -98,6 +108,7 @@ function buildStrategists(
   redRoster: readonly Fighter[],
   save: Save,
   cfg: { width: number; height: number; roundLimit: number; seed: number },
+  replyLanguage?: string,
 ): Map<string, Strategist> {
   const map = new Map<string, Strategist>()
 
@@ -114,7 +125,7 @@ function buildStrategists(
       f.id,
       new LLMStrategist({
         client,
-        systemPrompt: buildSystemPrompt(f, cfg),
+        systemPrompt: buildSystemPrompt(f, cfg, { replyLanguage }),
         fallback,
       }),
     )

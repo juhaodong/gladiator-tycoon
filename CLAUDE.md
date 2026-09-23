@@ -78,8 +78,11 @@ src/
 ├── store/          # Zustand. Reads/writes happen via services; store never touches Firebase.
 │   ├── auth.ts     # current Firebase user + sign in/out
 │   ├── save.ts     # loaded Save + battleSession + lastRecruit (for UI flash)
-│   └── ui.ts       # Current page + selected fighter id
-├── hooks/          # useCombatSession (event-stream replay timing)
+│   ├── ui.ts       # Current page + selected fighter id
+│   └── locale.ts   # UI language (localStorage)
+├── i18n/           # Locales, UI messages (zh canonical + en/de), glossary for data/ names.
+│                   # Pure TS; createTranslator(locale) → t() + game-data helpers.
+├── hooks/          # useCombatSession (event-stream replay timing), useI18n
 ├── components/     # FighterCard, BattleGrid, BattleLog, StatBar, SkillBadge, Button
 └── pages/          # SignIn, Home, Recruit, Collection, FighterDetail, BattleSetup, Battle
 ```
@@ -95,7 +98,11 @@ Architectural rules to preserve:
 
 ## Editorial conventions
 
-- Strings and comments default to **Chinese** (this is a Chinese-language game). Don't auto-translate Chinese identifiers/strings to English.
+- Comments default to **Chinese**. Don't auto-translate Chinese identifiers/strings in `data/` to English — the Chinese names there double as IDs (saves, skill registry, replays).
+- **UI is multilingual (zh / en / de).** No user-visible string literals in `pages/` or `components/`: add a key to `src/i18n/messages/zh.ts` (canonical) and the same key to `en.ts` / `de.ts` (the `Messages` type enforces parity), then read it with `const { t } = useI18n()`. Placeholders are `{name}`; use `rich()` when a placeholder must be a React node.
+- **Game data is translated at display time**, keyed by the Chinese name: `src/i18n/glossary/{en,de}.ts` covers cultures, skills (name / desc / battle-log template), weapons, rarities, attributes, proficiencies, talents, backstory fragments, rule-based reasoning lines. When you add an entry to `data/`, add its translations too — `tests/i18n.spec.ts` fails on any gap. German backstory text uses case-specific pronoun placeholders (`{Er}`, `{seinem}`, …).
+- Engine events stay language-neutral: `skill-trigger` carries structured `params` (fighter ids, numbers, weapon name) next to its Chinese `text`, and the UI re-renders it per locale. Never put translated text into events or saves.
+- Locale lives in `store/locale.ts` (localStorage, defaults from `navigator.languages`), not in the Firestore save.
 - Prettier config: no semicolons, single quotes, trailing commas everywhere (see `.prettierrc`).
 - No CSS files outside `src/styles/index.css`; everything is Tailwind classes.
 - The color tokens `--color-parchment-*` / `--color-blood-*` / `--color-bronze-*` defined in `src/index.css` are the project palette — prefer them over default Tailwind grays/reds for thematic elements.

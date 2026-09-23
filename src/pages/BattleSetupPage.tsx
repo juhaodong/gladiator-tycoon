@@ -2,13 +2,15 @@ import { useState } from 'react'
 
 import { Button } from '../components/Button'
 import { FighterCard } from '../components/FighterCard'
+import { useI18n } from '../hooks/useI18n'
+import type { MessageKey } from '../i18n'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
 
-const MODES: { size: 1 | 3 | 5; label: string; desc: string }[] = [
-  { size: 1, label: '单挑', desc: '1 v 1 · 短兵相接' },
-  { size: 3, label: '三人队', desc: '3 v 3 · 队列配合' },
-  { size: 5, label: '五人团', desc: '5 v 5 · 团体对抗' },
+const MODES: { size: 1 | 3 | 5; label: MessageKey; desc: MessageKey }[] = [
+  { size: 1, label: 'setup.duel', desc: 'setup.duelDesc' },
+  { size: 3, label: 'setup.trio', desc: 'setup.trioDesc' },
+  { size: 5, label: 'setup.squad', desc: 'setup.squadDesc' },
 ]
 
 export function BattleSetupPage() {
@@ -18,12 +20,11 @@ export function BattleSetupPage() {
   const [size, setSize] = useState<1 | 3 | 5 | null>(null)
   const [picked, setPicked] = useState<string[]>([])
   const [starting, setStarting] = useState(false)
+  const { t } = useI18n()
 
   if (!save) return null
 
-  const fighters = save.fighters.filter(
-    (f) => f.status === 'healthy' || f.status === 'crippled',
-  )
+  const fighters = save.fighters.filter((f) => f.status === 'healthy' || f.status === 'crippled')
 
   const togglePick = (id: string) => {
     if (!size) return
@@ -54,25 +55,22 @@ export function BattleSetupPage() {
           onClick={() => navigate('home')}
           className="text-sm text-stone-400 hover:text-bronze-400"
         >
-          ← 返回
+          {t('common.back')}
         </button>
-        <h1 className="font-serif text-2xl text-bronze-400">安排出战</h1>
-        <Button
-          onClick={onStart}
-          disabled={!size || picked.length !== size || starting}
-        >
+        <h1 className="font-serif text-2xl text-bronze-400">{t('setup.title')}</h1>
+        <Button onClick={onStart} disabled={!size || picked.length !== size || starting}>
           {starting
-            ? '开战中……'
+            ? t('setup.starting')
             : size
-              ? `开战！（${picked.length}/${size}）`
-              : '请先选阵容'}
+              ? t('setup.start', { picked: picked.length, size })
+              : t('setup.pickFirst')}
         </Button>
       </header>
 
       {/* 战斗类型选择 */}
       <section>
         <div className="mb-2 text-[10px] uppercase tracking-[0.2em] text-stone-500">
-          战斗类型
+          {t('setup.modeLabel')}
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {MODES.map((m) => {
@@ -90,15 +88,15 @@ export function BattleSetupPage() {
                 }`}
               >
                 <div className="flex items-baseline justify-between">
-                  <span className="font-serif text-lg text-bronze-400">{m.label}</span>
+                  <span className="font-serif text-lg text-bronze-400">{t(m.label)}</span>
                   <span className="text-xs tabular-nums text-stone-500">
                     {m.size} v {m.size}
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-stone-400">{m.desc}</p>
+                <p className="mt-1 text-xs text-stone-400">{t(m.desc)}</p>
                 {!enough && (
                   <p className="mt-1 text-[10px] text-blood-600">
-                    在册 {fighters.length} 人 — 至少需 {m.size}
+                    {t('setup.notEnough', { have: fighters.length, need: m.size })}
                   </p>
                 )}
               </button>
@@ -112,22 +110,20 @@ export function BattleSetupPage() {
         <section>
           <div className="mb-2 flex items-baseline justify-between">
             <span className="text-[10px] uppercase tracking-[0.2em] text-stone-500">
-              选择出战阵容
+              {t('setup.lineup')}
             </span>
             <span className="text-xs tabular-nums text-stone-400">
               {picked.length} / {size}
               {picked.length === size && (
-                <span className="ml-2 text-bronze-400">已满</span>
+                <span className="ml-2 text-bronze-400">{t('setup.full')}</span>
               )}
             </span>
           </div>
-          <p className="mb-3 text-sm text-stone-400">
-            红方将随机生成 {size} 名 NPC 对手；死亡的斗士会从你的麾下永久消失。
-          </p>
+          <p className="mb-3 text-sm text-stone-400">{t('setup.warning', { n: size })}</p>
 
           {fighters.length === 0 ? (
             <div className="rounded-md border border-stone-700 bg-stone-800/40 p-12 text-center text-stone-400">
-              没有健康的斗士可派出战。先去招募或休养。
+              {t('setup.noneHealthy')}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

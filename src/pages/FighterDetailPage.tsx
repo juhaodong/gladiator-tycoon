@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Button } from '../components/Button'
 import { FighterCard } from '../components/FighterCard'
 import { PROFICIENCY_NAMES } from '../data/proficiencies'
-import { fighterStory } from '../domain/fighter/generate'
+import { useI18n } from '../hooks/useI18n'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
 
@@ -19,6 +19,8 @@ export function FighterDetailPage() {
   const savedKey = save?.settings.deepSeekApiKey ?? ''
   const [keyInput, setKeyInput] = useState(savedKey)
   const [savingKey, setSavingKey] = useState(false)
+  const i18n = useI18n()
+  const { t } = i18n
 
   if (!save || !fighter) return null
 
@@ -26,10 +28,10 @@ export function FighterDetailPage() {
   const envKey = (import.meta.env.VITE_DEEPSEEK_API_KEY as string | undefined)?.trim()
   const effectiveKey = (save.settings.deepSeekApiKey?.trim() || envKey || '').trim()
   const keySource = save.settings.deepSeekApiKey?.trim()
-    ? '玩家覆盖'
+    ? t('detail.keySourcePlayer')
     : envKey
-      ? '.env 默认'
-      : '未配置'
+      ? t('detail.keySourceEnv')
+      : t('detail.keySourceNone')
 
   async function onBattle() {
     if (!fighter) return
@@ -53,9 +55,9 @@ export function FighterDetailPage() {
           onClick={() => navigate('collection')}
           className="text-sm text-stone-400 hover:text-bronze-400"
         >
-          ← 返回收藏
+          {t('detail.back')}
         </button>
-        <h1 className="font-serif text-2xl text-bronze-400">斗士档案</h1>
+        <h1 className="font-serif text-2xl text-bronze-400">{t('detail.title')}</h1>
         <span />
       </header>
 
@@ -64,7 +66,9 @@ export function FighterDetailPage() {
 
         <div className="space-y-4">
           <section className="rounded-md border border-stone-700 bg-stone-800/40 p-4">
-            <h3 className="text-sm uppercase tracking-wider text-stone-500">武器熟练度</h3>
+            <h3 className="text-sm uppercase tracking-wider text-stone-500">
+              {t('detail.proficiency')}
+            </h3>
             <ul className="mt-2 space-y-1 text-sm">
               {PROFICIENCY_NAMES.map((name, i) => (
                 <li
@@ -73,7 +77,7 @@ export function FighterDetailPage() {
                     i === fighter.preferredWeapon ? 'text-bronze-400 font-medium' : 'text-stone-300'
                   }`}
                 >
-                  <span>{name}</span>
+                  <span>{i18n.proficiency(i)}</span>
                   <span className="tabular-nums">{fighter.proficiencies[i]}</span>
                 </li>
               ))}
@@ -81,25 +85,23 @@ export function FighterDetailPage() {
           </section>
 
           <section className="rounded-md border border-stone-700 bg-stone-800/40 p-4">
-            <h3 className="text-sm uppercase tracking-wider text-stone-500">战斗模式</h3>
+            <h3 className="text-sm uppercase tracking-wider text-stone-500">{t('detail.mode')}</h3>
             <div className="mt-2 flex gap-2">
               <Button
                 variant={fighter.strategist === 'rule-based' ? 'primary' : 'secondary'}
                 onClick={() => void setStrategist(fighter.id, 'rule-based')}
               >
-                规则型
+                {t('detail.ruleBased')}
               </Button>
               <Button
                 variant={fighter.strategist === 'llm' ? 'primary' : 'secondary'}
                 onClick={() => void setStrategist(fighter.id, 'llm')}
               >
-                LLM agent
+                {t('detail.llm')}
               </Button>
             </div>
             <p className="mt-2 text-xs text-stone-500">
-              {fighter.strategist === 'llm'
-                ? 'LLM 模式下 ta 的每个决策由 DeepSeek 实时推理。失败 / 超时 / 非法 → 自动回落规则型。'
-                : '复刻原型决策树：贴近 / 风筝 / 攻击 / 投降。无网络无 key 可用。'}
+              {fighter.strategist === 'llm' ? t('detail.llmHint') : t('detail.ruleHint')}
             </p>
 
             {fighter.strategist === 'llm' && (
@@ -109,9 +111,7 @@ export function FighterDetailPage() {
                     DeepSeek API Key
                   </span>
                   <span
-                    className={`text-xs ${
-                      effectiveKey ? 'text-bronze-400' : 'text-blood-600'
-                    }`}
+                    className={`text-xs ${effectiveKey ? 'text-bronze-400' : 'text-blood-600'}`}
                   >
                     {keySource}
                   </span>
@@ -124,44 +124,40 @@ export function FighterDetailPage() {
                   className="mt-2 w-full rounded-sm border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-xs text-stone-200"
                 />
                 <div className="mt-2 flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-stone-500">
-                    Key 仅保存在你的 Firestore 存档里。
-                  </span>
+                  <span className="text-[11px] text-stone-500">{t('detail.keyNote')}</span>
                   <Button
                     variant="secondary"
                     onClick={() => void onSaveKey()}
                     disabled={savingKey || keyInput === savedKey}
                   >
-                    {savingKey ? '保存中…' : '保存'}
+                    {savingKey ? t('common.saving') : t('common.save')}
                   </Button>
                 </div>
                 {!effectiveKey && (
-                  <p className="mt-2 text-[11px] text-blood-600">
-                    未配置 key —— 战斗时 LLM 调用会失败并自动回落到规则型。
-                  </p>
+                  <p className="mt-2 text-[11px] text-blood-600">{t('detail.noKey')}</p>
                 )}
               </div>
             )}
           </section>
 
           <section className="rounded-md border border-stone-700 bg-stone-800/40 p-4">
-            <h3 className="text-sm uppercase tracking-wider text-stone-500">派 ta 出战</h3>
-            <Button
-              onClick={() => void onBattle()}
-              disabled={!canBattle}
-              className="mt-2 w-full"
-            >
-              在 2D 网格上与一名 NPC 一战
+            <h3 className="text-sm uppercase tracking-wider text-stone-500">
+              {t('detail.sendOut')}
+            </h3>
+            <Button onClick={() => void onBattle()} disabled={!canBattle} className="mt-2 w-full">
+              {t('detail.fightNpc')}
             </Button>
             {!canBattle && (
-              <p className="mt-1 text-xs text-blood-600">该斗士暂不可出战（{fighter.status}）</p>
+              <p className="mt-1 text-xs text-blood-600">
+                {t('detail.cannotFight', { status: i18n.status(fighter.status) })}
+              </p>
             )}
           </section>
         </div>
       </div>
 
       <section className="rounded-md border border-stone-700 bg-stone-900/60 p-4 font-serif leading-relaxed text-parchment-200 whitespace-pre-line">
-        {fighterStory(fighter)}
+        {i18n.story(fighter)}
       </section>
     </div>
   )

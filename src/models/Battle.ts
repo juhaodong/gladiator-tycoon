@@ -19,6 +19,15 @@ export interface TurnDecision {
   reasoning?: string
 }
 
+/** skill-trigger 的结构化参数，供非中文界面重新拼日志（a/d/s 为 fighter id） */
+export interface SkillTextParams {
+  a?: string // 攻方
+  d?: string // 守方
+  s?: string // 技能持有者
+  n?: number // 数值（伤害 / 加成）
+  w?: string // 武器名（data/weapons 的中文名）
+}
+
 export type BattleEvent =
   | {
       type: 'battle-begin'
@@ -63,7 +72,14 @@ export type BattleEvent =
       total: number
     }
   | { type: 'damage'; attackerId: string; targetId: string; amount: number; remainingHp: number }
-  | { type: 'skill-trigger'; fighterId: string; skillName: string; text: string }
+  | {
+      type: 'skill-trigger'
+      fighterId: string
+      skillName: string
+      /** 中文日志文本（规范版本，也喂给 LLM） */
+      text: string
+      params?: SkillTextParams
+    }
   | {
       type: 'state-change'
       fighterId: string

@@ -6,12 +6,7 @@ import { getCulture } from '../../../data/cultures'
 import { WEAPONS } from '../../../data/weapons'
 import type { Fighter } from '../../../models/Fighter'
 import { chebyshev } from '../grid'
-import type {
-  BattleConfig,
-  FighterBattleState,
-  GameAction,
-  TurnDecisionInput,
-} from '../types'
+import type { BattleConfig, FighterBattleState, GameAction, TurnDecisionInput } from '../types'
 
 export interface AliasMap {
   // 短名 → fighter.id，便于 LLM 引用
@@ -19,7 +14,10 @@ export interface AliasMap {
   byId: Map<string, string>
 }
 
-export function buildAliasMap(self: FighterBattleState, others: readonly FighterBattleState[]): AliasMap {
+export function buildAliasMap(
+  self: FighterBattleState,
+  others: readonly FighterBattleState[],
+): AliasMap {
   const byAlias = new Map<string, string>()
   const byId = new Map<string, string>()
   byAlias.set('SELF', self.id)
@@ -34,7 +32,16 @@ export function buildAliasMap(self: FighterBattleState, others: readonly Fighter
   return { byAlias, byId }
 }
 
-export function buildSystemPrompt(fighter: Fighter, cfg: BattleConfig): string {
+export interface SystemPromptOpts {
+  /** reasoning 的输出语言（如 'English'）；缺省 = 中文。提示词本身始终是中文 */
+  replyLanguage?: string
+}
+
+export function buildSystemPrompt(
+  fighter: Fighter,
+  cfg: BattleConfig,
+  opts: SystemPromptOpts = {},
+): string {
   const culture = getCulture(fighter.cultureName)
   const w = WEAPONS[fighter.preferredWeapon]
   return `你正在扮演一名罗马时代的角斗士「${fighter.name}·${fighter.familyName}」，在 ${cfg.width}×${cfg.height} 方格竞技场中战斗。每 turn 由你决定下一步动作。
@@ -75,7 +82,14 @@ ${cfg.width}×${cfg.height} 网格。坐标 (0,0) 在左上。蓝方布在左侧
 - 远程主武器弹药将尽（≤1）且副武器是近战 — 提前切，避免最后一击空挥
 - 切换消耗 5 体力且该 turn 不能再做其他事；只在确实有收益时切
 
-请用你的人设说话。${culture.name}人会${culture.flavor.split('、').join('、会')}。不要解释规则，不要复述战况，只给战术意图。`
+请用你的人设说话。${culture.name}人会${culture.flavor.split('、').join('、会')}。不要解释规则，不要复述战况，只给战术意图。${
+    opts.replyLanguage
+      ? `
+
+【输出语言】
+reasoning 字段必须用 ${opts.replyLanguage} 书写（≤ 20 个词），不要用中文。JSON 的 key 和 action 取值保持英文原样。`
+      : ''
+  }`
 }
 
 interface BuildUserOpts {
@@ -184,9 +198,7 @@ function renderAsciiGrid(
   put(self, '@')
   // 简单坐标边框
   const header = '   ' + Array.from({ length: w }, (_, i) => (i % 10).toString()).join('')
-  const body = grid
-    .map((row, y) => `${y.toString().padStart(2, ' ')} ${row.join('')}`)
-    .join('\n')
+  const body = grid.map((row, y) => `${y.toString().padStart(2, ' ')} ${row.join('')}`).join('\n')
   return `${header}\n${body}\n(@ = 你，A = 友军，E = 敌人，· = 空地)`
 }
 

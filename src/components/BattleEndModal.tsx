@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react'
 
+import { useI18n } from '../hooks/useI18n'
 import type { BattleResult, Side } from '../models/Battle'
 import { Button } from './Button'
 
@@ -48,6 +49,7 @@ export function BattleEndModal({
   onClose,
   onReplay,
 }: Props) {
+  const { t, culture } = useI18n()
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
@@ -60,7 +62,7 @@ export function BattleEndModal({
   if (!open) return null
 
   const verdict =
-    winner === 'draw' ? '和  局' : winner === 'blue' ? '你  赢  了' : '惜  败'
+    winner === 'draw' ? t('end.draw') : winner === 'blue' ? t('end.win') : t('end.lose')
   const verdictColor =
     winner === 'blue'
       ? 'text-bronze-400 drop-shadow-[0_0_12px_rgba(192,138,62,0.6)]'
@@ -83,12 +85,8 @@ export function BattleEndModal({
 
         {/* 大标题 */}
         <div className="px-8 pt-8 pb-4 text-center">
-          <div className="text-[10px] uppercase tracking-[0.4em] text-stone-500">
-            FINIS
-          </div>
-          <h2
-            className={`mt-1 font-serif text-5xl font-bold tracking-[0.4em] ${verdictColor}`}
-          >
+          <div className="text-[10px] uppercase tracking-[0.4em] text-stone-500">FINIS</div>
+          <h2 className={`mt-1 font-serif text-5xl font-bold tracking-[0.4em] ${verdictColor}`}>
             {verdict}
           </h2>
           {mvpName && (
@@ -105,14 +103,14 @@ export function BattleEndModal({
             <div className="flex items-baseline justify-between text-[10px] text-stone-500">
               <span>
                 <span className="text-stone-400">{enemyLineFighter.name}</span>
-                <span className="ml-1">· {enemyLineFighter.cultureName}</span>
+                <span className="ml-1">· {culture(enemyLineFighter.cultureName)}</span>
                 <span className="ml-1 text-stone-600">
                   ·{' '}
                   {!enemyLineFighter.alive
-                    ? '临终遗言'
+                    ? t('end.lastWordsDead')
                     : enemyLineFighter.surrendered
-                      ? '俯首之言'
-                      : '最后一句'}
+                      ? t('end.lastWordsSurrender')
+                      : t('end.lastWords')}
                 </span>
               </span>
             </div>
@@ -132,32 +130,27 @@ export function BattleEndModal({
 
         {/* 战况数字 */}
         <div className="mt-5 grid grid-cols-4 gap-2 border-y border-stone-800 bg-stone-950/40 px-8 py-3 text-center">
-          <Stat label="回合" value={totalRounds} />
-          <Stat label="Turn" value={totalTurns} />
-          <Stat label="阵亡" value={deaths} highlight={deaths > 0} />
-          <Stat label="重伤" value={injured} />
+          <Stat label={t('end.rounds')} value={totalRounds} />
+          <Stat label={t('end.turns')} value={totalTurns} />
+          <Stat label={t('end.deaths')} value={deaths} highlight={deaths > 0} />
+          <Stat label={t('end.injured')} value={injured} />
         </div>
 
         {/* 按钮 */}
         <div className="flex justify-center gap-3 px-8 py-5">
           <Button variant="secondary" onClick={onReplay}>
-            重看一遍
+            {t('end.replay')}
           </Button>
-          <Button onClick={onClose}>返回主页</Button>
+          <Button onClick={onClose}>{t('common.backHome')}</Button>
         </div>
       </div>
     </div>
   )
 }
 
-function FighterSummary({
-  side,
-  fighters,
-}: {
-  side: Side
-  fighters: readonly SimpleFighter[]
-}) {
-  const sideLabel = side === 'blue' ? '蓝方' : '红方'
+function FighterSummary({ side, fighters }: { side: Side; fighters: readonly SimpleFighter[] }) {
+  const { t, culture, rare } = useI18n()
+  const sideLabel = side === 'blue' ? t('common.blue') : t('common.red')
   const sideAccent = side === 'blue' ? 'border-blue-800/60' : 'border-blood-700/60'
   const sideTagCls =
     side === 'blue' ? 'bg-blue-800 text-blue-50' : 'bg-blood-700 text-parchment-100'
@@ -165,17 +158,21 @@ function FighterSummary({
   return (
     <div className={`rounded-md border bg-stone-900/40 p-3 ${sideAccent}`}>
       <div className="mb-2 flex items-baseline justify-between">
-        <span
-          className={`rounded-sm px-1.5 py-0.5 text-[10px] font-medium ${sideTagCls}`}
-        >
+        <span className={`rounded-sm px-1.5 py-0.5 text-[10px] font-medium ${sideTagCls}`}>
           {sideLabel}
         </span>
-        <span className="text-[10px] text-stone-500">{fighters.length} 人</span>
+        <span className="text-[10px] text-stone-500">
+          {t('common.people', { n: fighters.length })}
+        </span>
       </div>
       <ul className="space-y-1.5">
         {fighters.map((f) => {
           const ratio = f.maxHp > 0 ? Math.max(0, f.hp / f.maxHp) : 0
-          const statusText = !f.alive ? '阵亡' : f.surrendered ? '投降' : ''
+          const statusText = !f.alive
+            ? t('battle.state.dead')
+            : f.surrendered
+              ? t('battle.state.surrendered')
+              : ''
           const statusCls = !f.alive
             ? 'text-blood-600'
             : f.surrendered
@@ -193,18 +190,14 @@ function FighterSummary({
                 <div className="relative mt-0.5 h-1 overflow-hidden rounded-sm bg-stone-950">
                   <div
                     className={`absolute inset-y-0 left-0 ${
-                      ratio > 0.5
-                        ? 'bg-bronze-500'
-                        : ratio > 0.2
-                          ? 'bg-bronze-400'
-                          : 'bg-blood-600'
+                      ratio > 0.5 ? 'bg-bronze-500' : ratio > 0.2 ? 'bg-bronze-400' : 'bg-blood-600'
                     }`}
                     style={{ width: `${ratio * 100}%` }}
                   />
                 </div>
               )}
               <div className="mt-0.5 text-[9px] text-stone-500">
-                {f.cultureName} · {f.rare}
+                {culture(f.cultureName)} · {rare(f.rare)}
               </div>
             </li>
           )
@@ -214,15 +207,7 @@ function FighterSummary({
   )
 }
 
-function Stat({
-  label,
-  value,
-  highlight,
-}: {
-  label: string
-  value: number
-  highlight?: boolean
-}) {
+function Stat({ label, value, highlight }: { label: string; value: number; highlight?: boolean }) {
   return (
     <div>
       <div className="text-[9px] uppercase tracking-wider text-stone-500">{label}</div>

@@ -1,3 +1,4 @@
+import { useI18n } from '../hooks/useI18n'
 import type { Pos } from '../models/Battle'
 import { DamageFloaterLayer, type Floater } from './DamageFloater'
 
@@ -36,6 +37,7 @@ export function BattleGrid({
   floaters,
   shakeKey,
 }: Props) {
+  const { t } = useI18n()
   return (
     <div
       key={shakeKey ?? 0}
@@ -45,19 +47,10 @@ export function BattleGrid({
         height: height * TILE + 8,
       }}
     >
-      <svg
-        className="absolute top-1 left-1"
-        width={width * TILE}
-        height={height * TILE}
-      >
+      <svg className="absolute top-1 left-1" width={width * TILE} height={height * TILE}>
         <defs>
           <pattern id="g" width={TILE} height={TILE} patternUnits="userSpaceOnUse">
-            <path
-              d={`M ${TILE} 0 L 0 0 0 ${TILE}`}
-              fill="none"
-              stroke="#3a342c"
-              strokeWidth="1"
-            />
+            <path d={`M ${TILE} 0 L 0 0 0 ${TILE}`} fill="none" stroke="#3a342c" strokeWidth="1" />
           </pattern>
         </defs>
         <rect width={width * TILE} height={height * TILE} fill="url(#g)" />
@@ -65,14 +58,7 @@ export function BattleGrid({
           Array.from(walls).map((k) => {
             const [x, y] = k.split(',').map(Number)
             return (
-              <rect
-                key={k}
-                x={x * TILE}
-                y={y * TILE}
-                width={TILE}
-                height={TILE}
-                fill="#1c1814"
-              />
+              <rect key={k} x={x * TILE} y={y * TILE} width={TILE} height={TILE} fill="#1c1814" />
             )
           })}
         {highlight && (
@@ -94,7 +80,7 @@ export function BattleGrid({
           return (
             <div
               key={f.id}
-              title={`${f.name} 阵亡`}
+              title={t('battle.deadTitle', { name: f.name })}
               className="absolute flex items-center justify-center text-stone-700 text-xs"
               style={{
                 left: 4 + f.pos[0] * TILE,
@@ -116,9 +102,7 @@ export function BattleGrid({
             key={f.id}
             title={`${f.name} ${Math.round(f.hp)}/${f.maxHp}`}
             className={`absolute flex items-center justify-center rounded-sm border text-xs font-semibold transition-all duration-300 ${cls} ${
-              active
-                ? 'border-bronze-400 ring-2 ring-bronze-400 z-10'
-                : 'border-stone-900'
+              active ? 'border-bronze-400 ring-2 ring-bronze-400 z-10' : 'border-stone-900'
             } ${f.surrendered ? 'opacity-40' : ''}`}
             style={{
               left: 4 + f.pos[0] * TILE,

@@ -6,6 +6,8 @@ import { battleService, recruitService, saveService } from '../services'
 import type { BattleReplay, BattleEvent, BattleResult } from '../models/Battle'
 import { generateFighter } from '../domain/fighter/generate'
 import { Rng, randomSeed } from '../domain/rng'
+import { LLM_REPLY_LANGUAGE } from '../i18n'
+import { useLocaleStore } from './locale'
 
 interface BattleSession {
   events: readonly BattleEvent[]
@@ -127,12 +129,17 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     }
 
     try {
-      const { save: nextSave, output, replay } = await battleService.start({
+      const {
+        save: nextSave,
+        output,
+        replay,
+      } = await battleService.start({
         save,
         blueIds,
         redRoster: red,
         seed,
         onEvent,
+        replyLanguage: LLM_REPLY_LANGUAGE[useLocaleStore.getState().locale],
       })
       const cur = get().battleSession
       // 只在当前 session 还是这场战斗时 finalize（避免 race）

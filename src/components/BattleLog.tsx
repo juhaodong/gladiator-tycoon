@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 
+import { useI18n, type I18n } from '../hooks/useI18n'
 import type { BattleEvent } from '../models/Battle'
 
 interface Props {
@@ -12,6 +13,7 @@ interface Props {
 
 export function BattleLog({ events, nameById, bare = false, heightClass }: Props) {
   const ref = useRef<HTMLDivElement>(null)
+  const i18n = useI18n()
   useEffect(() => {
     if (ref.current) ref.current.scrollTop = ref.current.scrollHeight
   }, [events.length])
@@ -25,9 +27,9 @@ export function BattleLog({ events, nameById, bare = false, heightClass }: Props
       className={`${height} w-full overflow-y-auto p-3 font-mono text-xs leading-relaxed ${chrome}`}
     >
       {events.map((e, i) => (
-        <LogLine key={i} event={e} nameById={nameById} />
+        <LogLine key={i} event={e} nameById={nameById} i18n={i18n} />
       ))}
-      {events.length === 0 && <span className="text-stone-500">战斗未开始……</span>}
+      {events.length === 0 && <span className="text-stone-500">{i18n.t('log.notStarted')}</span>}
     </div>
   )
 }
@@ -47,22 +49,26 @@ function ActionLabel({ kind }: { kind: string }) {
 function LogLine({
   event,
   nameById,
+  i18n,
 }: {
   event: BattleEvent
   nameById: Map<string, string>
+  i18n: I18n
 }) {
   const e = event
+  const { t } = i18n
+  const name = (id: string) => nameOf(id, nameById)
   switch (e.type) {
     case 'battle-begin':
       return (
         <div className="my-1 text-bronze-400">
-          ▼ 战场展开 · {e.width}×{e.height}
+          {t('log.battleBegin', { w: e.width, h: e.height })}
         </div>
       )
     case 'round-begin':
       return (
         <div className="my-2 border-t border-bronze-600/30 pt-1 text-bronze-400">
-          ── 第 {e.round} 回合 ──
+          {t('log.roundBegin', { n: e.round })}
         </div>
       )
     case 'turn-begin':
@@ -72,24 +78,11 @@ function LogLine({
             ◆ T{e.turn}
           </span>
           {'  '}
-          {e.side === 'blue' ? '蓝' : '红'}·{nameOf(e.fighterId, nameById)}
+          {e.side === 'blue' ? t('common.blueShort') : t('common.redShort')}·{name(e.fighterId)}
         </div>
       )
     case 'action-announce': {
-      const tag =
-        e.action.type === 'attack'
-          ? '攻击'
-          : e.action.type === 'move'
-            ? '移动'
-            : e.action.type === 'rest'
-              ? '休息'
-              : e.action.type === 'surrender'
-                ? '投降'
-                : e.action.type === 'switch_weapon'
-                  ? '换武器'
-                  : e.action.type === 'getup'
-                    ? '起身'
-                    : '稳身'
+      const tag = t(`action.${e.action.type}`)
       return (
         <div className="pl-3 text-stone-300">
           <ActionLabel kind={tag} />
@@ -99,10 +92,12 @@ function LogLine({
             </span>
           )}
           {e.action.type === 'attack' && (
-            <span className="text-stone-400">→ {nameOf(e.action.targetId, nameById)}</span>
+            <span className="text-stone-400">→ {name(e.action.targetId)}</span>
           )}
           {e.reasoning && (
-            <span className="ml-2 italic text-bronze-400/90">「{e.reasoning}」</span>
+            <span className="ml-2 italic text-bronze-400/90">
+              「{i18n.reasoning(e.reasoning)}」
+            </span>
           )}
         </div>
       )
@@ -112,15 +107,20 @@ function LogLine({
     case 'attack-out-of-range':
       return (
         <div className="pl-6 text-stone-500">
-          够不着 — {nameOf(e.attackerId, nameById)} 的 武器射程 [{e.weaponRear}, {e.weaponFar}]，目标 {e.distance} 格外
+          {t('log.outOfRange', {
+            name: name(e.attackerId),
+            rear: e.weaponRear,
+            far: e.weaponFar,
+            dist: e.distance,
+          })}
         </div>
       )
     case 'attack-roll': {
-      const verdict = e.hit ? '✓ 命中' : '✗ 失手'
+      const verdict = e.hit ? t('log.hit') : t('log.missed')
       return (
         <div className="pl-6 text-[10px] text-stone-500">
-          🎲 命中检定：{e.hitProb} <span className="text-stone-600">vs</span> 闪避{' '}
-          {e.dodgeProb}{' '}
+          {t('log.hitRoll', { hit: e.hitProb })} <span className="text-stone-600">vs</span>{' '}
+          {t('log.dodgeVs')} {e.dodgeProb}{' '}
           <span className={e.hit ? 'text-bronze-400' : 'text-stone-400'}>{verdict}</span>
         </div>
       )
@@ -128,10 +128,8 @@ function LogLine({
     case 'damage-roll':
       return (
         <div className="pl-6 text-[10px] text-stone-500">
-          🎲 伤害：基础 {e.baseAttack} + 浮动 {e.randomPart} + 武器 {e.weaponPart}
-          {e.buffMult !== 1 && (
-            <span className="text-bronze-400"> · buff×{e.buffMult}</span>
-          )}
+          {t('log.damageRoll', { base: e.baseAttack, rand: e.randomPart, weapon: e.weaponPart })}
+          {e.buffMult !== 1 && <span className="text-bronze-400"> · buff×{e.buffMult}</span>}
           {' = '}
           <span className="text-blood-600">{e.total}</span>
         </div>
@@ -139,19 +137,17 @@ function LogLine({
     case 'attack-miss':
       return (
         <div className="pl-6 text-stone-400">
-          <span className="font-semibold">挥空。</span>{' '}
-          {nameOf(e.attackerId, nameById)} 没能碰到 {nameOf(e.targetId, nameById)}
+          <span className="font-semibold">{t('log.miss')}</span>{' '}
+          {t('log.missDetail', { a: name(e.attackerId), d: name(e.targetId) })}
         </div>
       )
     case 'attack-blocked-los':
-      return (
-        <div className="pl-6 text-stone-500">视线被阻挡，箭矢失却目标。</div>
-      )
+      return <div className="pl-6 text-stone-500">{t('log.losBlocked')}</div>
     case 'dodge':
       return (
         <div className="pl-6 text-indigo-300">
-          <span className="font-semibold">闪过！</span>{' '}
-          {nameOf(e.targetId, nameById)} 侧身让开
+          <span className="font-semibold">{t('log.dodge')}</span>{' '}
+          {t('log.dodgeDetail', { d: name(e.targetId) })}
           <span className="ml-2 text-[10px] text-stone-500">
             （roll {e.roll} &lt; chance {e.dodgeChance}）
           </span>
@@ -160,21 +156,24 @@ function LogLine({
     case 'block':
       return (
         <div className="pl-6 text-bronze-400">
-          <span className="font-semibold">盾挡！</span>{' '}
-          {nameOf(e.targetId, nameById)} 的盾承下了一击（盾余 {e.shieldHp} ·
-          吃伤 {Math.round(e.damage)}）
+          <span className="font-semibold">{t('log.block')}</span>{' '}
+          {t('log.blockDetail', {
+            d: name(e.targetId),
+            hp: e.shieldHp,
+            dmg: Math.round(e.damage),
+          })}
         </div>
       )
     case 'damage':
       return (
         <div className="pl-6">
-          <span className="font-semibold text-blood-600">
-            −{Math.round(e.amount)} HP
-          </span>
+          <span className="font-semibold text-blood-600">−{Math.round(e.amount)} HP</span>
           <span className="text-stone-400">
             {' → '}
-            {nameOf(e.targetId, nameById)} 剩 {Math.max(0, Math.round(e.remainingHp))}{' '}
-            HP
+            {t('log.remaining', {
+              name: name(e.targetId),
+              hp: Math.max(0, Math.round(e.remainingHp)),
+            })}
           </span>
         </div>
       )
@@ -182,58 +181,65 @@ function LogLine({
       return (
         <div className="my-0.5 pl-3 text-bronze-400">
           <span className="mr-1 inline-block rounded-sm bg-bronze-600 px-1 text-[10px] text-parchment-50">
-            技
+            {t('log.skillTag')}
           </span>
-          <span className="font-semibold">{e.skillName}</span>
-          <span className="ml-2 italic text-bronze-400/80">— {e.text}</span>
+          <span className="font-semibold">{i18n.skill(e.skillName)}</span>
+          <span className="ml-2 italic text-bronze-400/80">— {i18n.skillText(e, name)}</span>
         </div>
       )
     case 'state-change':
       return (
         <div className="pl-6 text-[10px] text-stone-500">
-          状态：{nameOf(e.fighterId, nameById)} →{' '}
-          {e.change === 'stun'
-            ? '击倒'
-            : e.change === 'unstun'
-              ? '起身'
-              : e.change === 'skip'
-                ? '失衡'
-                : '稳身'}
+          {t('log.state', {
+            name: name(e.fighterId),
+            state:
+              e.change === 'stun'
+                ? t('log.stateStun')
+                : e.change === 'unstun'
+                  ? t('log.stateUnstun')
+                  : e.change === 'skip'
+                    ? t('log.stateSkip')
+                    : t('log.stateUnskip'),
+          })}
         </div>
       )
     case 'rest':
       return (
         <div className="pl-6 text-stone-400">
-          {nameOf(e.fighterId, nameById)} 调匀气息（+{e.gained} 体力）
+          {t('log.rest', { name: name(e.fighterId), n: e.gained })}
         </div>
       )
     case 'weapon-switch':
       return (
         <div className="pl-6 text-stone-300">
-          <span className="mr-1 text-[10px] text-stone-500">换刀</span>
-          {nameOf(e.fighterId, nameById)} 拔出 {e.toWeapon}
+          <span className="mr-1 text-[10px] text-stone-500">{t('log.switchTag')}</span>
+          {t('log.switch', { name: name(e.fighterId), weapon: i18n.weapon(e.toWeapon) })}
         </div>
       )
     case 'death':
       return (
         <div className="my-1 pl-3 font-semibold text-blood-600">
-          ☠ {nameOf(e.fighterId, nameById)} 倒在沙地上
+          {t('log.death', { name: name(e.fighterId) })}
         </div>
       )
     case 'surrender':
       return (
         <div className="my-1 pl-3 text-stone-400">
-          🏳 {nameOf(e.fighterId, nameById)} 抛剑伏地
+          {t('log.surrender', { name: name(e.fighterId) })}
         </div>
       )
     case 'battle-end':
       return (
         <div className="mt-2 border-t border-bronze-600/30 pt-1 text-bronze-400">
-          ▲ 战斗结束 ——{' '}
-          {e.winner === 'draw' ? '和局' : e.winner === 'blue' ? '蓝方胜' : '红方胜'}
-          {e.mvpId && (
-            <span className="ml-2 text-bronze-400">MVP {nameOf(e.mvpId, nameById)}</span>
-          )}
+          {t('log.battleEnd', {
+            result:
+              e.winner === 'draw'
+                ? t('log.draw')
+                : e.winner === 'blue'
+                  ? t('log.blueWins')
+                  : t('log.redWins'),
+          })}
+          {e.mvpId && <span className="ml-2 text-bronze-400">MVP {name(e.mvpId)}</span>}
         </div>
       )
   }

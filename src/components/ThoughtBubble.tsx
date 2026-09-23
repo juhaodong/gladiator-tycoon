@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 
 import { getCulture } from '../data/cultures'
+import { useI18n } from '../hooks/useI18n'
 import type { GameAction } from '../models/Battle'
 
 interface Props {
@@ -18,16 +19,6 @@ interface Props {
   bare?: boolean
 }
 
-const ACTION_VERB: Record<GameAction['type'], string> = {
-  move: '行 · 推进',
-  attack: '战 · 出招',
-  switch_weapon: '换 · 转手',
-  rest: '息 · 调匀',
-  surrender: '降 · 收剑',
-  getup: '起 · 挣扎',
-  reblance: '稳 · 立定',
-}
-
 export function ThoughtBubble({
   fighterName,
   cultureName,
@@ -37,6 +28,8 @@ export function ThoughtBubble({
   reasoning,
   bare = false,
 }: Props) {
+  const i18n = useI18n()
+  const { t } = i18n
   const culture = (() => {
     try {
       return getCulture(cultureName)
@@ -44,7 +37,7 @@ export function ThoughtBubble({
       return null
     }
   })()
-  const flavor = culture?.flavor
+  const flavor = culture ? i18n.cultureFlavor(culture.name) : undefined
 
   const fullText = reasoning ?? ''
   // 初值在 useState 里设置一次 —— remount 时（parent key 变化）自然重启。
@@ -62,8 +55,7 @@ export function ThoughtBubble({
     side === 'blue'
       ? 'border-blue-700/80 from-blue-950/95 to-stone-950/95'
       : 'border-blood-700/80 from-stone-950/95 to-blood-950/95'
-  const sideLabel =
-    side === 'blue' ? 'bg-blue-700 text-blue-50' : 'bg-blood-700 text-parchment-100'
+  const sideLabel = side === 'blue' ? 'bg-blue-700 text-blue-50' : 'bg-blood-700 text-parchment-100'
 
   const containerClass = bare
     ? `relative animate-[fade-in_180ms_ease-out] ${
@@ -75,18 +67,18 @@ export function ThoughtBubble({
     <div className={containerClass}>
       <div className="flex items-baseline gap-2">
         <span className={`shrink-0 rounded-sm px-1.5 py-0.5 text-[10px] ${sideLabel}`}>
-          {side === 'blue' ? '蓝' : '红'}
+          {side === 'blue' ? t('common.blueShort') : t('common.redShort')}
         </span>
         <span className="font-serif text-lg font-semibold tracking-wider text-bronze-400">
           {fighterName}
         </span>
-        <span className="text-xs text-stone-500">· {cultureName}</span>
+        <span className="text-xs text-stone-500">· {i18n.culture(cultureName)}</span>
         {flavor && <span className="text-xs italic text-stone-600">「{flavor}」</span>}
-        <span className="ml-auto text-xs text-stone-500">⚔ {weaponName}</span>
+        <span className="ml-auto text-xs text-stone-500">⚔ {i18n.weapon(weaponName)}</span>
       </div>
 
       <div className="mt-1 text-[11px] uppercase tracking-[0.2em] text-bronze-400/80">
-        {ACTION_VERB[action.type]}
+        {t(`thought.${action.type}`)}
       </div>
 
       {fullText && (

@@ -154,6 +154,13 @@ export interface TurnDecision {
 - DeepSeek 的 context cache：上面这段 system prompt + 静态战场骨架在第一次请求时建立缓存，后续每 turn 命中
 - Anthropic 的 prompt caching：用 `cache_control: ephemeral` 标记到 system prompt 块上，5 分钟 TTL，一场战斗内全命中
 
+#### 4.2.2 输出语言 [补全]
+
+提示词本身始终是中文（人设、规则都以中文为准）。玩家界面语言不是中文时，`BattleService` 通过
+`buildSystemPrompt(f, cfg, { replyLanguage })` 在末尾追加一段【输出语言】，要求 `reasoning`
+用对应语言（English / Deutsch）书写。JSON key 与 action 取值保持英文不变。回放直接复用存下的
+reasoning，所以一场战斗的独白语言以开打时的界面语言为准。
+
 ### 4.3 用户消息（User Message，每 turn 发送）
 
 ```text

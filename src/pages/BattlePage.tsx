@@ -12,6 +12,7 @@ import { getCulture } from '../data/cultures'
 import type { ProficiencyIndex } from '../data/proficiencies'
 import { WEAPONS } from '../data/weapons'
 import { useCombatSession, type FighterMark } from '../hooks/useCombatSession'
+import { useI18n } from '../hooks/useI18n'
 import type { Fighter } from '../models/Fighter'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
@@ -27,16 +28,18 @@ export function BattlePage() {
   const [endModalDismissed, setEndModalDismissed] = useState(false)
   const [blueExpandedId, setBlueExpandedId] = useState<string | null>(null)
   const [redExpandedId, setRedExpandedId] = useState<string | null>(null)
+  const i18n = useI18n()
+  const { t } = i18n
 
   const initialFighters = useMemo<FighterMark[]>(() => {
     if (!battle) return []
     // 战斗运行中 battle.blueRoster / redRoster 已经存在；结束后 replay.* 也能取
     const blueRoster = battle.blueRoster ?? battle.replay?.blueRoster ?? []
     const redRoster = battle.redRoster ?? battle.replay?.redRoster ?? []
-    const blue = blueRoster.map((f) => initialMark(f, 'blue'))
-    const red = redRoster.map((f) => initialMark(f, 'red'))
+    const blue = blueRoster.map((f) => initialMark(f, 'blue', i18n.fullName(f)))
+    const red = redRoster.map((f) => initialMark(f, 'red', i18n.fullName(f)))
     return [...blue, ...red]
-  }, [battle])
+  }, [battle, i18n])
 
   const initialRedIds = useMemo(
     () => new Set(initialFighters.filter((f) => f.side === 'red').map((f) => f.id)),
@@ -86,30 +89,28 @@ export function BattlePage() {
     switch (last.type) {
       case 'damage': {
         const pos = findPos(last.targetId)
-        return pos
-          ? { id: key, pos, text: `−${Math.round(last.amount)}`, kind: 'damage' }
-          : null
+        return pos ? { id: key, pos, text: `−${Math.round(last.amount)}`, kind: 'damage' } : null
       }
       case 'attack-miss': {
         const pos = findPos(last.targetId)
-        return pos ? { id: key, pos, text: 'MISS', kind: 'miss' } : null
+        return pos ? { id: key, pos, text: t('battle.floater.miss'), kind: 'miss' } : null
       }
       case 'dodge': {
         const pos = findPos(last.targetId)
-        return pos ? { id: key, pos, text: 'DODGE', kind: 'dodge' } : null
+        return pos ? { id: key, pos, text: t('battle.floater.dodge'), kind: 'dodge' } : null
       }
       case 'block': {
         const pos = findPos(last.targetId)
-        return pos ? { id: key, pos, text: 'BLOCK', kind: 'block' } : null
+        return pos ? { id: key, pos, text: t('battle.floater.block'), kind: 'block' } : null
       }
       case 'skill-trigger': {
         const pos = findPos(last.fighterId)
-        return pos ? { id: key, pos, text: `✦ ${last.skillName}`, kind: 'skill' } : null
+        return pos ? { id: key, pos, text: `✦ ${i18n.skill(last.skillName)}`, kind: 'skill' } : null
       }
       default:
         return null
     }
-  }, [session.currentIndex, session.visibleEvents, session.fighters])
+  }, [session.currentIndex, session.visibleEvents, session.fighters, i18n, t])
 
   // shakeKey 在重击 / 死亡时变化，触发 BattleGrid 重 mount + CSS shake 动画。
   const shakeKey = useMemo(() => {
@@ -124,9 +125,9 @@ export function BattlePage() {
   if (!battle) {
     return (
       <div className="mx-auto max-w-3xl px-6 py-12 text-center text-stone-400">
-        没有正在进行的战斗。
+        {t('battle.noBattle')}
         <Button onClick={() => navigate('home')} className="ml-3">
-          返回主页
+          {t('common.backHome')}
         </Button>
       </div>
     )
@@ -165,10 +166,12 @@ export function BattlePage() {
       {/* 顶部：标题 + 回合指示 + 控制条 */}
       <header className="flex items-center justify-between gap-4 rounded-md border border-stone-700 bg-stone-800/40 px-4 py-2">
         <div className="flex items-baseline gap-4">
-          <h1 className="font-serif text-xl text-bronze-400">竞技场</h1>
+          <h1 className="font-serif text-xl text-bronze-400">{t('battle.arena')}</h1>
           <div className="flex items-baseline gap-2 font-mono text-sm">
             <span className="text-bronze-400">
-              第 <span className="text-lg font-semibold">{session.round || 1}</span>
+              {i18n.rich('battle.round', {
+                n: <span className="text-lg font-semibold">{session.round || 1}</span>,
+              })}
               <span className="text-stone-500"> / {roundLimit}</span>
             </span>
             <span className="text-stone-600">·</span>
@@ -180,21 +183,21 @@ export function BattlePage() {
             {battle.running && (
               <span
                 className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-bronze-400"
-                title="LLM 仍在思考中"
+                title={t('battle.llmThinking')}
               />
             )}
             {session.currentIndex} / {session.total}
             {battle.running && (
-              <span className="text-[10px] text-bronze-400/80">· 直播中</span>
+              <span className="text-[10px] text-bronze-400/80">{t('battle.live')}</span>
             )}
           </span>
           {session.playing ? (
             <Button variant="secondary" onClick={session.pause}>
-              暂停
+              {t('battle.pause')}
             </Button>
           ) : (
             <Button variant="secondary" onClick={session.play} disabled={ended}>
-              播放
+              {t('battle.play')}
             </Button>
           )}
           <select
@@ -209,7 +212,7 @@ export function BattlePage() {
             <option value={16}>16×</option>
           </select>
           <Button variant="secondary" onClick={session.skipToEnd}>
-            跳到结束
+            {t('battle.skipToEnd')}
           </Button>
         </div>
       </header>
@@ -255,12 +258,14 @@ export function BattlePage() {
                   side={announceFighter.side}
                   weaponName={announceFighter.weaponName}
                   action={latestAnnounce.event.action}
-                  reasoning={latestAnnounce.event.reasoning}
+                  reasoning={
+                    latestAnnounce.event.reasoning && i18n.reasoning(latestAnnounce.event.reasoning)
+                  }
                   bare
                 />
               ) : (
                 <div className="py-3 text-center font-serif text-sm text-stone-600">
-                  等待第一次出招……
+                  {t('battle.waiting')}
                 </div>
               )}
             </div>
@@ -299,12 +304,11 @@ export function BattlePage() {
           totalTurns={result.totalTurns}
           deaths={result.deaths.length}
           injured={result.injured.length}
-          enemyLastLine={enemyLastLine?.reasoning}
+          enemyLastLine={enemyLastLine && i18n.reasoning(enemyLastLine.reasoning)}
           enemyLineFighter={
             enemyLastLine
               ? toSimpleFighter(
-                  redFighters.find((f) => f.id === enemyLastLine.fighterId) ??
-                    redFighters[0],
+                  redFighters.find((f) => f.id === enemyLastLine.fighterId) ?? redFighters[0],
                 )
               : undefined
           }
@@ -337,14 +341,16 @@ function toSimpleFighter(f: FighterMark) {
 }
 
 function SidePanelTitle({ side, count }: { side: 'blue' | 'red'; count: number }) {
-  const accent = side === 'blue' ? 'border-blue-700 text-blue-300' : 'border-blood-700 text-blood-600'
-  const label = side === 'blue' ? '蓝方' : '红方'
+  const { t } = useI18n()
+  const accent =
+    side === 'blue' ? 'border-blue-700 text-blue-300' : 'border-blood-700 text-blood-600'
+  const label = side === 'blue' ? t('common.blue') : t('common.red')
   return (
     <div
       className={`flex items-baseline justify-between rounded-sm border-l-4 bg-stone-800/40 px-3 py-1 ${accent}`}
     >
       <span className="font-serif text-sm font-semibold tracking-wider">{label}</span>
-      <span className="text-[10px] text-stone-500">{count} 人</span>
+      <span className="text-[10px] text-stone-500">{t('common.people', { n: count })}</span>
     </div>
   )
 }
@@ -376,7 +382,7 @@ function pickSecondaryWeapon(profs: readonly number[], primary: number): number 
   return bestIdx
 }
 
-function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
+function initialMark(f: Fighter, side: 'blue' | 'red', displayName: string): FighterMark {
   const culture = (() => {
     try {
       return getCulture(f.cultureName)
@@ -392,7 +398,7 @@ function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
 
   return {
     id: f.id,
-    name: `${f.name}·${f.familyName}`,
+    name: displayName,
     side,
     cultureName: f.cultureName,
     rare: f.rare,
