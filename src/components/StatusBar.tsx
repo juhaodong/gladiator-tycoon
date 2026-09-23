@@ -14,6 +14,8 @@
 
 import type { ReactNode } from 'react'
 
+import { useI18n } from '../hooks/useI18n'
+
 interface Props {
   gold: number
   prestige: number
@@ -41,56 +43,57 @@ export function StatusBar({
   onOpenLedger,
 }: Props) {
   const lowStock = lifestock < LIFESTOCK_WARN
+  const { t } = useI18n()
 
   return (
     <div className="absolute right-5 top-5 z-20 flex items-stretch rounded-sm border border-bronze-600/50 bg-sand-800/92 shadow-[0_8px_28px_-10px_rgba(0,0,0,.9)] backdrop-blur-sm">
       <Cell
-        label="金币"
+        label={t('statusBar.gold')}
         value={gold}
         glyph={<CoinGlyph />}
         accent="text-bronze-400"
-        title="点开账本：钱往哪儿去了、今天还能进多少、还能撑几天。"
+        title={t('statusBar.goldTip')}
         onClick={onOpenLedger}
       />
       <Divider />
       <Cell
-        label="声望"
+        label={t('statusBar.prestige')}
         value={prestige}
         glyph={<WreathGlyph />}
-        sub={toNextStatus === null ? '已顶格' : `再 ${toNextStatus} 升级`}
+        sub={
+          toNextStatus === null ? t('statusBar.maxed') : t('statusBar.toNext', { n: toNextStatus })
+        }
         title={
           toNextStatus === null
-            ? '声望已到顶格，社会地位不会再涨。'
-            : `再攒 ${toNextStatus} 点声望就升一级社会地位。`
+            ? t('statusBar.prestigeMaxTip')
+            : t('statusBar.prestigeTip', { n: toNextStatus })
         }
       />
       <Divider />
       <Cell
-        label="影响力"
+        label={t('statusBar.influence')}
         value={influence}
         glyph={<ColumnGlyph />}
-        title="人脉。高档次的赛事按影响力设门槛。"
+        title={t('statusBar.influenceTip')}
       />
       <Divider />
       <Cell
-        label="生活用品"
+        label={t('statusBar.lifestock')}
         value={lifestock}
         glyph={<AmphoraGlyph />}
         accent={lowStock ? 'text-blood-400' : undefined}
-        sub={lifestock < 0 ? '已见底' : lowStock ? '快没了' : undefined}
-        subTone={lowStock ? 'text-blood-400' : undefined}
-        title={
-          lifestock < 0
-            ? '仓里空了 —— 收工时会自动花金币补货，金币不够就得借高利贷。'
-            : '斗士每天的口粮。空了会自动采购，每份 5 金币。'
+        sub={
+          lifestock < 0 ? t('statusBar.stockEmpty') : lowStock ? t('statusBar.stockLow') : undefined
         }
+        subTone={lowStock ? 'text-blood-400' : undefined}
+        title={lifestock < 0 ? t('statusBar.stockEmptyTip') : t('statusBar.stockTip')}
       />
 
       <Divider />
       <button
         onClick={onSignOut}
-        title={email ? `登出 ${email}` : '登出'}
-        aria-label="登出"
+        title={email ? t('statusBar.signOutAs', { email }) : t('statusBar.signOut')}
+        aria-label={t('statusBar.signOut')}
         className="grid place-items-center px-3 text-ink-300 transition hover:text-bronze-400"
       >
         <PowerGlyph />
@@ -134,7 +137,7 @@ function Cell({
       }`}
       title={title}
     >
-      <div className="text-[10px] tracking-[0.16em] text-parchment-200/80">{label}</div>
+      <div className="truncate text-[10px] tracking-[0.16em] text-parchment-200/80">{label}</div>
       <div className={`mt-0.5 flex items-center justify-end gap-1.5 ${accent}`}>
         <span className="shrink-0">{glyph}</span>
         <span className="font-serif text-xl tabular-nums drop-shadow-[0_1px_4px_rgba(0,0,0,.9)]">
@@ -142,7 +145,7 @@ function Cell({
         </span>
       </div>
       {/* 占位保高：只有两格有副标题，不留位置的话那两格会比另外两格矮一截 */}
-      <div className={`h-[14px] text-[10px] ${subTone}`}>{sub ?? ''}</div>
+      <div className={`h-[14px] truncate text-[10px] ${subTone}`}>{sub ?? ''}</div>
     </Tag>
   )
 }

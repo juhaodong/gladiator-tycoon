@@ -12,6 +12,7 @@ import type { RareType } from '../../data/rares'
 import { generateFighter } from '../fighter/generate'
 import type { Fighter } from '../../models/Fighter'
 import { Rng, hashSeed } from '../rng'
+import type { LudusIssue } from './roster'
 
 export interface MarketSlot {
   /** 稳定 id。买下之后这也是这名斗士在名册里的 id —— dayIndex 单调递增，不会撞。 */
@@ -53,6 +54,8 @@ export interface BuyCheck {
   ok: boolean
   /** 买不了的原因，逐条列给玩家看 —— 只说「不能买」等于什么也没说 */
   reasons: readonly string[]
+  /** reasons 的结构化版本，一一对应 */
+  issues: readonly LudusIssue[]
 }
 
 /** 买得起吗、有床吗、是不是已经被自己买走了。 */
@@ -63,8 +66,19 @@ export function checkBuy(input: {
   boughtIds: readonly string[]
 }): BuyCheck {
   const reasons: string[] = []
-  if (input.boughtIds.includes(input.slot.id)) reasons.push('这个人今天已经被你买走了')
-  if (input.gold < input.slot.price) reasons.push(`还差 ${input.slot.price - input.gold} 金币`)
-  if (input.freeBeds <= 0) reasons.push('宿舍没有空床了')
-  return { ok: reasons.length === 0, reasons }
+  const issues: LudusIssue[] = []
+  if (input.boughtIds.includes(input.slot.id)) {
+    reasons.push('这个人今天已经被你买走了')
+    issues.push({ code: 'market.bought' })
+  }
+  if (input.gold < input.slot.price) {
+    const short = input.slot.price - input.gold
+    reasons.push(`还差 ${short} 金币`)
+    issues.push({ code: 'market.short', params: { short } })
+  }
+  if (input.freeBeds <= 0) {
+    reasons.push('宿舍没有空床了')
+    issues.push({ code: 'market.noBed' })
+  }
+  return { ok: reasons.length === 0, reasons, issues }
 }

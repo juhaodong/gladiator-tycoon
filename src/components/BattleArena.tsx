@@ -20,6 +20,7 @@ import { ARENA_SHAPE } from '../data/arena'
 import { WEAPONS, type WeaponType } from '../data/weapons'
 import type { BattleEvent } from '../models/Battle'
 import type { FighterMark } from '../hooks/useCombatSession'
+import { useI18n } from '../hooks/useI18n'
 
 const TOKEN_ART: Record<WeaponType, string> = {
   BareHand: '/art/tok-bare.png',
@@ -330,6 +331,12 @@ export function BattleArena({
   // 写 ref 要放在 effect 里，渲染期写是非法的。
   const fightersRef = useRef(fighters)
   const activeRef = useRef(activeId)
+  // 画布上的字（名字、飘字、技能名）跟随界面语言；同样镜到 ref 给 rAF 用
+  const i18n = useI18n()
+  const i18nRef = useRef(i18n)
+  useEffect(() => {
+    i18nRef.current = i18n
+  }, [i18n])
   useEffect(() => {
     fightersRef.current = fighters
   }, [fighters])
@@ -524,7 +531,13 @@ export function BattleArena({
       } else if (e.type === 'attack-miss' || e.type === 'dodge' || e.type === 'block') {
         const at = posOf(e.targetId)
         if (!at) continue
-        const label = e.type === 'attack-miss' ? '失手' : e.type === 'dodge' ? '闪' : '挡'
+        const tr = i18nRef.current
+        const label =
+          e.type === 'attack-miss'
+            ? tr.t('battle.fx.miss')
+            : e.type === 'dodge'
+              ? tr.t('battle.fx.dodge')
+              : tr.t('battle.fx.block')
         const tone =
           e.type === 'attack-miss' ? '#a89070' : e.type === 'dodge' ? '#a9b6e8' : '#c08a3e'
         fxRef.current.push({
@@ -539,7 +552,7 @@ export function BattleArena({
       } else if (e.type === 'state-change') {
         const at = posOf(e.fighterId)
         if (!at) continue
-        const label = { stun: '击倒', unstun: '起身', skip: '失衡', unskip: '稳住' }[e.change]
+        const label = i18nRef.current.t(`battle.fx.${e.change}`)
         const tone = e.change === 'stun' || e.change === 'skip' ? '#c4574a' : '#a9c3ee'
         fxRef.current.push({
           kind: 'text',
@@ -559,7 +572,7 @@ export function BattleArena({
           ttl: 1100,
           x: at[0] + 0.5,
           y: at[1],
-          name: e.skillName,
+          name: i18nRef.current.skill(e.skillName),
         })
       } else if (e.type === 'death') {
         const f = fightersRef.current.find((x) => x.id === e.fighterId)
@@ -845,16 +858,24 @@ export function BattleArena({
 
         // 名字压在脚下
         if (f.alive) {
+          const tr = i18nRef.current
+          const label = tr.givenName(f.name)
           const fs = Math.max(9, cell * 0.19)
           g.font = `${fs}px "Noto Serif SC", serif`
           g.textAlign = 'center'
           g.fillStyle = 'rgba(0,0,0,.9)'
-          g.fillText(f.name, cx + 1, groundY + r * 1.15 + 1)
+          g.fillText(label, cx + 1, groundY + r * 1.15 + 1)
           g.fillStyle = f.side === 'blue' ? '#a9c3ee' : '#e8a79d'
-          g.fillText(f.name, cx, groundY + r * 1.15)
+          g.fillText(label, cx, groundY + r * 1.15)
 
           // 持续状态在名字下面挂一行 —— 跨回合的东西不能只靠一闪而过的标签
-          const tag = f.stun ? '倒地' : f.skip ? '失衡' : f.surrendered ? '已降' : ''
+          const tag = f.stun
+            ? tr.t('battle.fx.down')
+            : f.skip
+              ? tr.t('battle.fx.offBalance')
+              : f.surrendered
+                ? tr.t('battle.fx.yielded')
+                : ''
           if (tag) {
             g.font = `${Math.max(8, cell * 0.155)}px "Noto Serif SC", serif`
             g.fillStyle = 'rgba(0,0,0,.9)'

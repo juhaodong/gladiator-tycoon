@@ -13,6 +13,10 @@ export interface CrowdReaction {
   index: number
   kind: ReactionKind
   text: string
+  /** 台词在 REACTION_LINES[kind] 里的下标（多语言显示用） */
+  line: number
+  /** 台词里 {name} 指的那个斗士；没有则用代词 */
+  fighterId?: string
   /** 反应发生后的看台情绪 0-100 */
   mood: number
   delta: number
@@ -87,10 +91,13 @@ export function runCrowd(input: RunCrowdInput): CrowdSummary {
     if (t) {
       const kind = t.kind ?? kindFor(delta, mood)
       if (shouldSpeak(t, delta, mood, sinceLastLine, rng)) {
+        const said = lineFor(kind, t.fighterId, nameById, rng)
         reactions.push({
           index: i,
           kind,
-          text: lineFor(kind, t.fighterId, nameById, rng),
+          text: said.text,
+          line: said.line,
+          fighterId: said.fighterId,
           mood,
           delta,
         })
@@ -186,9 +193,11 @@ function lineFor(
   fighterId: string | undefined,
   nameById: Map<string, string>,
   rng: Rng,
-): string {
+): { text: string; line: number; fighterId?: string } {
   const pool = REACTION_LINES[kind]
-  const raw = pool[rng.int(0, pool.length - 1)]
+  const line = rng.int(0, pool.length - 1)
+  const raw = pool[line]
+  const known = fighterId && nameById.has(fighterId) ? fighterId : undefined
   const name = (fighterId && nameById.get(fighterId)) || '他'
-  return raw.replace(/\{name\}/g, name)
+  return { text: raw.replace(/\{name\}/g, name), line, fighterId: known }
 }

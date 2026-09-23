@@ -11,6 +11,7 @@
 import { useState } from 'react'
 
 import type { GuideProgress } from '../domain/progression/guide'
+import { useI18n } from '../hooks/useI18n'
 
 interface Props {
   progress: GuideProgress
@@ -21,6 +22,7 @@ interface Props {
 export function GuideScroll({ progress, onDismiss }: Props) {
   const [open, setOpen] = useState(true)
   const { steps, current, doneCount, allDone } = progress
+  const { t } = useI18n()
 
   return (
     // 摆在今日赛程那一排里，和名帖并列 —— 玩家找"今天该干嘛"就是在看这一排
@@ -32,21 +34,18 @@ export function GuideScroll({ progress, onDismiss }: Props) {
         className="flex w-full items-baseline justify-between px-3 py-2 text-left"
       >
         <span className="font-serif text-sm tracking-wide text-ink-900">
-          {allDone ? '你出师了' : '开张要办的事'}
+          {allDone ? t('guide.doneTitle') : t('guide.title')}
         </span>
         <span className="text-[10px] tabular-nums text-ink-500">
           {doneCount}/{steps.length} {open ? '▾' : '▸'}
         </span>
       </button>
 
+      {/* 限高：英 / 德的步骤说明更长，撑高这一行会把上面的赛程开关顶到左侧去处栏上 */}
       {open && (
-        <div className="px-3 pb-3">
+        <div className="max-h-48 overflow-y-auto px-3 pb-3">
           {allDone ? (
-            <p className="font-serif text-[12px] leading-5 text-ink-700">
-              招人、出战、过日子、自己攒局 —— 该会的都会了。
-              剩下的事这院子不会再教你：谁值得留、什么时候收手、
-              借的钱怎么还。
-            </p>
+            <p className="font-serif text-[12px] leading-5 text-ink-700">{t('guide.doneText')}</p>
           ) : (
             <ol className="space-y-1.5">
               {steps.map((s) => {
@@ -65,13 +64,19 @@ export function GuideScroll({ progress, onDismiss }: Props) {
                       <span className={s.done ? 'text-bronze-600' : 'text-ink-300'}>
                         {s.done ? '✓' : '·'}
                       </span>
-                      <span className={isCurrent ? 'font-semibold' : ''}>{s.title}</span>
+                      <span className={isCurrent ? 'font-semibold' : ''}>
+                        {t(`guide.steps.${s.id}.title`)}
+                      </span>
                     </div>
                     {/* 只把"当前这一步"讲透，其余留一行标题就够 */}
                     {isCurrent && (
                       <div className="mt-0.5 ml-4 space-y-0.5">
-                        <p className="font-serif text-[11px] leading-4 text-ink-700">{s.why}</p>
-                        <p className="text-[10px] text-blood-700">→ {s.where}</p>
+                        <p className="font-serif text-[11px] leading-4 text-ink-700">
+                          {t(`guide.steps.${s.id}.why`)}
+                        </p>
+                        <p className="text-[10px] text-blood-700">
+                          → {t(`guide.steps.${s.id}.where`)}
+                        </p>
                       </div>
                     )}
                   </li>
@@ -84,7 +89,7 @@ export function GuideScroll({ progress, onDismiss }: Props) {
             onClick={onDismiss}
             className="mt-2 text-[10px] text-ink-500 underline decoration-dotted underline-offset-2 hover:text-blood-700"
           >
-            {allDone ? '收起这卷单子' : '不用了，我自己摸索'}
+            {allDone ? t('guide.dismissDone') : t('guide.dismiss')}
           </button>
         </div>
       )}

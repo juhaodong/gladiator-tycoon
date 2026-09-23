@@ -17,7 +17,13 @@ import type { Rng } from '../rng'
 export interface DailyEventOutcome {
   kind: DailyEventKind
   title: string
+  /** 中文正文（已填好占位符） */
   text: string
+  /**
+   * 正文模板的参数，给其他语言重新渲染用（i18n/glossary/ludus.ts 的 ludusEventText）。
+   * 键：a / b / name 是斗士名，gold / amount / prestige / influence 是数值。
+   */
+  params: Record<string, string | number>
   tone: 'good' | 'bad' | 'neutral'
 }
 
@@ -62,6 +68,7 @@ export function rollDailyEvent(input: RollEventInput): RollEventOutput {
   let manager = input.manager
   let fighters = input.fighters
   const vars: Record<string, string> = {}
+  const params: Record<string, string | number> = {}
 
   const injure = (ids: ReadonlySet<string>, days: number) =>
     fighters.map((f) =>
@@ -72,27 +79,32 @@ export function rollDailyEvent(input: RollEventInput): RollEventOutput {
     case 'patron':
       manager = { ...manager, gold: manager.gold + EVENT_EFFECTS.patronGold }
       vars.金 = String(EVENT_EFFECTS.patronGold)
+      params.gold = EVENT_EFFECTS.patronGold
       break
 
     case 'fire':
       manager = { ...manager, lifestock: manager.lifestock - EVENT_EFFECTS.fireLifestock }
       vars.数 = String(EVENT_EFFECTS.fireLifestock)
+      params.amount = EVENT_EFFECTS.fireLifestock
       break
 
     case 'senator':
       manager = { ...manager, prestige: manager.prestige + EVENT_EFFECTS.senatorPrestige }
       vars.声 = String(EVENT_EFFECTS.senatorPrestige)
+      params.prestige = EVENT_EFFECTS.senatorPrestige
       break
 
     case 'investor':
       manager = { ...manager, influence: manager.influence + EVENT_EFFECTS.investorInfluence }
       vars.影 = String(EVENT_EFFECTS.investorInfluence)
+      params.influence = EVENT_EFFECTS.investorInfluence
       break
 
     case 'stranger': {
       const gift = input.spawnFighter()
       fighters = [...fighters, gift]
       vars.名 = gift.name
+      params.name = gift.name
       break
     }
 
@@ -103,6 +115,7 @@ export function rollDailyEvent(input: RollEventInput): RollEventOutput {
       const lucky = input.rng.pick(hurt)
       fighters = fighters.map((f) => (f.id === lucky.id ? stripInjury(f) : f))
       vars.名 = lucky.name
+      params.name = lucky.name
       break
     }
 
@@ -114,6 +127,8 @@ export function rollDailyEvent(input: RollEventInput): RollEventOutput {
       fighters = injure(new Set([x.id, y.id]), EVENT_EFFECTS.brawlInjuryDays)
       vars.甲 = x.name
       vars.乙 = y.name
+      params.a = x.name
+      params.b = y.name
       break
     }
 
@@ -128,7 +143,13 @@ export function rollDailyEvent(input: RollEventInput): RollEventOutput {
   return {
     manager,
     fighters,
-    event: { kind: def.kind, title: def.title, text: fill(def.text, vars), tone: def.tone },
+    event: {
+      kind: def.kind,
+      title: def.title,
+      text: fill(def.text, vars),
+      params,
+      tone: def.tone,
+    },
   }
 }
 

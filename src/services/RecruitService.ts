@@ -16,6 +16,7 @@ import { Rng, randomSeed } from '../domain/rng'
 import type { Fighter } from '../models/Fighter'
 import type { Save } from '../models/Save'
 
+import { LudusError } from './LudusError'
 import type { SaveService } from './SaveService'
 
 /** 名册上已经在用的名字。招人时拿它避重名。 */
@@ -51,7 +52,7 @@ export class RecruitService {
    */
   async recruit(save: Save, seedOverride?: number): Promise<{ save: Save; fighter: Fighter }> {
     const gate = this.check(save)
-    if (!gate.ok) throw new Error(gate.reasons.join('；'))
+    if (!gate.ok) throw new LudusError(gate.reasons.join('；'), gate.issues)
     const seed = seedOverride ?? randomSeed()
     const rng = new Rng(seed)
     const fighter = generateFighter(rng, {
@@ -84,7 +85,7 @@ export class RecruitService {
    */
   async buy(save: Save, slot: MarketSlot): Promise<{ save: Save; fighter: Fighter }> {
     const gate = this.checkBuy(save, slot)
-    if (!gate.ok) throw new Error(gate.reasons.join('；'))
+    if (!gate.ok) throw new LudusError(gate.reasons.join('；'), gate.issues)
     const next = await this.saves.addFighter(save, slot.fighter, slot.price, {
       boughtMarketIds: [...(save.boughtMarketIds ?? []), slot.id],
     })

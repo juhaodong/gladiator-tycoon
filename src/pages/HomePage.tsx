@@ -15,6 +15,7 @@ import { CalendarStamp } from '../components/CalendarStamp'
 import { DeathLetterModal } from '../components/DeathLetterModal'
 import { DebtTablet } from '../components/DebtTablet'
 import { GuideScroll } from '../components/GuideScroll'
+import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { OpeningLetter } from '../components/OpeningLetter'
 import { EstateDialog } from '../components/EstateDialog'
 import { ExpeditionDialog } from '../components/ExpeditionDialog'
@@ -45,6 +46,9 @@ import {
   seasonOf,
   socialStatusTitle,
 } from '../domain/progression'
+import { useI18n } from '../hooks/useI18n'
+import { statusTitle } from '../i18n/glossary/arena'
+import { ludusEventText, ludusText } from '../i18n/glossary/ludus'
 import { barracksOf, canAffordFuneral } from '../services/SaveService'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
@@ -83,6 +87,8 @@ export function HomePage() {
   const navigate = useUIStore((s) => s.navigate)
   const user = useAuthStore((s) => s.user)
   const signOut = useAuthStore((s) => s.signOut)
+  const i18n = useI18n()
+  const { t, rich, locale } = i18n
 
   const [openFacility, setOpenFacility] = useState<FacilityKey | null>(null)
   const [openMatch, setOpenMatch] = useState<ScheduledMatch | null>(null)
@@ -118,21 +124,23 @@ export function HomePage() {
         let status: string | undefined
         let alert = false
         if (level === 0) {
-          status = '点此动土'
+          status = t('home.plot.build')
         } else if (key === 'infirmary') {
-          status = injured.length > 0 ? `${injured.length} 人在床` : '空着'
+          status =
+            injured.length > 0 ? t('home.plot.inBed', { n: injured.length }) : t('home.plot.empty')
           alert = injured.length > 0
         } else if (key === 'smithy') {
-          status = `今日 ${smithLv * 2} 件`
+          status = t('home.plot.forged', { n: smithLv * 2 })
         } else if (key === 'training') {
-          status = trainLv > 1 ? '可升技能' : '每周 3 次'
+          status = trainLv > 1 ? t('home.plot.skillUp') : t('home.plot.weekly')
         } else if (key === 'arena') {
-          status = `${alive.length} 人在册`
+          status = t('home.plot.roster', { n: alive.length })
         }
-        return { key, name: FACILITIES[key].name, level, status, alert, ...POS[key] }
+        const name = ludusText(locale, 'facility', key, FACILITIES[key].name)
+        return { key, name, level, status, alert, ...POS[key] }
       },
     )
-  }, [save, injured.length, alive.length])
+  }, [save, injured.length, alive.length, t, locale])
 
   if (!save) return null
   const { manager } = save
@@ -164,13 +172,24 @@ export function HomePage() {
       !b || RARE_ORDER.indexOf(s.fighter.rare) > RARE_ORDER.indexOf(b.fighter.rare) ? s : b,
     undefined,
   )
-  const marketHint = best ? `今日有${best.fighter.rare} · ${best.price} g` : '今天买空了'
+  const marketHint = best
+    ? t('home.marketBest', { rare: i18n.rare(best.fighter.rare), price: best.price })
+    : t('home.marketEmpty')
+  const sep = t('home.listSep')
+  const names = (list: readonly string[]) => list.map((n) => i18n.givenName(n)).join(sep)
 
   const facilityDetail = (key: FacilityKey): string | undefined => {
     if (key === 'infirmary' && injured.length > 0) {
-      return injured.map((f) => `${f.name}（还需 ${f.injuryDaysLeft ?? 1} 天）`).join('、')
+      return injured
+        .map((f) =>
+          t('home.infirmaryPatient', {
+            name: i18n.givenName(f.name),
+            n: f.injuryDaysLeft ?? 1,
+          }),
+        )
+        .join(sep)
     }
-    if (key === 'arena') return `观众 ${manager.audience} 人`
+    if (key === 'arena') return t('home.arenaAudience', { n: manager.audience })
     return undefined
   }
 
@@ -189,15 +208,25 @@ export function HomePage() {
         className="absolute left-5 top-5 z-20 flex items-center gap-3 rounded-sm border border-bronze-600/40 bg-sand-950/85 px-4 py-2.5 text-left backdrop-blur-sm transition hover:border-bronze-400"
       >
         <span className="grid h-10 w-10 place-items-center rounded-full bg-gradient-to-br from-bronze-400 to-bronze-600 font-serif text-lg text-sand-950 shadow-[inset_0_-2px_4px_rgba(0,0,0,.45)]">
-          经
+          {t('home.badge')}
         </span>
         <span>
           <span className="block font-serif text-base text-parchment-100">{manager.name}</span>
           <span className="block text-[11px] text-ink-300">
-            {socialStatusTitle(manager.socialStatus)} · {manager.socialStatus} 级
+            {t('home.statusLine', {
+              title: statusTitle(
+                locale,
+                manager.socialStatus,
+                socialStatusTitle(manager.socialStatus),
+              ),
+              n: manager.socialStatus,
+            })}
           </span>
         </span>
       </button>
+
+      {/* 语言切换：挂在经理徽记下面 */}
+      <LanguageSwitcher className="absolute left-5 top-[90px] z-20 bg-sand-950/85" />
 
       {/* ── 右上：资源 ─────────────────────────────── */}
       <StatusBar
@@ -223,37 +252,47 @@ export function HomePage() {
       <div className="absolute left-5 top-1/2 z-20 -translate-y-1/2 space-y-2">
         <Stud
           onClick={() => navigate('recruit')}
-          label="市场"
-          hint={beds.full ? '没床了' : marketHint}
+          label={t('home.market')}
+          hint={beds.full ? t('home.noBeds') : marketHint}
           warn={beds.full}
         />
         <Stud
           onClick={() => navigate('collection')}
-          label="名册"
-          hint={`${alive.length} 人${injured.length ? ` · ${injured.length} 卧床` : ''}${
-            listedCount ? ` · ${listedCount} 待售` : ''
-          }${awayCount ? ` · ${awayCount} 在外` : ''}`}
+          label={t('home.roster')}
+          hint={`${t('home.rosterCount', { n: alive.length })}${
+            injured.length ? t('home.rosterInjured', { n: injured.length }) : ''
+          }${listedCount ? t('home.rosterListed', { n: listedCount }) : ''}${
+            awayCount ? t('home.rosterAway', { n: awayCount }) : ''
+          }`}
         />
         <Stud
           onClick={() => setShowEstate(true)}
-          label="庄园"
-          hint={estate.lifestock > 0 ? `每日 +${estate.lifestock} 用品` : '还没有地 · 粮全靠买'}
+          label={t('home.estate')}
+          hint={
+            estate.lifestock > 0
+              ? t('home.estateYield', { n: estate.lifestock })
+              : t('home.estateNone')
+          }
           warn={estate.lifestock === 0}
         />
         <Stud
           onClick={() => setShowExpedition(true)}
-          label="远征"
+          label={t('home.expedition')}
           hint={
             outCount > 0
-              ? `${outCount} 队在外${nextReturn !== null ? ` · ${nextReturn} 天后归` : ''}`
-              : '派人出去驮粮'
+              ? `${t('home.expeditionOut', { n: outCount })}${
+                  nextReturn !== null ? t('home.expeditionBack', { n: nextReturn }) : ''
+                }`
+              : t('home.expeditionIdle')
           }
         />
       </div>
 
       {/* ── 右中：床位 ─────────────────────────────── */}
       <div className="absolute right-5 top-1/2 z-20 -translate-y-1/2 rounded-sm border border-bronze-600/30 bg-sand-950/85 px-4 py-3 text-right backdrop-blur-sm">
-        <div className="text-[10px] tracking-[0.2em] text-parchment-200/80">宿舍</div>
+        <div className="text-[10px] tracking-[0.2em] text-parchment-200/80">
+          {t('home.barracks')}
+        </div>
         <div className="mt-1 flex justify-end gap-0.5">
           {Array.from({ length: Math.max(beds.beds, beds.used) }, (_, i) => (
             <span
@@ -271,14 +310,14 @@ export function HomePage() {
         <div className="mt-1 font-serif text-sm tabular-nums text-parchment-100">
           {beds.used} / {beds.beds}
         </div>
-        {beds.over && <div className="text-[10px] text-blood-400">超编</div>}
+        {beds.over && <div className="text-[10px] text-blood-400">{t('home.overfull')}</div>}
         {beds.nextTier && (
           <button
             onClick={() => void expandBarracks()}
             disabled={manager.gold < beds.nextTier.cost}
             className="mt-1 text-[10px] text-bronze-400 underline decoration-dotted hover:text-bronze-300 disabled:text-ink-300 disabled:no-underline"
           >
-            扩建 {beds.nextTier.cost} g
+            {t('home.expand', { cost: beds.nextTier.cost })}
           </button>
         )}
       </div>
@@ -288,12 +327,14 @@ export function HomePage() {
         <button
           onClick={() => void advanceDay()}
           disabled={advancingDay}
-          className="grid h-20 w-20 place-items-center rounded-full border-2 border-parchment-50/20 bg-[radial-gradient(circle_at_35%_30%,#d8a457,#8a5a1f_62%,#5d3c13)] font-serif text-lg text-[#2a1c07] shadow-[0_0_28px_rgba(192,138,62,.35),inset_0_-5px_10px_rgba(0,0,0,.5)] transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50"
+          className={`grid h-20 w-20 place-items-center rounded-full border-2 border-parchment-50/20 bg-[radial-gradient(circle_at_35%_30%,#d8a457,#8a5a1f_62%,#5d3c13)] px-2 text-center font-serif leading-tight text-[#2a1c07] shadow-[0_0_28px_rgba(192,138,62,.35),inset_0_-5px_10px_rgba(0,0,0,.5)] transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50 ${
+            locale === 'zh' ? 'text-lg' : 'text-sm'
+          }`}
         >
-          {advancingDay ? '…' : '收工'}
+          {advancingDay ? '…' : t('home.endDay')}
         </button>
         <div className="mt-1.5 text-[10px] text-ink-300">
-          {openMatches > 0 ? `今日还有 ${openMatches} 场` : '场次已尽'}
+          {openMatches > 0 ? t('home.boutsLeft', { n: openMatches }) : t('home.boutsDone')}
         </div>
         {/* 调试用的钱袋只在本地开发时出现 ——
             线上给人玩的时候，一个"点一下 +5000"的按钮会把经济那条线整个抽掉 */}
@@ -302,7 +343,7 @@ export function HomePage() {
             onClick={() => void grantGold(5000)}
             className="mt-0.5 text-[10px] text-ink-300 underline decoration-dotted hover:text-bronze-400"
           >
-            金主 +5000
+            {t('home.devGold')}
           </button>
         )}
       </div>
@@ -367,7 +408,7 @@ export function HomePage() {
           onClick={() => setShowSchedule((v) => !v)}
           className="absolute -top-7 left-6 rounded-t-sm border border-b-0 border-bronze-600/40 bg-sand-950/90 px-3 py-1 font-serif text-xs text-bronze-400 backdrop-blur-sm"
         >
-          今日赛程 · {openMatches} 场待战 {showSchedule ? '▾' : '▴'}
+          {t('home.scheduleTab', { n: openMatches })} {showSchedule ? '▾' : '▴'}
         </button>
         {showSchedule && (
           <div className="bg-gradient-to-t from-sand-950 via-sand-950/92 to-transparent px-6 pb-5 pt-8">
@@ -390,16 +431,21 @@ export function HomePage() {
                 className="parchment flex w-52 shrink-0 flex-col justify-between rounded-sm px-4 py-3 text-left transition hover:-translate-y-0.5"
               >
                 <div>
-                  <div className="flex items-baseline gap-2">
-                    <h3 className="font-serif text-base tracking-wide text-ink-900">自办一场</h3>
-                    <span className="text-xs text-ink-500">你就是主办方</span>
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <h3 className="font-serif text-base tracking-wide text-ink-900">
+                      {t('home.host.title')}
+                    </h3>
+                    <span className="text-xs text-ink-500">{t('home.host.tag')}</span>
                   </div>
                   <p className="mt-1 font-serif text-[11px] leading-5 text-ink-700">
-                    掏钱布置场地、自己定票价。没有城邦彩头，门票分成归你。
+                    {t('home.host.desc')}
                   </p>
                 </div>
                 <div className="mt-2 text-xs tabular-nums text-ink-500">
-                  观众盘 {manager.audience} 人 · 主办费 {TIER_AUDIENCE.daily.hostCost} g 起
+                  {t('home.host.footer', {
+                    n: manager.audience,
+                    cost: TIER_AUDIENCE.daily.hostCost,
+                  })}
                 </div>
               </button>
             </div>
@@ -460,70 +506,79 @@ export function HomePage() {
             <div className="h-1 bg-gradient-to-r from-blood-700 via-bronze-600 to-blood-700" />
             <div className="px-7 py-6">
               <h2 className="font-serif text-2xl text-ink-900">
-                第 {dailyReport.dayIndex} 日 · 晨间简报
+                {t('dayReport.title', { day: dailyReport.dayIndex })}
               </h2>
               <div className="my-3 h-px bg-ink-900/15" />
 
               <ul className="space-y-1 font-serif text-sm leading-6 text-ink-700">
-                <li>影响力自然增长 {dailyReport.influenceGain}。</li>
+                <li>{t('dayReport.influence', { n: dailyReport.influenceGain })}</li>
                 <li>
-                  斗士吃喝耗去生活用品 {dailyReport.lifestockCost}
+                  {t('dayReport.food', { n: dailyReport.lifestockCost })}
                   {dailyReport.kitchenSaved > 0 && (
-                    <span className="text-ink-500">（厨房省下 {dailyReport.kitchenSaved}）</span>
+                    <span className="text-ink-500">
+                      {t('dayReport.kitchenSaved', { n: dailyReport.kitchenSaved })}
+                    </span>
                   )}
-                  。
+                  {t('dayReport.end')}
                   {dailyReport.lifestockEmpty && (
-                    <span className="text-blood-700">仓里已经空了，得去补货。</span>
+                    <span className="text-blood-700">{t('dayReport.storeEmpty')}</span>
                   )}
                 </li>
                 {dailyReport.estate.lifestock > 0 && (
                   <li>
-                    {dailyReport.estate.name}送来生活用品 {dailyReport.estate.lifestock}
+                    {t('dayReport.estate', {
+                      name: ludusText(
+                        locale,
+                        'estate',
+                        dailyReport.estate.name,
+                        dailyReport.estate.name,
+                      ),
+                      n: dailyReport.estate.lifestock,
+                    })}
                     <span className="text-ink-500">
-                      （雇工开销 {dailyReport.estate.gold} 金币）
+                      {t('dayReport.estateCost', { gold: dailyReport.estate.gold })}
                     </span>
-                    。
+                    {t('dayReport.end')}
                   </li>
                 )}
                 {dailyReport.patronGold > 0 && (
                   <li className="text-ink-900">
-                    昨夜妓院来了位贵客，临走留下 {dailyReport.patronGold} 金币。
+                    {t('dayReport.patron', { n: dailyReport.patronGold })}
                   </li>
                 )}
                 {dailyReport.recovered.length > 0 && (
-                  <li>{dailyReport.recovered.join('、')} 伤愈归队。</li>
+                  <li>{t('dayReport.recovered', { names: names(dailyReport.recovered) })}</li>
                 )}
                 {dailyReport.stillInjured > 0 && (
-                  <li>还有 {dailyReport.stillInjured} 人躺着，暂时上不了场。</li>
+                  <li>{t('dayReport.stillInjured', { n: dailyReport.stillInjured })}</li>
                 )}
               </ul>
 
               {dailyReport.upkeep.lines.length > 0 && (
                 <div className="mt-3 border-t border-ink-900/15 pt-2">
-                  <div className="text-[10px] uppercase tracking-widest text-ink-500">设施维护</div>
+                  <div className="text-[10px] uppercase tracking-widest text-ink-500">
+                    {t('dayReport.upkeep')}
+                  </div>
                   <ul className="mt-1 space-y-0.5 text-xs text-ink-700">
                     {dailyReport.upkeep.lines.map((l) => (
                       <li key={l.key} className="flex justify-between tabular-nums">
-                        <span>{l.name}</span>
+                        <span>{ludusText(locale, 'facility', l.key, l.name)}</span>
                         <span>
-                          {l.gold !== 0 && (
-                            <>
-                              {l.gold > 0 ? '+' : ''}
-                              {l.gold} 金币
-                            </>
-                          )}
+                          {l.gold !== 0 &&
+                            t('dayReport.gold', { n: `${l.gold > 0 ? '+' : ''}${l.gold}` })}
                           {l.gold !== 0 && l.lifestock !== 0 && ' · '}
-                          {l.lifestock !== 0 && <>{l.lifestock} 用品</>}
+                          {l.lifestock !== 0 && t('dayReport.supplies', { n: l.lifestock })}
                         </span>
                       </li>
                     ))}
                     <li className="flex justify-between border-t border-ink-900/10 pt-1 font-serif tabular-nums">
-                      <span>合计</span>
+                      <span>{t('dayReport.total')}</span>
                       <span className={dailyReport.upkeep.gold < 0 ? 'text-blood-700' : ''}>
-                        {dailyReport.upkeep.gold > 0 ? '+' : ''}
-                        {dailyReport.upkeep.gold} 金币
+                        {t('dayReport.gold', {
+                          n: `${dailyReport.upkeep.gold > 0 ? '+' : ''}${dailyReport.upkeep.gold}`,
+                        })}
                         {dailyReport.upkeep.lifestock !== 0 &&
-                          ` · ${dailyReport.upkeep.lifestock} 用品`}
+                          ` · ${t('dayReport.supplies', { n: dailyReport.upkeep.lifestock })}`}
                       </span>
                     </li>
                   </ul>
@@ -532,42 +587,64 @@ export function HomePage() {
 
               {dailyReport.expeditions.length > 0 && (
                 <div className="mt-3 border-t border-ink-900/15 pt-2">
-                  <div className="text-[10px] tracking-widest text-ink-500">远征归来</div>
+                  <div className="text-[10px] tracking-widest text-ink-500">
+                    {t('dayReport.expeditions')}
+                  </div>
                   {dailyReport.expeditions.map((e, i) => (
                     <div key={i} className="mt-1 font-serif text-sm leading-6 text-ink-700">
                       <div>
-                        <span className="text-ink-900">{e.label}</span> · {e.names.join('、')}{' '}
-                        回来了。
+                        {rich('dayReport.expeditionBack', {
+                          label: (
+                            <span className="text-ink-900">
+                              {ludusText(locale, 'expedition', e.kind, e.label, 'label')}
+                            </span>
+                          ),
+                          names: names(e.names),
+                        })}
                       </div>
                       <div className="tabular-nums">
-                        带回生活用品 <span className="text-ink-900">+{e.lifestock}</span>
-                        {e.gold > 0 && <>、金币 +{e.gold}</>}
-                        {e.influence > 0 && <>、影响力 +{e.influence}</>}
-                        {e.prestige > 0 && <>、声望 +{e.prestige}</>}。
+                        {rich('dayReport.broughtBack', {
+                          n: <span className="text-ink-900">+{e.lifestock}</span>,
+                        })}
+                        {e.gold > 0 && t('dayReport.broughtGold', { n: e.gold })}
+                        {e.influence > 0 && t('dayReport.broughtInfluence', { n: e.influence })}
+                        {e.prestige > 0 && t('dayReport.broughtPrestige', { n: e.prestige })}
+                        {t('dayReport.end')}
                       </div>
                       {e.captives.length > 0 && (
                         <div>
-                          押回来{' '}
-                          <span className="text-ink-900">
-                            {e.captives
-                              .map((c) => `${c.name}·${c.familyName}（${c.rare}）`)
-                              .join('、')}
-                          </span>
-                          —— 已经入册。
+                          {rich('dayReport.captives', {
+                            list: (
+                              <span className="text-ink-900">
+                                {e.captives
+                                  .map((c) =>
+                                    t('dayReport.captive', {
+                                      name: i18n.fullName(c),
+                                      rare: i18n.rare(c.rare),
+                                    }),
+                                  )
+                                  .join(sep)}
+                              </span>
+                            ),
+                          })}
                         </div>
                       )}
                       {e.sold.length > 0 && (
                         <div className="text-ink-500">
-                          {e.sold.map((x) => x.name).join('、')} 没有床位，当场卖给了中介（+
-                          {e.sold.reduce((s, x) => s + x.price, 0)} 金币）。
+                          {t('dayReport.sold', {
+                            names: names(e.sold.map((x) => x.name)),
+                            n: e.sold.reduce((s, x) => s + x.price, 0),
+                          })}
                         </div>
                       )}
                       {e.injured.length > 0 && (
-                        <div className="text-blood-700">{e.injured.join('、')} 带着伤回来。</div>
+                        <div className="text-blood-700">
+                          {t('dayReport.injured', { names: names(e.injured) })}
+                        </div>
                       )}
                       {e.died.length > 0 && (
                         <div className="font-serif text-blood-700">
-                          {e.died.map((f) => f.name).join('、')} 没有回来。
+                          {t('dayReport.died', { names: names(e.died.map((f) => f.name)) })}
                         </div>
                       )}
                     </div>
@@ -577,7 +654,7 @@ export function HomePage() {
 
               {dailyReport.awayCount > 0 && (
                 <p className="mt-2 font-serif text-sm text-ink-500">
-                  还有 {dailyReport.awayCount} 人在外面 —— 他们不吃院里的存货。
+                  {t('dayReport.away', { n: dailyReport.awayCount })}
                 </p>
               )}
 
@@ -586,36 +663,45 @@ export function HomePage() {
                 dailyReport.finance.forcedRepay > 0 ||
                 dailyReport.finance.owed > 0) && (
                 <div className="mt-3 border-t border-ink-900/15 pt-2">
-                  <div className="text-[10px] uppercase tracking-widest text-ink-500">钱粮</div>
+                  <div className="text-[10px] uppercase tracking-widest text-ink-500">
+                    {t('dayReport.finance')}
+                  </div>
                   <ul className="mt-1 space-y-0.5 font-serif text-sm leading-6 text-ink-700">
                     {dailyReport.finance.bought > 0 && (
                       <li>
-                        仓里空了，临时补进生活用品 {dailyReport.finance.bought} 份，
-                        <span className="tabular-nums text-blood-700">
-                          花去 {dailyReport.finance.boughtCost} 金币
-                        </span>
-                        。
+                        {rich('dayReport.bought', {
+                          n: dailyReport.finance.bought,
+                          cost: (
+                            <span className="tabular-nums text-blood-700">
+                              {t('dayReport.boughtCost', { n: dailyReport.finance.boughtCost })}
+                            </span>
+                          ),
+                        })}
                       </li>
                     )}
                     {dailyReport.finance.interest > 0 && (
                       <li className="text-ink-500">
-                        旧债滚出利息{' '}
-                        <span className="tabular-nums">{dailyReport.finance.interest}</span> 金币。
+                        {rich('dayReport.interest', {
+                          n: <span className="tabular-nums">{dailyReport.finance.interest}</span>,
+                        })}
                       </li>
                     )}
                     {dailyReport.finance.borrowed > 0 && (
                       <li className="text-blood-700">
-                        金库见底 —— 向放贷人借了{' '}
-                        <span className="tabular-nums">{dailyReport.finance.borrowed}</span> 金币。
+                        {rich('dayReport.borrowed', {
+                          n: <span className="tabular-nums">{dailyReport.finance.borrowed}</span>,
+                        })}
                       </li>
                     )}
                     {dailyReport.finance.forcedRepay > 0 && (
                       <li>
-                        借据到期，放贷人当场从金库里取走{' '}
-                        <span className="tabular-nums">
-                          {dailyReport.finance.forcedRepay.toLocaleString()}
-                        </span>{' '}
-                        金币。
+                        {rich('dayReport.forcedRepay', {
+                          n: (
+                            <span className="tabular-nums">
+                              {dailyReport.finance.forcedRepay.toLocaleString()}
+                            </span>
+                          ),
+                        })}
                       </li>
                     )}
                     {dailyReport.finance.owed > 0 && (
@@ -626,14 +712,16 @@ export function HomePage() {
                             : ''
                         }
                       >
-                        现共欠{' '}
-                        <span className="tabular-nums">
-                          {dailyReport.finance.owed.toLocaleString()}
-                        </span>{' '}
-                        金币
+                        {rich('dayReport.owed', {
+                          n: (
+                            <span className="tabular-nums">
+                              {dailyReport.finance.owed.toLocaleString()}
+                            </span>
+                          ),
+                        })}
                         {dailyReport.finance.daysLeft !== undefined &&
-                          `，还剩 ${dailyReport.finance.daysLeft} 天`}
-                        。
+                          t('dayReport.owedDays', { n: dailyReport.finance.daysLeft })}
+                        {t('dayReport.end')}
                       </li>
                     )}
                   </ul>
@@ -645,13 +733,15 @@ export function HomePage() {
                 <div className="mt-3 border-t border-ink-900/15 pt-2 text-sm text-ink-700">
                   {dailyReport.listings.sold.map((x) => (
                     <div key={x.fighterId} className="flex justify-between font-serif">
-                      <span>{x.name} 被人买走了。</span>
-                      <span className="tabular-nums text-ink-900">+{x.price} 金币</span>
+                      <span>{t('dayReport.listingSold', { name: i18n.givenName(x.name) })}</span>
+                      <span className="tabular-nums text-ink-900">
+                        {t('dayReport.gold', { n: `+${x.price}` })}
+                      </span>
                     </div>
                   ))}
                   {dailyReport.listings.expired.map((x) => (
                     <div key={x.fighterId} className="font-serif text-ink-500">
-                      {x.name} 挂了一轮没人要，撤了牌 —— 人还在院里。
+                      {t('dayReport.listingExpired', { name: i18n.givenName(x.name) })}
                     </div>
                   ))}
                 </div>
@@ -667,15 +757,23 @@ export function HomePage() {
                         : 'border-ink-500 bg-ink-900/5'
                   }`}
                 >
-                  <div className="font-serif text-base text-ink-900">{dailyReport.event.title}</div>
+                  <div className="font-serif text-base text-ink-900">
+                    {ludusText(
+                      locale,
+                      'event',
+                      dailyReport.event.kind,
+                      dailyReport.event.title,
+                      'title',
+                    )}
+                  </div>
                   <p className="mt-0.5 font-serif text-sm leading-6 text-ink-700">
-                    {dailyReport.event.text}
+                    {ludusEventText(locale, dailyReport.event, i18n.givenName)}
                   </p>
                 </div>
               )}
 
               <div className="mt-6 flex justify-end">
-                <Button onClick={clearDailyReport}>知道了</Button>
+                <Button onClick={clearDailyReport}>{t('dayReport.ok')}</Button>
               </div>
             </div>
           </div>
@@ -699,10 +797,12 @@ function Stud({
   return (
     <button
       onClick={onClick}
-      className="block w-36 rounded-sm border border-bronze-600/35 bg-sand-950/85 px-3 py-2 text-left backdrop-blur-sm transition hover:border-bronze-400 hover:bg-bronze-600/15"
+      title={hint}
+      className="block w-40 rounded-sm border border-bronze-600/35 bg-sand-950/85 px-3 py-2 text-left backdrop-blur-sm transition hover:border-bronze-400 hover:bg-bronze-600/15"
     >
       <span className="block font-serif text-sm text-parchment-100">{label}</span>
-      <span className={`block text-[10px] ${warn ? 'text-blood-400' : 'text-ink-300'}`}>
+      {/* 单行截断：英 / 德提示更长，换行会把这一列顶到下方的赛程开关上 */}
+      <span className={`block truncate text-[10px] ${warn ? 'text-blood-400' : 'text-ink-300'}`}>
         {hint}
       </span>
     </button>

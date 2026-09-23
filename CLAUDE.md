@@ -119,10 +119,13 @@ src/
 ├── store/          # Zustand. Reads/writes happen via services; store never touches Firebase.
 │   ├── auth.ts     # current Firebase user + sign in/out
 │   ├── save.ts     # loaded Save + battleSession + lastRecruit + lastDailyReport
-│   └── ui.ts       # Current page + selected fighter id
+│   ├── ui.ts       # Current page + selected fighter id
+│   └── locale.ts   # UI language (localStorage)
 ├── audio/          # WebAudio 合成音效：synth.ts（原语）+ arena.ts（音色与看台底噪）
 │                   # 无音频文件；看台底噪由观众情绪驱动 — see docs/05 §2.4.3.1
-├── hooks/          # useCombatSession (event-stream replay timing), useArenaAudio (事件流 → 声音)
+├── i18n/           # Locales, UI messages (zh canonical + en/de), glossary for data/ names.
+│                   # Pure TS; createTranslator(locale) → t() + game-data helpers.
+├── hooks/          # useCombatSession (event-stream replay timing), useArenaAudio (事件流 → 声音), useI18n
 ├── components/     # FighterCard, FighterAvatar, BattleArena, BattleLog, ScheduleBoard,
 │                   # MatchDialog (点将 + 对手 + 票价 + 账),
 │                   # OpeningLetter (开场信) + GuideScroll (开张单子),
@@ -145,7 +148,11 @@ Architectural rules to preserve:
 
 ## Editorial conventions
 
-- Strings and comments default to **Chinese** (this is a Chinese-language game). Don't auto-translate Chinese identifiers/strings to English.
+- Comments default to **Chinese**. Don't auto-translate Chinese identifiers/strings in `data/` to English — the Chinese names there double as IDs (saves, skill registry, replays).
+- **UI is multilingual (zh / en / de).** No user-visible string literals in `pages/` or `components/`. UI text lives in per-area modules `src/i18n/messages/{core,arena,fighters,battle,ludus}.ts`, each a `defineMessages({ zh, en, de })` where zh is canonical and en/de must match its shape (type-checked); read it with `const { t } = useI18n()`. Placeholders are `{name}`; plurals are `{n|fighter|fighters}` (picks the word only); use `rich()` when a placeholder must be a React node.
+- **Game data is translated at display time**, keyed by the Chinese name or data key: `src/i18n/glossary/{en,de}.ts` (cultures, weapons, rarities, attributes, talents, backstory fragments, names), `glossary/battle*.ts` (skills, narration tables, rule-based reasoning), `glossary/arena.ts` (`arenaText` — tournaments, audience, settlement, ledger), `glossary/ludus*.ts` (`ludusText` — facilities, estate, expeditions, events, roster). When you add an entry to `data/`, add its translations too — the `tests/i18n*.spec.ts` files fail on any gap. German backstory text uses case-specific pronoun placeholders (`{Er}`, `{seinem}`, …).
+- **Domain stays language-neutral** (it must not import `i18n/`): it keeps producing the canonical Chinese text and also exposes structured data (event `params`, issue / line `key` + `params`, narration phrase tables passed in as a `NarrationBook`) so the UI can render any locale. Never put translated text into events; the one exception is `FallenFighter.fatalLines` (en/de copies of the death blow, written at settlement because the event stream is gone by the time the letter is read).
+- Locale lives in `store/locale.ts` (localStorage, defaults from `navigator.languages`), not in the Firestore save.
 - Prettier config: no semicolons, single quotes, trailing commas everywhere (see `.prettierrc`).
 - No CSS files outside `src/styles/index.css`; everything is Tailwind classes.
 - The color tokens `--color-parchment-*` / `--color-blood-*` / `--color-bronze-*` defined in `src/index.css` are the project palette — prefer them over default Tailwind grays/reds for thematic elements.

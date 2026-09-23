@@ -14,7 +14,7 @@ import type { RareType } from '../../data/rares'
 import type { Fighter } from '../../models/Fighter'
 import type { Rng } from '../rng'
 
-import { brokerPrice } from './roster'
+import { brokerPrice, type LudusIssue } from './roster'
 
 /** 一支在外面的队伍。落在 Save.expeditions 里。 */
 export interface ActiveExpedition {
@@ -31,6 +31,8 @@ export interface ActiveExpedition {
 export interface ExpeditionCheck {
   ok: boolean
   reasons: readonly string[]
+  /** reasons 的结构化版本，一一对应 */
+  issues: readonly LudusIssue[]
 }
 
 /** 正在外面的人的 id。**赛程与口粮都要用它**，所以只有这一处口径。 */
@@ -65,18 +67,34 @@ export function checkExpedition(input: {
 }): ExpeditionCheck {
   const { def, squad, influence, away } = input
   const reasons: string[] = []
+  const issues: LudusIssue[] = []
   if (squad.length !== def.squadSize) {
     reasons.push(`这趟要 ${def.squadSize} 人，现在选了 ${squad.length} 人`)
+    issues.push({
+      code: 'expedition.squadSize',
+      params: { need: def.squadSize, have: squad.length },
+    })
   }
   if (influence < def.minInfluence) {
     reasons.push(`影响力不够（要 ${def.minInfluence}，现有 ${influence}）`)
+    issues.push({
+      code: 'expedition.influence',
+      params: { need: def.minInfluence, have: influence },
+    })
   }
   for (const f of squad) {
-    if (away.has(f.id)) reasons.push(`${f.name} 已经在外面了`)
-    else if (f.status === 'injured') reasons.push(`${f.name} 还在养伤`)
-    else if (f.status === 'dead' || f.status === 'retired') reasons.push(`${f.name} 不在册了`)
+    if (away.has(f.id)) {
+      reasons.push(`${f.name} 已经在外面了`)
+      issues.push({ code: 'expedition.away', params: { name: f.name } })
+    } else if (f.status === 'injured') {
+      reasons.push(`${f.name} 还在养伤`)
+      issues.push({ code: 'expedition.injured', params: { name: f.name } })
+    } else if (f.status === 'dead' || f.status === 'retired') {
+      reasons.push(`${f.name} 不在册了`)
+      issues.push({ code: 'expedition.gone', params: { name: f.name } })
+    }
   }
-  return { ok: reasons.length === 0, reasons }
+  return { ok: reasons.length === 0, reasons, issues }
 }
 
 /** 派出去。不做校验 —— 调用方先过 checkExpedition。 */

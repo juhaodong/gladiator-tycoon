@@ -18,6 +18,8 @@ import type { MatchPlan } from '../models/Match'
 import type { Save } from '../models/Save'
 import type { BattleEvent, BattleReplay, FallenFighter } from '../models/Battle'
 import type { Strategist } from '../domain/combat/types'
+import { createTranslator } from '../i18n'
+import { narrationBook } from '../i18n/glossary/battle-narration'
 import type { ReplayRepository } from '../repositories/ReplayRepository'
 import { DeepSeekClient } from './llm/DeepSeekClient'
 
@@ -34,6 +36,8 @@ export interface StartBattleInput {
   onEvent?: (event: BattleEvent) => void
   /** 观众入场情绪（MatchService.startMood），看台从它起算 */
   startMood: number
+  /** LLM reasoning 的输出语言（如 'English'）；缺省 = 中文 */
+  replyLanguage?: string
 }
 
 export class BattleService {
@@ -72,7 +76,13 @@ export class BattleService {
     const [gw, gh] = arenaGrid(input.save.facilities)
     const cfg = { width: gw, height: gh, roundLimit: match.def.roundLimit, seed }
 
-    const strategists = buildStrategists(blueRoster, plan.redRoster, input.save, cfg)
+    const strategists = buildStrategists(
+      blueRoster,
+      plan.redRoster,
+      input.save,
+      cfg,
+      input.replyLanguage,
+    )
 
     const output = await runBattle({
       blueRoster,
@@ -119,6 +129,10 @@ export class BattleService {
       actors.set(f.id, { name: f.name, side: f.side, maxHp: f.maxHp })
     }
     const causeById = new Map(summarizeFallen(output.events, actors).map((s) => [s.fighterId, s]))
+    const fatalLinesById = fatalLinesByLocale(output.events, output.finalStates, [
+      ...blueRoster,
+      ...plan.redRoster,
+    ])
     const fallen: FallenFighter[] = []
 
     // 奖金按人头分摊记到各自战绩上 —— 死者也算，讣告要写「为你挣下多少」
@@ -145,6 +159,7 @@ export class BattleService {
             weapon: cause?.weapon,
             skillName: cause?.skillName,
             fatalLine: cause?.fatalLine,
+            ...(fatalLinesById.has(f.id) ? { fatalLines: fatalLinesById.get(f.id) } : {}),
           })
         }
         next = await this.saves.removeFighter(next, f.id)
@@ -208,6 +223,7 @@ function buildStrategists(
   redRoster: readonly Fighter[],
   save: Save,
   cfg: { width: number; height: number; roundLimit: number; seed: number },
+  replyLanguage?: string,
 ): Map<string, Strategist> {
   const map = new Map<string, Strategist>()
 
@@ -224,7 +240,7 @@ function buildStrategists(
       f.id,
       new LLMStrategist({
         client,
-        systemPrompt: buildSystemPrompt(f, cfg),
+        systemPrompt: buildSystemPrompt(f, cfg, { replyLanguage }),
         fallback,
       }),
     )
@@ -239,4 +255,30 @@ function buildStrategists(
     wireLLM(f)
   }
   return map
+}
+
+/**
+ * 讣告里「致命一击」那一句的 en / de 版本。纪事是确定性的（按事件下标挑模板），
+ * 所以这里讲出来的就是战斗页上玩家读到的同一句。
+ */
+function fatalLinesByLocale(
+  events: readonly BattleEvent[],
+  finalStates: RunBattleOutput['finalStates'],
+  rosters: readonly Fighter[],
+): Map<string, Partial<Record<'en' | 'de', string>>> {
+  const out = new Map<string, Partial<Record<'en' | 'de', string>>>()
+  const fighterById = new Map(rosters.map((f) => [f.id, f]))
+  for (const locale of ['en', 'de'] as const) {
+    const tr = createTranslator(locale)
+    const actors = new Map<string, NarrationActor>()
+    for (const s of finalStates) {
+      const f = fighterById.get(s.id)
+      actors.set(s.id, { name: f ? tr.fullName(f) : s.name, side: s.side, maxHp: s.maxHp })
+    }
+    for (const sum of summarizeFallen(events, actors, narrationBook(locale))) {
+      if (!sum.fatalLine) continue
+      out.set(sum.fighterId, { ...out.get(sum.fighterId), [locale]: sum.fatalLine })
+    }
+  }
+  return out
 }

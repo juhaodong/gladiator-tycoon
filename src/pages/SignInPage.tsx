@@ -1,12 +1,15 @@
 import { useState } from 'react'
 
 import { Button } from '../components/Button'
+import { LanguageSwitcher } from '../components/LanguageSwitcher'
+import { useI18n } from '../hooks/useI18n'
 import { useAuthStore } from '../store/auth'
 
 export function SignInPage() {
   const signIn = useAuthStore((s) => s.signIn)
   const [signing, setSigning] = useState(false)
   const [error, setError] = useState<string | undefined>()
+  const { t } = useI18n()
 
   async function onSignIn() {
     setSigning(true)
@@ -21,19 +24,17 @@ export function SignInPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-2xl flex-col items-center justify-center px-6 py-12 text-center">
+    <main className="relative mx-auto flex min-h-screen max-w-2xl flex-col items-center justify-center px-6 py-12 text-center">
+      <LanguageSwitcher className="absolute top-4 right-6" />
       <h1 className="mb-4 font-serif text-5xl font-bold tracking-wide text-bronze-400">
-        竞技场经理
+        {t('signIn.title')}
       </h1>
-      <p className="mb-8 text-lg text-stone-400">
-        Gladiator Tycoon —— 单机角斗士经营模拟
-      </p>
+      <p className="mb-8 text-lg text-stone-400">{t('signIn.subtitle')}</p>
       <p className="mb-8 max-w-md text-sm leading-relaxed text-parchment-200">
-        使用 Google 帐号登录以创建你的竞技场。存档将同步到你的私有 Firestore 文档；
-        离线时也可继续游玩，联网后自动同步。
+        {t('signIn.intro')}
       </p>
       <Button onClick={() => void onSignIn()} disabled={signing}>
-        {signing ? '正在跳转……' : '使用 Google 登录'}
+        {signing ? t('signIn.redirecting') : t('signIn.button')}
       </Button>
       {error && <p className="mt-3 text-sm text-blood-600">{error}</p>}
     </main>

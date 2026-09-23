@@ -7,27 +7,16 @@
 // 文案模板在 data/combatNarration.ts；调子见 docs/00-overview.md §风格基调。
 
 import {
-  BLOCK_PHRASES,
-  BODY_PARTS_BY_TIER,
-  DEATH_PHRASES,
-  DROP_PHRASES,
-  DODGE_PHRASES,
-  MISS_PHRASES,
-  NEAR_DEATH_PHRASES,
-  NO_LOS_PHRASES,
-  OUT_OF_RANGE_PHRASES,
-  REST_PHRASES,
-  STATE_PHRASES,
-  SURRENDER_PHRASES,
-  SWITCH_PHRASES,
-  WEAPON_STRIKES,
-  WOUND_PHRASES,
   WOUND_TIER_CUTS,
+  ZH_NARRATION_LINES,
+  ZH_NARRATION_PHRASES,
+  type NarrationLines,
+  type NarrationPhrases,
   type WoundTier,
 } from '../../data/combatNarration'
 import { GAME_CONSTANTS } from '../../data/constants'
 import { WEAPONS, type WeaponType } from '../../data/weapons'
-import type { BattleEvent, GameAction, Side } from '../../models/Battle'
+import type { BattleEvent, Side } from '../../models/Battle'
 import { hashSeed } from '../rng'
 
 /** 叙事需要知道的选手静态信息。 */
@@ -55,12 +44,40 @@ export interface NarratedLine {
   reasoning?: string
 }
 
+type SkillTriggerEvent = Extract<BattleEvent, { type: 'skill-trigger' }>
+
+/**
+ * 一种语言的纪事「词典」。默认是中文（data/combatNarration.ts）；
+ * 界面切到其他语言时由 i18n 层传入同形的表 —— domain 自己不认识任何语言包。
+ *
+ * 各模板表与中文**条数一致**，所以同一场战斗在任何语言下挑中的都是「同一句」。
+ */
+export interface NarrationBook {
+  phrases: NarrationPhrases
+  lines: NarrationLines
+  /** 武器名（data/weapons 的中文名）→ 显示名 */
+  weapon(name: string): string
+  /** 技能触发那一行 */
+  skillLine(e: SkillTriggerEvent, nameOf: (id: string) => string): string
+  /** 规则型的固定心声 → 显示文本；LLM 自由文本原样返回 */
+  reasoning(text: string): string
+}
+
+export const ZH_NARRATION_BOOK: NarrationBook = {
+  phrases: ZH_NARRATION_PHRASES,
+  lines: ZH_NARRATION_LINES,
+  weapon: (name) => name,
+  skillLine: (e) => `${e.skillName} —— ${e.text}`,
+  reasoning: (text) => text,
+}
+
 /** 按下标确定性地从模板表里挑一条。 */
 function pick<T>(arr: readonly T[], salt: string): T {
   return arr[hashSeed(salt) % arr.length]
 }
 
-// 占位符是中文（{名} {攻} {守} {部位} {兵}），所以不能用 \w —— 它不匹配 CJK。
+// 中文模板的占位符是中文（{名} {攻} {守} {部位} {兵}），所以不能用 \w —— 它不匹配 CJK。
+// 其他语言的模板用英文名（{name} {a} {d} {part} {weapon}），两套一起填。
 function fill(tpl: string, vars: Record<string, string>): string {
   return tpl.replace(/\{([^{}]+)\}/g, (m, k: string) => vars[k] ?? m)
 }
@@ -77,25 +94,6 @@ function weaponTypeOf(weaponName: string): WeaponType {
   return WEAPONS.find((w) => w.name === weaponName)?.type ?? 'BareHand'
 }
 
-function actionTag(a: GameAction): string {
-  switch (a.type) {
-    case 'attack':
-      return '攻击'
-    case 'move':
-      return '移动'
-    case 'rest':
-      return '休息'
-    case 'surrender':
-      return '投降'
-    case 'switch_weapon':
-      return '换武器'
-    case 'getup':
-      return '起身'
-    case 'reblance':
-      return '稳身'
-  }
-}
-
 /**
  * 走一遍事件流，产出纪事行。
  *
@@ -105,8 +103,11 @@ function actionTag(a: GameAction): string {
 export function narrateBattle(
   events: readonly BattleEvent[],
   actors: ReadonlyMap<string, NarrationActor>,
+  book: NarrationBook = ZH_NARRATION_BOOK,
 ): NarratedLine[] {
   const lines: NarratedLine[] = []
+  const P = book.phrases
+  const L = book.lines
   const weaponInHand = new Map<string, string>()
 
   const nameOf = (id: string) => actors.get(id)?.name ?? id.slice(0, 6)
@@ -117,11 +118,15 @@ export function narrateBattle(
 
     switch (e.type) {
       case 'battle-begin':
-        push({ kind: 'meta', text: `沙场就位 · ${e.width}×${e.height}`, tone: 'bronze' })
+        push({
+          kind: 'meta',
+          text: fill(L.battleBegin, { w: `${e.width}`, h: `${e.height}` }),
+          tone: 'bronze',
+        })
         break
 
       case 'round-begin':
-        push({ kind: 'meta', text: `第 ${e.round} 回合`, tone: 'bronze' })
+        push({ kind: 'meta', text: fill(L.round, { n: `${e.round}` }), tone: 'bronze' })
         break
 
       case 'turn-begin':
@@ -134,14 +139,18 @@ export function narrateBattle(
 
       case 'action-announce': {
         const who = nameOf(e.fighterId)
-        const tag = actionTag(e.action)
+        const tag = L.actionTag[e.action.type]
         const detail =
           e.action.type === 'attack'
-            ? `${who} 盯上了 ${nameOf(e.action.targetId)}`
+            ? fill(L.intentAttack, { who, target: nameOf(e.action.targetId) })
             : e.action.type === 'move'
-              ? `${who} 挪了位置`
-              : `${who} · ${tag}`
-        push({ kind: 'intent', text: detail, reasoning: e.reasoning })
+              ? fill(L.intentMove, { who })
+              : fill(L.intentOther, { who, tag })
+        push({
+          kind: 'intent',
+          text: detail,
+          reasoning: e.reasoning === undefined ? undefined : book.reasoning(e.reasoning),
+        })
         break
       }
 
@@ -149,13 +158,12 @@ export function narrateBattle(
         weaponInHand.set(e.attackerId, e.weapon)
         break
 
-      case 'attack-out-of-range':
+      case 'attack-out-of-range': {
+        const a = nameOf(e.attackerId)
+        const d = nameOf(e.targetId)
         push({
           kind: 'prose',
-          text: fill(pick(OUT_OF_RANGE_PHRASES, `oor${index}`), {
-            攻: nameOf(e.attackerId),
-            守: nameOf(e.targetId),
-          }),
+          text: fill(pick(P.outOfRange, `oor${index}`), { 攻: a, 守: d, a, d }),
           tone: 'muted',
         })
         // 距离和射程要落到数值行上。
@@ -165,57 +173,73 @@ export function narrateBattle(
         // 把射程区间和实际距离摆出来，才回答得了「为什么没触发」。
         push({
           kind: 'stat',
-          text: `射程 [${e.weaponRear}, ${e.weaponFar}]，目标在 ${e.distance} 格外`,
+          text: fill(L.outOfRangeStat, {
+            rear: `${e.weaponRear}`,
+            far: `${e.weaponFar}`,
+            dist: `${e.distance}`,
+          }),
         })
         break
+      }
 
       case 'attack-roll':
         push({
           kind: 'stat',
-          text: `命中 ${e.hitProb} vs 闪避 ${e.dodgeProb} → ${e.hit ? '命中' : '失手'}`,
+          text: fill(L.rollStat, {
+            hit: `${e.hitProb}`,
+            dodge: `${e.dodgeProb}`,
+            result: e.hit ? L.rollHit : L.rollMiss,
+          }),
         })
         break
 
       case 'damage-roll':
         push({
           kind: 'stat',
-          text:
-            `伤害 = 基础 ${e.baseAttack} + 浮动 ${e.randomPart} + 武器 ${e.weaponPart}` +
-            (e.buffMult !== 1 ? ` × buff ${e.buffMult}` : '') +
-            ` = ${e.total}`,
+          text: fill(L.damageStat, {
+            base: `${e.baseAttack}`,
+            rand: `${e.randomPart}`,
+            weapon: `${e.weaponPart}`,
+            buff: e.buffMult !== 1 ? fill(L.damageBuff, { mult: `${e.buffMult}` }) : '',
+            total: `${e.total}`,
+          }),
         })
         break
 
-      case 'attack-miss':
+      case 'attack-miss': {
+        const a = nameOf(e.attackerId)
+        const d = nameOf(e.targetId)
         push({
           kind: 'prose',
-          text: fill(pick(MISS_PHRASES, `miss${index}`), {
-            攻: nameOf(e.attackerId),
-            守: nameOf(e.targetId),
-          }),
+          text: fill(pick(P.miss, `miss${index}`), { 攻: a, 守: d, a, d }),
           tone: 'muted',
         })
         break
+      }
 
       case 'attack-blocked-los':
-        push({ kind: 'prose', text: pick(NO_LOS_PHRASES, `los${index}`), tone: 'muted' })
+        push({ kind: 'prose', text: pick(P.noLos, `los${index}`), tone: 'muted' })
         break
 
-      case 'dodge':
+      case 'dodge': {
+        const d = nameOf(e.targetId)
         push({
           kind: 'prose',
-          text: fill(pick(DODGE_PHRASES, `dodge${index}`), { 守: nameOf(e.targetId) }),
+          text: fill(pick(P.dodge, `dodge${index}`), { 守: d, d, a: nameOf(e.attackerId) }),
           tone: 'dodge',
         })
         break
+      }
 
-      case 'block':
+      case 'block': {
+        const d = nameOf(e.targetId)
         push({
           kind: 'prose',
-          text: fill(pick(BLOCK_PHRASES, `block${index}`), { 守: nameOf(e.targetId) }),
+          text: fill(pick(P.block, `block${index}`), { 守: d, d, a: nameOf(e.attackerId) }),
           tone: 'bronze',
         })
         break
+      }
 
       case 'damage': {
         const attacker = nameOf(e.attackerId)
@@ -225,13 +249,16 @@ export function narrateBattle(
         const tier = woundTier(e.amount, maxHp)
 
         // 部位要按伤势挑 —— 否则会出现「斩在手腕，半边身子都染红了」这种句子
-        const strike = fill(pick(WEAPON_STRIKES[type], `strike${index}`), {
-          部位: pick(BODY_PARTS_BY_TIER[tier], `part${index}`),
+        const part = pick(P.bodyParts[tier], `part${index}`)
+        const strike = fill(pick(P.strikes[type], `strike${index}`), {
+          部位: part,
+          part,
+          d: target,
         })
-        const wound = pick(WOUND_PHRASES[tier], `wound${index}`)
+        const wound = fill(pick(P.wounds[tier], `wound${index}`), { d: target })
         push({
           kind: 'prose',
-          text: `${attacker} ${strike}，${wound}`,
+          text: fill(L.hit, { a: attacker, d: target, strike, wound }),
           tone: tier === 'graze' ? 'muted' : 'blood',
         })
 
@@ -243,92 +270,106 @@ export function narrateBattle(
         if (wasAbove && nowBelow && e.remainingHp > 0) {
           push({
             kind: 'prose',
-            text: fill(pick(NEAR_DEATH_PHRASES, `near${index}`), { 名: target }),
+            text: fill(pick(P.nearDeath, `near${index}`), { 名: target, name: target }),
             tone: 'blood',
           })
         }
 
         push({
           kind: 'stat',
-          text: `−${Math.round(e.amount)} HP → ${target} 剩 ${Math.max(0, Math.round(e.remainingHp))}`,
+          text: fill(L.hpStat, {
+            n: `${Math.round(e.amount)}`,
+            name: target,
+            hp: `${Math.max(0, Math.round(e.remainingHp))}`,
+          }),
         })
         break
       }
 
       case 'skill-trigger':
-        push({ kind: 'skill', text: `${e.skillName} —— ${e.text}`, tone: 'bronze' })
+        push({ kind: 'skill', text: book.skillLine(e, nameOf), tone: 'bronze' })
         break
 
-      case 'state-change':
+      case 'state-change': {
+        const name = nameOf(e.fighterId)
         push({
           kind: 'prose',
-          text: fill(pick(STATE_PHRASES[e.change], `state${index}`), {
-            名: nameOf(e.fighterId),
-          }),
+          text: fill(pick(P.state[e.change], `state${index}`), { 名: name, name }),
           tone: 'muted',
         })
         break
+      }
 
-      case 'rest':
+      case 'rest': {
+        const name = nameOf(e.fighterId)
         push({
           kind: 'prose',
-          text: fill(pick(REST_PHRASES, `rest${index}`), { 名: nameOf(e.fighterId) }),
+          text: fill(pick(P.rest, `rest${index}`), { 名: name, name }),
           tone: 'muted',
         })
         break
+      }
 
-      case 'weapon-switch':
+      case 'weapon-switch': {
         weaponInHand.set(e.fighterId, e.toWeapon)
+        const name = nameOf(e.fighterId)
+        const weapon = book.weapon(e.toWeapon)
         push({
           kind: 'prose',
           text: e.dropped
-            ? fill(pick(DROP_PHRASES, `drop${index}`), { 名: nameOf(e.fighterId) })
-            : fill(pick(SWITCH_PHRASES, `sw${index}`), {
-                名: nameOf(e.fighterId),
-                兵: e.toWeapon,
-              }),
+            ? fill(pick(P.drop, `drop${index}`), { 名: name, name })
+            : fill(pick(P.switchWeapon, `sw${index}`), { 名: name, name, 兵: weapon, weapon }),
           tone: e.dropped ? 'muted' : undefined,
         })
         break
+      }
 
       case 'stamina-update':
-        push({ kind: 'stat', text: `体力 ${Math.round(e.current)} / ${e.max}` })
+        push({
+          kind: 'stat',
+          text: fill(L.staminaStat, { cur: `${Math.round(e.current)}`, max: `${e.max}` }),
+        })
         break
 
       case 'weapon-state':
         push({
           kind: 'stat',
           text: [
-            e.ammo !== undefined ? `余矢 ${e.ammo}` : null,
-            e.shieldHp !== undefined ? `盾余 ${Math.round(e.shieldHp)}` : null,
+            e.ammo !== undefined ? fill(L.ammoStat, { n: `${e.ammo}` }) : null,
+            e.shieldHp !== undefined
+              ? fill(L.shieldStat, { n: `${Math.round(e.shieldHp)}` })
+              : null,
           ]
             .filter(Boolean)
-            .join(' · '),
+            .join(L.statSep),
         })
         break
 
-      case 'death':
+      case 'death': {
+        const name = nameOf(e.fighterId)
         push({
           kind: 'grave',
-          text: fill(pick(DEATH_PHRASES, `death${index}`), { 名: nameOf(e.fighterId) }),
+          text: fill(pick(P.death, `death${index}`), { 名: name, name }),
           tone: 'blood',
         })
         break
+      }
 
-      case 'surrender':
+      case 'surrender': {
+        const name = nameOf(e.fighterId)
         push({
           kind: 'grave',
-          text: fill(pick(SURRENDER_PHRASES, `surr${index}`), { 名: nameOf(e.fighterId) }),
+          text: fill(pick(P.surrender, `surr${index}`), { 名: name, name }),
           tone: 'muted',
         })
         break
+      }
 
       case 'battle-end': {
-        const verdict =
-          e.winner === 'draw' ? '鸣金，和局' : e.winner === 'blue' ? '蓝方得胜' : '红方得胜'
+        const verdict = e.winner === 'draw' ? L.draw : e.winner === 'blue' ? L.blueWins : L.redWins
         push({
           kind: 'meta',
-          text: e.mvpId ? `${verdict} —— 全场最勇：${nameOf(e.mvpId)}` : verdict,
+          text: e.mvpId ? fill(L.withMvp, { verdict, name: nameOf(e.mvpId) }) : verdict,
           tone: 'bronze',
         })
         break

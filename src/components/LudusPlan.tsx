@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { FACILITY_ORDER, type FacilityKey } from '../data/facilities'
 import { levelOf, type FacilityLevels } from '../domain/progression'
+import { useI18n } from '../hooks/useI18n'
 
 /** 每个槽位在院子里的位置（占画面的比例）与画多大。 */
 const PLOT_LAYOUT: Record<FacilityKey | 'vacant', { x: number; y: number; w: number }> = {
@@ -100,6 +101,7 @@ export function LudusPlan({ facilities, plots, onPick }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const [art, setArt] = useState<Map<string, CanvasImageSource> | null>(null)
   const [failed, setFailed] = useState(false)
+  const { t } = useI18n()
 
   // 素材只抠一次，之后重绘直接用抠好的 canvas
   useEffect(() => {
@@ -192,7 +194,7 @@ export function LudusPlan({ facilities, plots, onPick }: Props) {
 
       {failed && (
         <div className="absolute inset-0 grid place-items-center text-sm text-ink-500">
-          院子的图没读到 —— 检查 public/art/
+          {t('ludus.artFailed')}
         </div>
       )}
 
@@ -218,7 +220,7 @@ export function LudusPlan({ facilities, plots, onPick }: Props) {
                 : 'border-ink-300/30 bg-sand-950/60 text-ink-300'
             }`}
           >
-            {p.level > 0 ? `L${p.level}` : '未建'}
+            {p.level > 0 ? `L${p.level}` : t('ludus.unbuilt')}
           </span>
           {p.status && (
             <div

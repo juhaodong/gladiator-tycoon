@@ -6,14 +6,14 @@
 import { useState } from 'react'
 
 import { EXPEDITIONS, EXPEDITION_ORDER, type ExpeditionKind } from '../data/expeditions'
-import { PROPERTY_NAMES } from '../data/properties'
 import {
   awayFighterIds,
   checkExpedition,
   projectExpedition,
   type ActiveExpedition,
 } from '../domain/progression'
-import { nicknameOf } from '../domain/fighter/nickname'
+import { useI18n } from '../hooks/useI18n'
+import { ludusIssue, ludusText } from '../i18n/glossary/ludus'
 import type { Save } from '../models/Save'
 import { Button } from './Button'
 
@@ -26,6 +26,9 @@ interface Props {
 export function ExpeditionDialog({ save, onClose, onSend }: Props) {
   const [kind, setKind] = useState<ExpeditionKind>('escort')
   const [picked, setPicked] = useState<string[]>([])
+  const i18n = useI18n()
+  const { t, rich, locale } = i18n
+  const pct = (x: number) => t('expedition.percent', { n: Math.round(x * 100) })
 
   const def = EXPEDITIONS[kind]
   const away = awayFighterIds(save.expeditions)
@@ -58,16 +61,14 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
         <div className="h-1 bg-gradient-to-r from-bronze-600 via-blood-700 to-bronze-600" />
         <div className="px-7 py-6">
           <div className="flex items-baseline justify-between">
-            <h2 className="font-serif text-2xl text-ink-900">出远门</h2>
-            <span className="font-serif text-xs text-ink-500">
-              人不在院里就打不了赛程 —— 这是它的代价
-            </span>
+            <h2 className="font-serif text-2xl text-ink-900">{t('expedition.title')}</h2>
+            <span className="font-serif text-xs text-ink-500">{t('expedition.cost')}</span>
           </div>
 
           {/* ── 在外面的队伍 ─────────────────────── */}
           {(save.expeditions?.length ?? 0) > 0 && (
             <div className="mt-4 rounded-sm border border-ink-900/20 px-4 py-2.5">
-              <div className="text-[10px] tracking-widest text-ink-500">还在外面</div>
+              <div className="text-[10px] tracking-widest text-ink-500">{t('expedition.out')}</div>
               <ul className="mt-1 space-y-0.5">
                 {save.expeditions!.map((e) => (
                   <OutRow key={e.id} exp={e} save={save} />
@@ -93,24 +94,38 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
                   } ${locked ? 'opacity-45' : ''}`}
                 >
                   <div className="flex items-baseline justify-between">
-                    <span className="font-serif text-lg text-ink-900">{d.label}</span>
-                    <span className="text-[11px] text-ink-500">{d.days} 天</span>
+                    <span className="font-serif text-lg text-ink-900">
+                      {ludusText(locale, 'expedition', k, d.label)}
+                    </span>
+                    <span className="text-[11px] text-ink-500">
+                      {t('expedition.days', { n: d.days })}
+                    </span>
                   </div>
-                  <p className="mt-1 font-serif text-xs leading-5 text-ink-700">{d.blurb}</p>
+                  <p className="mt-1 font-serif text-xs leading-5 text-ink-700">
+                    {ludusText(locale, 'expedition', k, d.blurb, 'blurb')}
+                  </p>
                   <div className="mt-2 space-y-0.5 text-[11px] tabular-nums text-ink-500">
-                    <div>要 {d.squadSize} 人</div>
+                    <div>{t('expedition.squad', { n: d.squadSize })}</div>
                     <div>
-                      伤 {Math.round(d.injuryChance * 100)}% · 死{' '}
-                      <span className={d.deathChance > 0 ? 'text-blood-700' : ''}>
-                        {Math.round(d.deathChance * 100)}%
-                      </span>
+                      {rich('expedition.risk', {
+                        injury: Math.round(d.injuryChance * 100),
+                        death: (
+                          <span className={d.deathChance > 0 ? 'text-blood-700' : ''}>
+                            {pct(d.deathChance)}
+                          </span>
+                        ),
+                      })}
                     </div>
                     {d.captiveChance > 0 && (
                       <div className="text-ink-700">
-                        每人 {Math.round(d.captiveChance * 100)}% 押回一个俘虏
+                        {t('expedition.captive', { n: Math.round(d.captiveChance * 100) })}
                       </div>
                     )}
-                    {locked && <div className="text-blood-700">影响力需 {d.minInfluence}</div>}
+                    {locked && (
+                      <div className="text-blood-700">
+                        {t('expedition.needInfluence', { n: d.minInfluence })}
+                      </div>
+                    )}
                   </div>
                 </button>
               )
@@ -121,9 +136,9 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
           <div className="mt-5">
             <div className="flex items-baseline justify-between">
               <span className="text-[10px] tracking-widest text-ink-500">
-                挑 {def.squadSize} 人（已选 {picked.length}）
+                {t('expedition.pick', { n: def.squadSize, picked: picked.length })}
               </span>
-              <span className="font-serif text-xs text-ink-500">属性越高，带回来的越多</span>
+              <span className="font-serif text-xs text-ink-500">{t('expedition.pickHint')}</span>
             </div>
             <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {roster.map((f) => {
@@ -143,17 +158,23 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
                     } ${off ? 'opacity-40' : ''}`}
                   >
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="font-serif text-sm text-ink-900">{f.name}</span>
+                      <span className="font-serif text-sm text-ink-900">
+                        {i18n.givenName(f.name)}
+                      </span>
                       <span className="text-[10px] text-ink-500">
-                        {isAway ? '在外面' : hurt ? '养伤中' : f.rare}
+                        {isAway
+                          ? t('expedition.away')
+                          : hurt
+                            ? t('expedition.hurt')
+                            : i18n.rare(f.rare)}
                       </span>
                     </div>
-                    <div className="text-[10px] text-blood-700">「{nicknameOf(f)}」</div>
+                    <div className="text-[10px] text-blood-700">{i18n.nicknameQuoted(f)}</div>
                     <div className="mt-1 grid grid-cols-6 gap-px text-center">
                       {f.properties.map((p, i) => (
                         <span key={i} className="bg-ink-900/5 py-0.5">
                           <span className="block text-[8px] leading-none text-ink-500">
-                            {PROPERTY_NAMES[i][0]}
+                            {i18n.propertyShort(i)}
                           </span>
                           <span className="block text-[10px] leading-tight tabular-nums text-ink-900">
                             {p}
@@ -171,32 +192,40 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
           {picked.length > 0 && (
             <div className="mt-5 rounded-sm border-l-4 border-bronze-600 bg-bronze-600/10 py-2.5 pl-4">
               <div className="font-serif text-sm text-ink-900">
-                预计带回 · 第 {save.manager.dayIndex + def.days} 日回来
+                {t('expedition.outlook', { day: save.manager.dayIndex + def.days })}
               </div>
               <div className="mt-1 flex flex-wrap gap-x-5 gap-y-0.5 font-serif text-sm tabular-nums text-ink-700">
-                <span>生活用品 +{outlook.lifestock}</span>
-                <span>金币 +{outlook.gold}</span>
-                {outlook.influence > 0 && <span>影响力 +{outlook.influence}</span>}
-                {outlook.prestige > 0 && <span>声望 +{outlook.prestige}</span>}
-                {outlook.captives > 0 && <span>俘虏 约 {outlook.captives.toFixed(1)} 人</span>}
+                <span>{t('expedition.lifestock', { n: outlook.lifestock })}</span>
+                <span>{t('expedition.gold', { n: outlook.gold })}</span>
+                {outlook.influence > 0 && (
+                  <span>{t('expedition.influence', { n: outlook.influence })}</span>
+                )}
+                {outlook.prestige > 0 && (
+                  <span>{t('expedition.prestige', { n: outlook.prestige })}</span>
+                )}
+                {outlook.captives > 0 && (
+                  <span>{t('expedition.captives', { n: outlook.captives.toFixed(1) })}</span>
+                )}
               </div>
               <div className="mt-1 text-[11px] text-ink-500">
-                队伍素质 ×{outlook.quality.toFixed(2)}。没能回来的人不带收成。
-                {outlook.captives > 0 && ' 宿舍满了的话，抓回来的当场折成钱。'}
+                {t('expedition.quality', { q: outlook.quality.toFixed(2) })}
+                {outlook.captives > 0 && t('expedition.captiveNote')}
               </div>
             </div>
           )}
 
           {!gate.ok && picked.length > 0 && (
-            <p className="mt-2 font-serif text-sm text-blood-700">{gate.reasons[0]}</p>
+            <p className="mt-2 font-serif text-sm text-blood-700">
+              {ludusIssue(locale, gate.issues[0], i18n.givenName)}
+            </p>
           )}
 
           <div className="mt-6 flex justify-end gap-3">
             <Button variant="ghost" onClick={onClose}>
-              再想想
+              {t('expedition.cancel')}
             </Button>
             <Button disabled={!gate.ok} onClick={() => onSend(kind, picked)}>
-              派出去
+              {t('expedition.send')}
             </Button>
           </div>
         </div>
@@ -206,18 +235,22 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
 }
 
 function OutRow({ exp, save }: { exp: ActiveExpedition; save: Save }) {
+  const { t, locale, givenName } = useI18n()
   const d = EXPEDITIONS[exp.kind]
   const left = exp.returnsDay - save.manager.dayIndex
   const names = exp.fighterIds
-    .map((id) => save.fighters.find((f) => f.id === id)?.name ?? '？')
-    .join('、')
+    .map((id) => {
+      const f = save.fighters.find((x) => x.id === id)
+      return f ? givenName(f.name) : t('expedition.unknownName')
+    })
+    .join(t('expedition.nameSep'))
   return (
     <li className="flex justify-between font-serif text-sm">
       <span className="text-ink-700">
-        {d.label} · {names}
+        {ludusText(locale, 'expedition', exp.kind, d.label)} · {names}
       </span>
       <span className="tabular-nums text-ink-900">
-        {left <= 0 ? '今日收工时归来' : `还有 ${left} 天`}
+        {left <= 0 ? t('expedition.returnsToday') : t('expedition.daysLeft', { n: left })}
       </span>
     </li>
   )

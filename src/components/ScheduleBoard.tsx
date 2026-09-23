@@ -6,15 +6,17 @@
 
 import { awayFighterIds, checkEligibility, type ScheduledMatch } from '../domain/progression'
 import type { MatchTier } from '../data/tournaments'
+import { useI18n } from '../hooks/useI18n'
+import { arenaText, eligibilityText } from '../i18n/glossary/arena'
 import type { Save } from '../models/Save'
 
 /** 火漆封的颜色 —— 档次越高越像回事。 */
-const SEAL: Record<MatchTier, { wax: string; ring: string; label: string }> = {
-  daily: { wax: 'bg-ink-500', ring: 'ring-ink-500/30', label: '市' },
-  weekly: { wax: 'bg-bronze-600', ring: 'ring-bronze-600/40', label: '周' },
-  monthly: { wax: 'bg-bronze-400', ring: 'ring-bronze-400/50', label: '锦' },
-  invitational: { wax: 'bg-blood-600', ring: 'ring-blood-600/50', label: '邀' },
-  finale: { wax: 'bg-blood-700', ring: 'ring-blood-700/60', label: '终' },
+const SEAL: Record<MatchTier, { wax: string; ring: string }> = {
+  daily: { wax: 'bg-ink-500', ring: 'ring-ink-500/30' },
+  weekly: { wax: 'bg-bronze-600', ring: 'ring-bronze-600/40' },
+  monthly: { wax: 'bg-bronze-400', ring: 'ring-bronze-400/50' },
+  invitational: { wax: 'bg-blood-600', ring: 'ring-blood-600/50' },
+  finale: { wax: 'bg-blood-700', ring: 'ring-blood-700/60' },
 }
 
 interface Props {
@@ -31,6 +33,7 @@ interface Props {
 export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
   const played = save.playedMatchIds ?? []
   const away = awayFighterIds(save.expeditions)
+  const { t, locale } = useI18n()
 
   return (
     <div
@@ -45,6 +48,8 @@ export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
         const done = played.includes(m.id)
         const seal = SEAL[m.tier]
         const big = m.tier !== 'daily'
+        const reasons = el.details.map((d) => eligibilityText(locale, d))
+        const sep = t('calendar.reasonSep')
 
         return (
           <article
@@ -56,7 +61,7 @@ export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
             {/* 打过的盖章 */}
             {done && (
               <div className="stamp pointer-events-none absolute -right-1 top-8 px-3 py-1 font-serif text-2xl">
-                已 打
+                {t('schedule.done')}
               </div>
             )}
 
@@ -68,22 +73,26 @@ export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
                 } ${seal.wax} ${seal.ring}`}
                 style={{ boxShadow: 'inset 0 -2px 4px rgba(0,0,0,.35)' }}
               >
-                {seal.label}
+                {t(`schedule.seal.${m.tier}`)}
               </div>
 
               <div className={`min-w-0 flex-1 ${done ? 'pr-24' : ''}`}>
                 <div className="flex items-baseline gap-2">
                   <h3
                     className={`font-serif tracking-wide text-ink-900 ${
-                      compact ? 'text-base' : big ? 'text-2xl' : 'text-xl'
+                      compact ? 'min-w-0 truncate text-base' : big ? 'text-2xl' : 'text-xl'
                     }`}
                   >
-                    {m.def.label}
+                    {arenaText(locale, 'tournament', m.tier, m.def.label)}
                   </h3>
-                  <span className="text-xs tabular-nums text-ink-500">派 {m.def.squadSize} 人</span>
+                  <span className="shrink-0 text-xs tabular-nums text-ink-500">
+                    {t('schedule.squad', { n: m.def.squadSize })}
+                  </span>
                 </div>
                 {!compact && (
-                  <p className="mt-1 font-serif text-sm leading-6 text-ink-700">{m.def.blurb}</p>
+                  <p className="mt-1 font-serif text-sm leading-6 text-ink-700">
+                    {arenaText(locale, 'tournament', m.tier, m.def.blurb, 'blurb')}
+                  </p>
                 )}
               </div>
             </div>
@@ -96,16 +105,16 @@ export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
                   className={`font-serif tabular-nums text-ink-900 ${compact ? 'text-base' : 'text-lg'}`}
                 >
                   {m.def.goldWinMin.toLocaleString()}–{m.def.goldWinMax.toLocaleString()}
-                  <span className="ml-1 text-sm text-ink-500">金币</span>
+                  <span className="ml-1 text-sm text-ink-500">{t('common.gold')}</span>
                 </div>
                 <div className="text-xs tabular-nums text-ink-500">
-                  声望 +{m.def.prestigeWin}
+                  {t('schedule.prestige', { n: m.def.prestigeWin })}
                   {!el.ok && !done && (
                     <span
                       className={`ml-2 text-blood-700 ${compact ? 'inline-block max-w-[9rem] truncate align-bottom' : ''}`}
-                      title={el.reasons.join('；')}
+                      title={reasons.join(sep)}
                     >
-                      · {el.reasons[0]}
+                      · {reasons[0]}
                     </span>
                   )}
                 </div>
@@ -121,15 +130,15 @@ export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
                       : 'cursor-not-allowed border border-ink-900/20 text-ink-300'
                   }`}
                 >
-                  {el.ok ? '应 战' : '够不着'}
+                  {el.ok ? t('schedule.accept') : t('schedule.locked')}
                 </button>
               )}
             </div>
 
             {/* 门槛不止一条时，全列出来 */}
-            {!compact && !done && !el.ok && el.reasons.length > 1 && (
+            {!compact && !done && !el.ok && reasons.length > 1 && (
               <ul className="mt-2 space-y-0.5 border-t border-ink-900/10 pt-2 text-[11px] text-blood-700">
-                {el.reasons.slice(1).map((r) => (
+                {reasons.slice(1).map((r) => (
                   <li key={r}>· {r}</li>
                 ))}
               </ul>

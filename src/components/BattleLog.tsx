@@ -5,6 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { REACTION_STYLES, type ReactionKind } from '../data/audience'
 import { narrateBattle, type NarratedLine, type NarrationActor } from '../domain/combat/narrate'
+import { useI18n } from '../hooks/useI18n'
+import { narrationBook } from '../i18n/glossary/battle-narration'
 import type { BattleEvent } from '../models/Battle'
 
 export interface CrowdLogLine {
@@ -25,8 +27,14 @@ interface Props {
 export function BattleLog({ events, actors, crowdByIndex, bare = false, heightClass }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [showStats, setShowStats] = useState(false)
+  const i18n = useI18n()
+  const { locale } = i18n
 
-  const lines = useMemo(() => narrateBattle(events, actors), [events, actors])
+  // actors 里的名字由调用方按当前语言给好；这里只换模板词典
+  const lines = useMemo(
+    () => narrateBattle(events, actors, narrationBook(locale)),
+    [events, actors, locale],
+  )
   const visible = useMemo(
     () => (showStats ? lines : lines.filter((l) => l.kind !== 'stat')),
     [lines, showStats],
@@ -48,6 +56,7 @@ export function BattleLog({ events, actors, crowdByIndex, bare = false, heightCl
     pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32
   }
 
+  const quote = (text: string) => i18n.t('battleLog.quote', { text })
   const height = heightClass ?? 'h-[460px]'
   const chrome = bare ? '' : 'rounded-md border border-stone-700 bg-stone-950'
 
@@ -63,9 +72,9 @@ export function BattleLog({ events, actors, crowdByIndex, bare = false, heightCl
             ? 'bg-bronze-600/80 text-parchment-50'
             : 'bg-stone-800/80 text-stone-500 hover:text-bronze-400'
         }`}
-        title="显示命中/伤害的骰子明细"
+        title={i18n.t('battleLog.statsTitle')}
       >
-        数值
+        {i18n.t('battleLog.stats')}
       </button>
       <div
         ref={ref}
@@ -78,12 +87,14 @@ export function BattleLog({ events, actors, crowdByIndex, bare = false, heightCl
           const crowd = last ? crowdByIndex?.get(line.index) : undefined
           return (
             <div key={`${line.index}-${line.kind}-${i}`}>
-              <Line line={line} />
+              <Line line={line} skillTag={i18n.t('battleLog.skillTag')} quote={quote} />
               {crowd && <CrowdRow line={crowd} />}
             </div>
           )
         })}
-        {visible.length === 0 && <span className="font-serif text-stone-500">沙场未开……</span>}
+        {visible.length === 0 && (
+          <span className="font-serif text-stone-500">{i18n.t('battleLog.notStarted')}</span>
+        )}
       </div>
     </div>
   )
@@ -108,7 +119,15 @@ const TONE: Record<NonNullable<NarratedLine['tone']>, string> = {
   dodge: 'text-indigo-300',
 }
 
-function Line({ line }: { line: NarratedLine }) {
+function Line({
+  line,
+  skillTag,
+  quote,
+}: {
+  line: NarratedLine
+  skillTag: string
+  quote(text: string): string
+}) {
   const tone = line.tone ? TONE[line.tone] : 'text-stone-300'
 
   switch (line.kind) {
@@ -130,7 +149,7 @@ function Line({ line }: { line: NarratedLine }) {
           {line.text}
           {line.reasoning && (
             <div className="mt-0.5 border-l-2 border-bronze-600/40 pl-2 font-serif text-xs italic text-bronze-400/90">
-              「{line.reasoning}」
+              {quote(line.reasoning)}
             </div>
           )}
         </div>
@@ -143,7 +162,7 @@ function Line({ line }: { line: NarratedLine }) {
       return (
         <div className="my-0.5 pl-3 text-bronze-400">
           <span className="mr-1 inline-block rounded-sm bg-bronze-600 px-1 text-[10px] text-parchment-50">
-            技
+            {skillTag}
           </span>
           <span className="font-serif text-[13px]">{line.text}</span>
         </div>

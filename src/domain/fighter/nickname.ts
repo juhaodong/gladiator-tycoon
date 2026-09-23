@@ -42,3 +42,26 @@ export function nicknameOf(f: Fighter): string {
 export function fullTitle(f: Fighter): string {
   return `「${nicknameOf(f)}」${f.name}·${f.familyName}`
 }
+
+export interface NicknameParts {
+  /** 定语，EPITHET_MODIFIERS 里的原词（如「沉默的」） */
+  modifier: string
+  /** 名号，EPITHET_NOUNS 里的原词（如「磐石」） */
+  noun: string
+}
+
+const ALL_NOUNS: ReadonlySet<string> = new Set(EPITHET_NOUNS.flat())
+
+/**
+ * 把一个中文绰号拆回「定语 + 名号」。给显示层翻译用 —— 存档里只存了拼好的中文串，
+ * 而串是由两张表拼出来的，拆回去是确定的。拆不开（表改过、手工改过）返回 null，
+ * 调用方原样显示即可。
+ */
+export function nicknameParts(nickname: string): NicknameParts | null {
+  for (const modifier of EPITHET_MODIFIERS) {
+    if (!nickname.startsWith(modifier)) continue
+    const noun = nickname.slice(modifier.length)
+    if (ALL_NOUNS.has(noun)) return { modifier, noun }
+  }
+  return null
+}

@@ -8,7 +8,7 @@
 
 import { GAME_CONSTANTS } from '../../data/constants'
 import { LIFESTOCK_PRICE, LOAN } from '../../data/debt'
-import { TOURNAMENTS } from '../../data/tournaments'
+import { TOURNAMENTS, type MatchTier } from '../../data/tournaments'
 import type { Fighter } from '../../models/Fighter'
 import type { Manager } from '../../models/Manager'
 
@@ -17,13 +17,31 @@ import { estateState } from './estate'
 import { dailyUpkeep, kitchenDiscount, type FacilityLevels } from './facilities'
 import type { ScheduledMatch } from './schedule'
 
+/** 账本注释的种类 —— UI 按它换语言；note 是对应的中文句子 */
+export type LedgerNoteKey =
+  | 'estateYield'
+  | 'facLifestock'
+  | 'facInfluence'
+  | 'foodStocked'
+  | 'foodBuying'
+  | 'interest'
+
+export interface LedgerNote {
+  key: LedgerNoteKey
+  /** 已按中文版的写法格式化好的数字 */
+  params: Readonly<Record<string, string | number>>
+}
+
 export interface LedgerLine {
+  /** 'estate' | 'fac:<FacilityKey>' | 'food' | 'interest' */
   key: string
   label: string
   /** 正数是进账，负数是支出 */
   gold: number
   /** 这一条是怎么算出来的 —— 账本不解释就只是另一堆数字 */
   note?: string
+  /** note 的结构化版本（多语言显示用），多段之间用「 · 」连接 */
+  notes?: readonly LedgerNote[]
 }
 
 export interface LedgerMatchOutlook {
@@ -31,7 +49,7 @@ export interface LedgerMatchOutlook {
   goldMin: number
   goldMax: number
   /** 按档次分组，例如「周赛 ×1 · 小赛 ×3」 */
-  breakdown: readonly { label: string; count: number }[]
+  breakdown: readonly { tier: MatchTier; label: string; count: number }[]
 }
 
 export interface Ledger {
@@ -103,11 +121,13 @@ export function buildLedger(input: LedgerInput): Ledger {
   const lines: LedgerLine[] = []
 
   if (estate.def.lifestock > 0) {
+    const per = estate.goldPerUnit.toFixed(1)
     lines.push({
       key: 'estate',
       label: estate.def.name,
       gold: estate.gold,
-      note: `每日出产 ${estate.lifestock} 生活用品（合 ${estate.goldPerUnit.toFixed(1)} 金币/份，应急采购要 ${LIFESTOCK_PRICE}）`,
+      note: `每日出产 ${estate.lifestock} 生活用品（合 ${per} 金币/份，应急采购要 ${LIFESTOCK_PRICE}）`,
+      notes: [{ key: 'estateYield', params: { n: estate.lifestock, per, price: LIFESTOCK_PRICE } }],
     })
   }
 
@@ -115,13 +135,21 @@ export function buildLedger(input: LedgerInput): Ledger {
   for (const l of upkeep.lines) {
     if (l.gold === 0) continue
     const notes: string[] = []
-    if (l.lifestock !== 0) notes.push(`另耗 ${-l.lifestock} 生活用品`)
-    if (l.influence !== 0) notes.push(`另产 ${l.influence} 影响力`)
+    const parts: LedgerNote[] = []
+    if (l.lifestock !== 0) {
+      notes.push(`另耗 ${-l.lifestock} 生活用品`)
+      parts.push({ key: 'facLifestock', params: { n: -l.lifestock } })
+    }
+    if (l.influence !== 0) {
+      notes.push(`另产 ${l.influence} 影响力`)
+      parts.push({ key: 'facInfluence', params: { n: l.influence } })
+    }
     lines.push({
       key: `fac:${l.key}`,
       label: l.name,
       gold: l.gold,
       note: notes.length > 0 ? notes.join(' · ') : undefined,
+      notes: parts.length > 0 ? parts : undefined,
     })
   }
 
@@ -136,16 +164,24 @@ export function buildLedger(input: LedgerInput): Ledger {
         lifestockDaysLeft > 0
           ? `仓里还够 ${lifestockDaysLeft} 天，之后每日 −${foodGoldPerDay}`
           : `每日 ${lifestockPerDay} 份 × ${LIFESTOCK_PRICE} 金币`,
+      notes: [
+        lifestockDaysLeft > 0
+          ? { key: 'foodStocked', params: { days: lifestockDaysLeft, n: foodGoldPerDay } }
+          : { key: 'foodBuying', params: { n: lifestockPerDay, price: LIFESTOCK_PRICE } },
+      ],
     })
   }
 
   if (debt && debt.amount > 0) {
     const interest = Math.round(debt.amount * LOAN.dailyRate)
+    const amount = debt.amount.toLocaleString()
+    const rate = Math.round(LOAN.dailyRate * 100)
     lines.push({
       key: 'interest',
       label: '高利贷利息',
       gold: -interest,
-      note: `欠 ${debt.amount.toLocaleString()} × 日息 ${Math.round(LOAN.dailyRate * 100)}%`,
+      note: `欠 ${amount} × 日息 ${rate}%`,
+      notes: [{ key: 'interest', params: { amount, rate } }],
     })
   }
 
@@ -157,12 +193,12 @@ export function buildLedger(input: LedgerInput): Ledger {
   // 赛事奖金本来就是区间，报一个平均数会让玩家以为那是保证。
   let goldMin = 0
   let goldMax = 0
-  const byTier = new Map<string, number>()
+  const byTier = new Map<MatchTier, number>()
   for (const m of input.openMatches) {
     const def = TOURNAMENTS[m.tier]
     goldMin += def.goldWinMin
     goldMax += def.goldWinMax
-    byTier.set(def.label, (byTier.get(def.label) ?? 0) + 1)
+    byTier.set(m.tier, (byTier.get(m.tier) ?? 0) + 1)
   }
 
   return {
@@ -176,7 +212,11 @@ export function buildLedger(input: LedgerInput): Ledger {
       count: input.openMatches.length,
       goldMin,
       goldMax,
-      breakdown: [...byTier].map(([label, count]) => ({ label, count })),
+      breakdown: [...byTier].map(([tier, count]) => ({
+        tier,
+        label: TOURNAMENTS[tier].label,
+        count,
+      })),
     },
     daysToBroke: daysToBroke(
       manager.gold,

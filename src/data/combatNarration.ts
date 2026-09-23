@@ -158,6 +158,84 @@ export const SURRENDER_PHRASES = [
 ] as const
 
 /**
+ * 纪事用到的全部模板表。narrate 只认这个形状 —— 其他语言在 i18n/glossary/battle-narration.ts
+ * 给出同形的表（**每组条数与中文一致**，同一个下标哈希挑出的就是同一句的译文）。
+ */
+export interface NarrationPhrases {
+  bodyParts: Record<WoundTier, readonly string[]>
+  strikes: Record<WeaponType, readonly string[]>
+  wounds: Record<WoundTier, readonly string[]>
+  nearDeath: readonly string[]
+  miss: readonly string[]
+  dodge: readonly string[]
+  block: readonly string[]
+  noLos: readonly string[]
+  outOfRange: readonly string[]
+  state: Record<'stun' | 'unstun' | 'skip' | 'unskip', readonly string[]>
+  rest: readonly string[]
+  switchWeapon: readonly string[]
+  drop: readonly string[]
+  death: readonly string[]
+  surrender: readonly string[]
+}
+
+export const ZH_NARRATION_PHRASES: NarrationPhrases = {
+  bodyParts: BODY_PARTS_BY_TIER,
+  strikes: WEAPON_STRIKES,
+  wounds: WOUND_PHRASES,
+  nearDeath: NEAR_DEATH_PHRASES,
+  miss: MISS_PHRASES,
+  dodge: DODGE_PHRASES,
+  block: BLOCK_PHRASES,
+  noLos: NO_LOS_PHRASES,
+  outOfRange: OUT_OF_RANGE_PHRASES,
+  state: STATE_PHRASES,
+  rest: REST_PHRASES,
+  switchWeapon: SWITCH_PHRASES,
+  drop: DROP_PHRASES,
+  death: DEATH_PHRASES,
+  surrender: SURRENDER_PHRASES,
+}
+
+/** 纪事里的固定句式（回合分隔、数值明细、胜负）。占位符用 {英文名}。 */
+export const ZH_NARRATION_LINES = {
+  battleBegin: '沙场就位 · {w}×{h}',
+  round: '第 {n} 回合',
+  intentAttack: '{who} 盯上了 {target}',
+  intentMove: '{who} 挪了位置',
+  intentOther: '{who} · {tag}',
+  actionTag: {
+    attack: '攻击',
+    move: '移动',
+    rest: '休息',
+    surrender: '投降',
+    switch_weapon: '换武器',
+    getup: '起身',
+    reblance: '稳身',
+  },
+  outOfRangeStat: '射程 [{rear}, {far}]，目标在 {dist} 格外',
+  rollStat: '命中 {hit} vs 闪避 {dodge} → {result}',
+  rollHit: '命中',
+  rollMiss: '失手',
+  damageStat: '伤害 = 基础 {base} + 浮动 {rand} + 武器 {weapon}{buff} = {total}',
+  damageBuff: ' × buff {mult}',
+  /** 命中散文：{strike} 已填好部位，{wound} 是伤势短语 */
+  hit: '{a} {strike}，{wound}',
+  hpStat: '−{n} HP → {name} 剩 {hp}',
+  staminaStat: '体力 {cur} / {max}',
+  ammoStat: '余矢 {n}',
+  shieldStat: '盾余 {n}',
+  statSep: ' · ',
+  draw: '鸣金，和局',
+  blueWins: '蓝方得胜',
+  redWins: '红方得胜',
+  withMvp: '{verdict} —— 全场最勇：{name}',
+} as const
+
+type WidenStrings<T> = { [K in keyof T]: T[K] extends string ? string : WidenStrings<T[K]> }
+export type NarrationLines = WidenStrings<typeof ZH_NARRATION_LINES>
+
+/**
  * 规则型 Strategist 的临场心声。
  *
  * 原来每次攻击都吐同一句「出招！」，一场打下来能重复三十遍 —— 这是日志里最干的地方。

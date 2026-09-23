@@ -7,10 +7,9 @@
 //
 // 页面不滚动，滚动只发生在纪事栏与对话框里。
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { REACTION_STYLES, getTicketPrice, moodBand } from '../data/audience'
-import { PROPERTY_NAMES } from '../data/properties'
 import { WEAPONS } from '../data/weapons'
 import { deriveVitals } from '../domain/combat'
 import { BattleArena } from '../components/BattleArena'
@@ -19,11 +18,15 @@ import { FighterAvatar } from '../components/FighterAvatar'
 import { BattleLog, type CrowdLogLine } from '../components/BattleLog'
 import { DeathLetterModal } from '../components/DeathLetterModal'
 import { FighterStatusCard } from '../components/FighterStatusCard'
-import type { NarrationActor } from '../domain/combat/narrate'
+import { narrateBattle, type NarrationActor } from '../domain/combat/narrate'
 import { isMuted, setMuted } from '../audio/synth'
 import { portraitOf } from '../domain/avatar/portrait'
 import { useArenaAudio } from '../hooks/useArenaAudio'
 import { useCombatSession, type FighterMark } from '../hooks/useCombatSession'
+import { useI18n, type I18n } from '../hooks/useI18n'
+import { arenaText, crowdLineText, tierName } from '../i18n/glossary/arena'
+import { narrationBook } from '../i18n/glossary/battle-narration'
+import type { BattleEvent, FallenFighter } from '../models/Battle'
 import type { Fighter } from '../models/Fighter'
 import { matchService } from '../services'
 import { canAffordFuneral } from '../services/SaveService'
@@ -45,6 +48,8 @@ export function BattlePage() {
   const [endModalDismissed, setEndModalDismissed] = useState(false)
   const [inspectId, setInspectId] = useState<string | null>(null)
   const [soundOn, setSoundOn] = useState(() => !isMuted())
+  const i18n = useI18n()
+  const { locale } = i18n
 
   const initialFighters = useMemo<FighterMark[]>(() => {
     if (!battle) return []
@@ -69,9 +74,16 @@ export function BattlePage() {
 
   const narrationActors = useMemo(() => {
     const m = new Map<string, NarrationActor>()
-    for (const f of initialFighters) m.set(f.id, { name: f.name, side: f.side, maxHp: f.maxHp })
+    for (const f of initialFighters) {
+      m.set(f.id, { name: i18n.givenName(f.name), side: f.side, maxHp: f.maxHp })
+    }
     return m
-  }, [initialFighters])
+  }, [initialFighters, i18n])
+
+  const nameOfId = useCallback(
+    (id: string) => narrationActors.get(id)?.name ?? id,
+    [narrationActors],
+  )
 
   // 讣告队列的队首。战斗结束弹窗关掉之后才开始一封封送。
   const nextFallen = endModalDismissed ? pendingFallen[0] : undefined
@@ -107,9 +119,12 @@ export function BattlePage() {
 
   const crowdByIndex = useMemo(() => {
     const m = new Map<number, CrowdLogLine>()
-    for (const r of visibleReactions) m.set(r.index, { kind: r.kind, text: r.text })
+    for (const r of visibleReactions) {
+      // 看台台词归经营主界面区域翻译
+      m.set(r.index, { kind: r.kind, text: crowdLineText(locale, r, nameOfId) })
+    }
     return m
-  }, [visibleReactions])
+  }, [visibleReactions, locale, nameOfId])
 
   const currentMood =
     crowd && session.currentIndex > 0
@@ -150,9 +165,19 @@ export function BattlePage() {
       : undefined
   }, [session.visibleEvents, initialRedIds])
 
+  // 讣告里「致命一击」那句：存档里存的是中文纪事，界面是其他语言时按当前语言重新叙述一遍
+  const fatalLineFor = (fallen: FallenFighter): string | undefined =>
+    locale === 'zh' ? undefined : localizedFatalLine(events, narrationActors, fallen, i18n)
+
   if (!battle) {
-    return <div className="grid h-screen place-items-center text-stone-400">没有进行中的战斗。</div>
+    return (
+      <div className="grid h-screen place-items-center text-stone-400">
+        {i18n.t('battle.noBattle')}
+      </div>
+    )
   }
+
+  const band = moodBand(currentMood)
 
   const result = battle.result
   const ended = !battle.running && !!result && session.currentIndex >= session.total
@@ -188,6 +213,7 @@ export function BattlePage() {
             key={f.id}
             f={f}
             detailed={blue.length <= 2}
+            i18n={i18n}
             active={f.id === session.activeFighterId}
             onClick={() => setInspectId(f.id)}
           />
@@ -200,6 +226,7 @@ export function BattlePage() {
             f={f}
             mirror
             detailed={red.length <= 2}
+            i18n={i18n}
             active={f.id === session.activeFighterId}
             onClick={() => setInspectId(f.id)}
           />
@@ -208,17 +235,26 @@ export function BattlePage() {
 
       <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2 text-center">
         <div className="font-serif text-lg tracking-widest text-bronze-400 drop-shadow-[0_2px_5px_rgba(0,0,0,.95)]">
-          {match?.def.label ?? '竞技场'}
+          {match ? tierName(locale, match.def.tier) : i18n.t('battle.arena')}
         </div>
         <div className="text-[10px] uppercase tracking-[0.3em] text-ink-300/70">
-          第 {session.round || 1} 回合 · {gridW} × {gridH}
+          {i18n.t('battle.roundGrid', { n: session.round || 1, w: gridW, h: gridH })}
         </div>
         {/* 看台的数字跟着标题走一行小字就够了 —— 观众本体在沙场边上，不在仪表盘里 */}
         <div className="mt-0.5 text-[11px] tracking-wider text-ink-300/80">
-          {battle.plan.attendance.toLocaleString()} 人在看 ·{' '}
-          <span className={moodBand(currentMood).cls}>{moodBand(currentMood).label}</span>
+          {i18n.t('battle.watching', { n: battle.plan.attendance.toLocaleString() })}{' '}
+          <span className={band.cls}>{arenaText(locale, 'audience', band.label, band.label)}</span>
           <span className="ml-1 text-ink-300/50">
-            {battle.plan.hosted ? `自办 · ${getTicketPrice(battle.plan.ticket).name}` : '客场'}
+            {battle.plan.hosted
+              ? i18n.t('battle.hosted', {
+                  ticket: arenaText(
+                    locale,
+                    'audience',
+                    battle.plan.ticket,
+                    getTicketPrice(battle.plan.ticket).name,
+                  ),
+                })
+              : i18n.t('battle.away')}
           </span>
         </div>
         {latestReaction && (
@@ -226,7 +262,7 @@ export function BattlePage() {
             key={latestReaction.index}
             className={`mt-1 animate-[fade-in_260ms_ease-out] font-serif text-xs italic ${REACTION_STYLES[latestReaction.kind].cls}`}
           >
-            {latestReaction.text}
+            {crowdLineText(locale, latestReaction, nameOfId)}
           </div>
         )}
       </div>
@@ -234,7 +270,7 @@ export function BattlePage() {
       {/* ── 右侧：纪事 ───────────────────────── */}
       <aside className="absolute inset-y-0 right-0 z-20 flex w-[25rem] flex-col border-l border-bronze-600/25 bg-sand-950/92 backdrop-blur-sm">
         <div className="border-b border-bronze-600/20 px-4 py-2.5 font-serif text-sm tracking-widest text-bronze-400">
-          纪事
+          {i18n.t('battle.chronicle')}
         </div>
         <div className="min-h-0 flex-1">
           <BattleLog
@@ -255,11 +291,11 @@ export function BattlePage() {
         <div className="flex items-center gap-3 rounded-sm border border-bronze-600/35 bg-sand-950/92 px-4 py-2.5 backdrop-blur-sm">
           {session.playing ? (
             <Ctl onClick={session.pause} primary>
-              暂停
+              {i18n.t('battle.pause')}
             </Ctl>
           ) : (
             <Ctl onClick={session.play} disabled={ended} primary>
-              播放
+              {i18n.t('battle.play')}
             </Ctl>
           )}
           <select
@@ -289,12 +325,12 @@ export function BattlePage() {
               setSoundOn(next)
               setMuted(!next)
             }}
-            title={soundOn ? '关掉音效' : '打开音效'}
+            title={soundOn ? i18n.t('battle.muteTitle') : i18n.t('battle.unmuteTitle')}
           >
-            {soundOn ? '♪ 有声' : '♪̸ 静音'}
+            {soundOn ? i18n.t('battle.soundOn') : i18n.t('battle.soundOff')}
           </Ctl>
-          <Ctl onClick={session.skipToEnd}>跳到结束</Ctl>
-          {ended && <Ctl onClick={session.reset}>重看</Ctl>}
+          <Ctl onClick={session.skipToEnd}>{i18n.t('battle.skipToEnd')}</Ctl>
+          {ended && <Ctl onClick={session.reset}>{i18n.t('battle.replay')}</Ctl>}
         </div>
       </div>
 
@@ -310,7 +346,7 @@ export function BattlePage() {
               onClick={() => setInspectId(null)}
               className="mt-2 w-full text-center text-xs text-ink-300 underline decoration-dotted hover:text-bronze-400"
             >
-              关闭
+              {i18n.t('battle.close')}
             </button>
           </div>
         </div>
@@ -320,9 +356,7 @@ export function BattlePage() {
         <BattleEndModal
           open={!endModalDismissed}
           winner={result.winner}
-          mvpName={
-            result.mvpId ? session.fighters.find((f) => f.id === result.mvpId)?.name : undefined
-          }
+          mvpName={result.mvpId ? narrationActors.get(result.mvpId)?.name : undefined}
           blue={blue.map(toSimpleFighter)}
           red={red.map(toSimpleFighter)}
           totalRounds={session.round || 1}
@@ -354,6 +388,7 @@ export function BattlePage() {
       {nextFallen && save && (
         <DeathLetterModal
           fallen={nextFallen}
+          fatalLine={fatalLineFor(nextFallen)}
           remaining={pendingFallen.length - 1}
           canAffordFuneral={canAffordFuneral(save)}
           onFuneral={() => void buryFallen(true)}
@@ -374,8 +409,10 @@ function Strip({
   detailed,
   active,
   onClick,
+  i18n,
 }: {
   f: FighterMark
+  i18n: I18n
   mirror?: boolean
   detailed?: boolean
   active?: boolean
@@ -403,12 +440,17 @@ function Strip({
           className="flex shrink-0 rounded-full p-[1.5px]"
           style={{ background: f.side === 'blue' ? '#5b7fbf' : '#a13a30' }}
         >
-          <FighterAvatar portrait={f.portrait} label={f.name} size={26} dead={!f.alive} />
+          <FighterAvatar
+            portrait={f.portrait}
+            label={i18n.givenName(f.name)}
+            size={26}
+            dead={!f.alive}
+          />
         </span>
         <span
           className={`w-24 truncate font-serif text-xs text-parchment-100 ${mirror ? 'text-right' : ''}`}
         >
-          {f.name}
+          {i18n.givenName(f.name)}
         </span>
         <span className="w-24 space-y-0.5">
           <span className="block h-1.5 overflow-hidden rounded-sm bg-black/60">
@@ -421,12 +463,16 @@ function Strip({
             <span className="block h-full bg-[#6e9a52]" style={{ width: `${st * 100}%` }} />
           </span>
         </span>
-        <span className="w-24 shrink-0 text-[10px] tabular-nums text-ink-300">
-          {!f.alive ? '阵亡' : f.surrendered ? '投降' : `${Math.round(f.hp)} · ${f.weaponName}`}
+        <span className="w-24 shrink-0 truncate text-[10px] tabular-nums text-ink-300">
+          {!f.alive
+            ? i18n.t('battle.state.dead')
+            : f.surrendered
+              ? i18n.t('battle.state.surrendered')
+              : `${Math.round(f.hp)} · ${i18n.weapon(f.weaponName)}`}
         </span>
       </span>
 
-      {detailed && f.alive && <Props f={f} delta={delta} mirror={mirror} />}
+      {detailed && f.alive && <Props f={f} delta={delta} mirror={mirror} i18n={i18n} />}
 
       {/* 身上挂着什么 —— 这是 modifier 系统最该被看见的地方 */}
       {detailed && f.modifiers.length > 0 && (
@@ -440,10 +486,10 @@ function Strip({
                   : 'border-bronze-600/50 text-bronze-400'
               }`}
             >
-              {m.source}
+              {i18n.skill(m.source)}
               {m.props ? ` ${m.props > 0 ? '+' : ''}${m.props}` : ''}
               {m.damageMult && m.damageMult !== 1 ? ` ×${m.damageMult}` : ''}
-              {m.move ? ` 移${m.move > 0 ? '+' : ''}${m.move}` : ''}
+              {m.move ? ` ${i18n.t('battle.moveShort')}${m.move > 0 ? '+' : ''}${m.move}` : ''}
             </span>
           ))}
         </span>
@@ -453,7 +499,17 @@ function Strip({
 }
 
 /** 六维一行。带增减时显示实际值并标出加了多少。 */
-function Props({ f, delta, mirror }: { f: FighterMark; delta: number; mirror?: boolean }) {
+function Props({
+  f,
+  delta,
+  mirror,
+  i18n,
+}: {
+  f: FighterMark
+  delta: number
+  mirror?: boolean
+  i18n: I18n
+}) {
   return (
     <div
       className={`mt-1 flex gap-2 border-t border-bronze-600/20 pt-1 ${
@@ -465,7 +521,7 @@ function Props({ f, delta, mirror }: { f: FighterMark; delta: number; mirror?: b
         return (
           <span key={i} className="text-center leading-tight">
             <span className="block text-[8px] tracking-wider text-ink-500">
-              {PROPERTY_NAMES[i]}
+              {i18n.locale === 'zh' ? i18n.property(i) : i18n.propertyShort(i)}
             </span>
             <span
               className={`block font-serif text-[13px] tabular-nums ${
@@ -499,7 +555,7 @@ function Ctl({
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className={`rounded-sm px-3 py-1 text-xs tracking-wider transition disabled:cursor-not-allowed disabled:opacity-40 ${
+      className={`whitespace-nowrap rounded-sm px-3 py-1 text-xs tracking-wider transition disabled:cursor-not-allowed disabled:opacity-40 ${
         primary
           ? 'bg-bronze-600 text-parchment-50 hover:bg-bronze-400'
           : 'border border-bronze-600/40 text-parchment-100 hover:border-bronze-400'
@@ -508,6 +564,32 @@ function Ctl({
       {children}
     </button>
   )
+}
+
+/**
+ * 按当前语言重讲一遍「致命一击」那一句。判定与 domain/combat/postmortem.ts 一致：
+ * 该斗士 death 事件之前最后一条打在他身上的 damage，取它产出的第一行散文。
+ */
+function localizedFatalLine(
+  events: readonly BattleEvent[],
+  actors: ReadonlyMap<string, NarrationActor>,
+  fallen: FallenFighter,
+  i18n: I18n,
+): string | undefined {
+  const deadId = fallen.fighter.id
+  const deathIndex = events.findIndex((e) => e.type === 'death' && e.fighterId === deadId)
+  if (deathIndex < 0) return undefined
+  let hitIndex = -1
+  for (let i = deathIndex - 1; i >= 0; i--) {
+    const e = events[i]
+    if (e.type === 'damage' && e.targetId === deadId) {
+      hitIndex = i
+      break
+    }
+  }
+  if (hitIndex < 0) return undefined
+  const lines = narrateBattle(events.slice(0, hitIndex + 1), actors, narrationBook(i18n.locale))
+  return lines.find((l) => l.index === hitIndex && l.kind === 'prose')?.text
 }
 
 function toSimpleFighter(f: FighterMark) {
