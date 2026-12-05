@@ -1,0 +1,100 @@
+// 界面文案 · scene —— 3D 画面相关（模型工坊、画面设置）。
+
+import { defineMessages } from './define'
+
+export const scene = defineMessages({
+  zh: {
+    workshop: {
+      title: '模型工坊',
+      subtitle: '所有 3D 模型都由代码生成。拖动旋转，双指或滚轮缩放。',
+      single: '单人',
+      lineup: '全阵容',
+      culture: '文化',
+      weapon: '武器',
+      rarity: '稀有度',
+      gender: '性别',
+      male: '男',
+      female: '女',
+      reroll: '换一个人',
+      anim: '动作',
+      anims: {
+        idle: '站立',
+        walk: '走路',
+        attack: '出手',
+        hit: '受击',
+        unsteady: '失衡',
+        down: '击倒',
+        death: '死亡',
+      },
+      back: '返回游戏',
+    },
+    graphics: {
+      quality: '画质',
+      high: '高',
+      low: '省电',
+    },
+  },
+  en: {
+    workshop: {
+      title: 'Model workshop',
+      subtitle: 'Every 3D model is generated in code. Drag to orbit, pinch or scroll to zoom.',
+      single: 'Single',
+      lineup: 'Lineup',
+      culture: 'Culture',
+      weapon: 'Weapon',
+      rarity: 'Rarity',
+      gender: 'Gender',
+      male: 'Male',
+      female: 'Female',
+      reroll: 'Another fighter',
+      anim: 'Animation',
+      anims: {
+        idle: 'Idle',
+        walk: 'Walk',
+        attack: 'Attack',
+        hit: 'Hit',
+        unsteady: 'Unsteady',
+        down: 'Knocked down',
+        death: 'Death',
+      },
+      back: 'Back to game',
+    },
+    graphics: {
+      quality: 'Quality',
+      high: 'High',
+      low: 'Battery saver',
+    },
+  },
+  de: {
+    workshop: {
+      title: 'Modellwerkstatt',
+      subtitle:
+        'Alle 3D-Modelle werden im Code erzeugt. Ziehen zum Drehen, Pinch oder Mausrad zum Zoomen.',
+      single: 'Einzeln',
+      lineup: 'Aufstellung',
+      culture: 'Kultur',
+      weapon: 'Waffe',
+      rarity: 'Seltenheit',
+      gender: 'Geschlecht',
+      male: 'Männlich',
+      female: 'Weiblich',
+      reroll: 'Anderer Kämpfer',
+      anim: 'Animation',
+      anims: {
+        idle: 'Stehen',
+        walk: 'Gehen',
+        attack: 'Angriff',
+        hit: 'Treffer',
+        unsteady: 'Wankend',
+        down: 'Niedergeschlagen',
+        death: 'Tod',
+      },
+      back: 'Zurück zum Spiel',
+    },
+    graphics: {
+      quality: 'Grafik',
+      high: 'Hoch',
+      low: 'Energiesparen',
+    },
+  },
+})

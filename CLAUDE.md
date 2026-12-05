@@ -120,7 +120,15 @@ src/
 │   ├── auth.ts     # current Firebase user + sign in/out
 │   ├── save.ts     # loaded Save + battleSession + lastRecruit + lastDailyReport
 │   ├── ui.ts       # Current page + selected fighter id
+│   ├── graphics.ts # 3D/2D 画面 + 画质（localStorage；手机默认省电）
 │   └── locale.ts   # UI language (localStorage)
+├── scene/          # 3D 画面（three.js + React Three Fiber）。纯表现层，只读 models/ data/ 和
+│   │               # domain 的类型；不碰 store / services / Firebase。所有模型都是代码拼的低多边形，
+│   │               # 没有外部模型或贴图文件（纹理在 textures.ts 里用 canvas 现画）。
+│   ├── fighter/    # look.ts（Portrait + 档案 → 外观）、rig.ts（关节层级 + 零件）、
+│   │               # weapons.ts（7 种武器）、pose.ts（按进度 t 算关节角度，不读时钟）
+│   ├── SceneCanvas.tsx  # 共用画布：光照、环境反射、阴影、画质分档、触屏相机
+│   └── FighterModel.tsx
 ├── audio/          # WebAudio 合成音效：synth.ts（原语）+ arena.ts（音色与看台底噪）
 │                   # 无音频文件；看台底噪由观众情绪驱动 — see docs/05 §2.4.3.1
 ├── i18n/           # Locales, UI messages (zh canonical + en/de), glossary for data/ names.
@@ -130,7 +138,8 @@ src/
 │                   # MatchDialog (点将 + 对手 + 票价 + 账),
 │                   # OpeningLetter (开场信) + GuideScroll (开张单子),
 │                   # BattleEndModal, DeathLetterModal, StatBar, SkillBadge, Button
-└── pages/          # SignIn, Home, Recruit, Collection, FighterDetail, Battle, Calendar
+└── pages/          # SignIn, Home, Recruit, Collection, FighterDetail, Battle, Calendar,
+                    # Workshop（地址栏 #workshop：模型工坊，不登录、不连 Firebase）
 ```
 
 Architectural rules to preserve:
