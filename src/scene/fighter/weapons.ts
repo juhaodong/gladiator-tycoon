@@ -167,6 +167,7 @@ function inRightHand(rig: Rig, obj: THREE.Object3D, tilt = Math.PI / 2): void {
   obj.position.set(0, -0.045, 0.0)
   obj.rotation.set(tilt, 0, 0)
   rig.armR.end.add(obj)
+  rig.held = obj
 }
 
 export function buildWeapon(rig: Rig, type: WeaponType, m: WeaponMats): void {
@@ -200,7 +201,8 @@ export function buildWeapon(rig: Rig, type: WeaponType, m: WeaponMats): void {
       inRightHand(rig, pole(m, 2.1, 0.75, 0.02, 0.24), Math.PI * 0.97)
       break
     case 'Spire': {
-      inRightHand(rig, pole(m, 1.4, 0.55, 0.016, 0.14), Math.PI * 0.55)
+      // 举过肩的握法：枪身顺着前臂，枪尖朝肘的方向 —— 手在耳边时就指向前方
+      inRightHand(rig, pole(m, 1.4, 0.55, 0.016, 0.14), 0.1)
       const q = quiver(m, true)
       q.position.set(0.08, 0.3, -0.13)
       q.rotation.set(0.15, 0, -0.35)
@@ -212,6 +214,7 @@ export function buildWeapon(rig: Rig, type: WeaponType, m: WeaponMats): void {
       b.name = 'weapon'
       b.position.set(0, -0.045, 0)
       rig.armL.end.add(b)
+      rig.held = b
       const q = quiver(m, false)
       q.position.set(-0.08, 0.32, -0.13)
       q.rotation.set(0.12, 0, 0.4)

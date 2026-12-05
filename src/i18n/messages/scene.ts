@@ -26,6 +26,10 @@ export const scene = defineMessages({
         down: '击倒',
         death: '死亡',
       },
+      scrub: '逐帧',
+      play: '循环播放',
+      view: '视角',
+      views: { q: '斜侧', front: '正面', side: '侧面' },
       back: '返回游戏',
     },
     graphics: {
@@ -57,6 +61,10 @@ export const scene = defineMessages({
         down: 'Knocked down',
         death: 'Death',
       },
+      scrub: 'Scrub',
+      play: 'Loop',
+      view: 'View',
+      views: { q: 'Three-quarter', front: 'Front', side: 'Side' },
       back: 'Back to game',
     },
     graphics: {
@@ -89,6 +97,10 @@ export const scene = defineMessages({
         down: 'Niedergeschlagen',
         death: 'Tod',
       },
+      scrub: 'Einzelbild',
+      play: 'Schleife',
+      view: 'Ansicht',
+      views: { q: 'Dreiviertel', front: 'Vorne', side: 'Seite' },
       back: 'Zurück zum Spiel',
     },
     graphics: {

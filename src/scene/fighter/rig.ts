@@ -46,6 +46,10 @@ export interface Rig {
   /** 腿长（髋到脚底），pose 用它算蹲下时骨盆该降多少 */
   legLength: number
   hipsY: number
+  /** 手里拿着的那件（投枪出手后要藏起来）；徒手为空 */
+  held?: THREE.Object3D
+  /** 当前材质上的泛红 / 淡出值 —— 没变就不重写材质 */
+  tint: { flash: number; fade: number }
 }
 
 /** 材质工厂：同一个斗士同色共用一份 */
@@ -166,9 +170,16 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
   // ── 腿 ─────────────────────────────
   const legs = ([-1, 1] as const).map((side) => {
     const hip = joint(hips, side < 0 ? 'hipL' : 'hipR', [side * hipW, -0.04, 0])
-    part(hip, cyl(0.078 * B, 0.058 * B, thighLen), skin, { p: [0, -thighLen / 2, 0] })
+    part(hip, cyl(0.092 * B, 0.064 * B, thighLen, 7), skin, { p: [0, -thighLen / 2, 0] })
     const knee = joint(hip, side < 0 ? 'kneeL' : 'kneeR', [0, -thighLen, 0])
-    part(knee, cyl(0.058 * B, 0.042 * B, shinLen), skin, { p: [0, -shinLen / 2, 0] })
+    part(knee, cyl(0.064 * B, 0.044 * B, shinLen, 7), skin, { p: [0, -shinLen / 2, 0] })
+    // 小腿肚
+    part(knee, new THREE.IcosahedronGeometry(0.06 * B, 0), skin, {
+      p: [0, -0.12, -0.012],
+      s: [1, 1.6, 1],
+    })
+    // 膝盖：补上大腿和小腿之间的缝
+    part(knee, new THREE.IcosahedronGeometry(0.058 * B, 0), skin)
     // 护胫：二档以上青铜，一档皮绑腿，只绑一条腿（左腿在前，罗马式）
     if (look.armor >= 2 || (look.armor === 1 && side < 0)) {
       part(knee, cyl(0.068 * B, 0.054 * B, shinLen * 0.62, 7), look.armor >= 2 ? bronze : leather, {
@@ -184,9 +195,9 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
 
   // ── 躯干 ─────────────────────────────
   const spine = joint(hips, 'spine', [0, 0.08, 0])
-  part(spine, cyl(0.15 * B, 0.145 * B, 0.2, 7), skin, { p: [0, 0.09, 0], s: [1, 1, 0.72] })
+  part(spine, cyl(0.16 * B, 0.15 * B, 0.2, 7), skin, { p: [0, 0.09, 0], s: [1, 1, 0.72] })
   const chestTop = shoulderW * 0.92
-  part(spine, cyl(chestTop * B * 0.95, 0.155 * B, 0.3, 7), skin, {
+  part(spine, cyl(chestTop * B * 1.05, 0.162 * B, 0.3, 7), skin, {
     p: [0, 0.33, 0],
     s: [1, 1, 0.66],
   })
@@ -194,10 +205,10 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
     // 胸带
     part(spine, cyl(0.168 * B, 0.165 * B, 0.1, 7), cloth, { p: [0, 0.36, 0], s: [1, 1, 0.72] })
   }
-  // 肩头
-  part(spine, new THREE.IcosahedronGeometry(0.075 * B, 0), skin, {
-    p: [0, 0.49, 0],
-    s: [shoulderW * 6.6, 0.55, 0.85],
+  // 斜方肌：脖子到肩膀的那道坡，不再是一根杆子插在箱子上
+  part(spine, cyl(0.07 * B, chestTop * B * 0.95, 0.1, 7), skin, {
+    p: [0, 0.51, -0.01],
+    s: [1, 1, 0.6],
   })
 
   if (look.armor === 1) {
@@ -225,19 +236,23 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
   }
 
   // ── 头 ─────────────────────────────
-  part(spine, cyl(0.055 * B, 0.062 * B, 0.12), skin, { p: [0, 0.56, 0] })
-  const head = joint(spine, 'head', [0, 0.62, 0])
+  part(spine, cyl(0.058 * B, 0.066 * B, 0.1), skin, { p: [0, 0.56, 0] })
+  const head = joint(spine, 'head', [0, 0.6, 0])
   buildHead(head, look, mats, { skin, skinShade, hair, cloth, bronze, iron, accent, dark })
 
   // ── 手臂 ────────────────────────────
   const upperLen = 0.29
   const foreLen = 0.27
   const arms = ([-1, 1] as const).map((side) => {
-    const sh = joint(spine, side < 0 ? 'shoulderL' : 'shoulderR', [side * shoulderW * B, 0.47, 0])
-    part(sh, new THREE.IcosahedronGeometry(0.068 * B, 0), skin, { s: [1, 1.05, 1] })
-    part(sh, cyl(0.06 * B, 0.05 * B, upperLen), skin, { p: [0, -upperLen / 2, 0] })
+    const sh = joint(spine, side < 0 ? 'shoulderL' : 'shoulderR', [side * shoulderW * B, 0.46, 0])
+    part(sh, new THREE.IcosahedronGeometry(0.078 * B, 0), skin, {
+      p: [0, -0.02, 0],
+      s: [1, 1.15, 1],
+    })
+    part(sh, cyl(0.068 * B, 0.054 * B, upperLen, 7), skin, { p: [0, -upperLen / 2, 0] })
     const el = joint(sh, side < 0 ? 'elbowL' : 'elbowR', [0, -upperLen, 0])
-    part(el, cyl(0.05 * B, 0.04 * B, foreLen), skin, { p: [0, -foreLen / 2, 0] })
+    part(el, cyl(0.058 * B, 0.042 * B, foreLen, 7), skin, { p: [0, -foreLen / 2, 0] })
+    part(el, new THREE.IcosahedronGeometry(0.05 * B, 0), skin)
     // 右臂护臂（manica）：二档以上，分节的金属环
     if (side > 0 && look.armor >= 2) {
       for (let i = 0; i < 4; i++) {
@@ -267,6 +282,7 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
     materials: mats.all,
     legLength,
     hipsY,
+    tint: { flash: 0, fade: 0 },
   }
 
   buildWeapon(rig, weapon, {
@@ -304,8 +320,8 @@ function buildHead(head: THREE.Group, look: FighterLook, mats: Mats, m: HeadMats
   // 鼻子、眼睛、耳朵 —— 小到只剩一个暗示，远景里能看出"脸朝哪边"就够了
   part(head, new THREE.BoxGeometry(0.03, 0.05, 0.04), m.skin, { p: [0, cy - 0.005, R * 0.98] })
   for (const sx of [-1, 1]) {
-    part(head, new THREE.BoxGeometry(0.026, 0.014, 0.01), m.dark, {
-      p: [sx * 0.04, cy + 0.025, R * 0.93],
+    part(head, new THREE.BoxGeometry(0.018, 0.009, 0.01), m.dark, {
+      p: [sx * 0.038, cy + 0.022, R * 1.0],
     })
     part(head, new THREE.BoxGeometry(0.02, 0.045, 0.03), m.skin, { p: [sx * R * 0.97, cy, 0] })
   }

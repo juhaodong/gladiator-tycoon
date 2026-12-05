@@ -1,0 +1,57 @@
+// 3D 斗士模型的冒烟测试：每种武器 × 每种动作都能摆出姿势，没有 NaN，
+// 并且同样的输入永远摆出同样的姿势（回放与直播一致的前提）。
+
+import * as THREE from 'three'
+
+import { WEAPONS } from '../src/data/weapons'
+import { IDLE_POSE, applyPose, type PoseState } from '../src/scene/fighter/pose'
+import { buildRig, disposeRig } from '../src/scene/fighter/rig'
+import { sampleLook } from '../src/scene/samples'
+
+const POSES: PoseState[] = [
+  IDLE_POSE,
+  { ...IDLE_POSE, walk: 1, stride: 1.3 },
+  { ...IDLE_POSE, action: 'strike', actionT: 0.3, swingDir: -1 },
+  { ...IDLE_POSE, action: 'shoot', actionT: 0.5 },
+  { ...IDLE_POSE, action: 'throw', actionT: 0.5 },
+  { ...IDLE_POSE, hitT: 0.1, flash: 0.8 },
+  { ...IDLE_POSE, unsteady: 1, time: 2 },
+  { ...IDLE_POSE, down: 1 },
+  { ...IDLE_POSE, dead: 1, fade: 0.4 },
+]
+
+function snapshot(root: THREE.Object3D): number[] {
+  const out: number[] = []
+  root.traverse((o) => out.push(o.rotation.x, o.rotation.y, o.rotation.z, o.position.y))
+  return out
+}
+
+describe('scene/fighter rig + pose', () => {
+  it.each(WEAPONS.map((w) => w.type))('%s：所有动作都摆得出来，且没有 NaN', (weapon) => {
+    const rig = buildRig(sampleLook({ seed: 3 }), weapon)
+    for (const p of POSES) {
+      applyPose(rig, p)
+      expect(snapshot(rig.root).every(Number.isFinite)).toBe(true)
+    }
+    disposeRig(rig)
+  })
+
+  it('同样的姿势输入 → 同样的关节角度', () => {
+    const look = sampleLook({ seed: 11, female: true })
+    const a = buildRig(look, 'Double')
+    const b = buildRig(look, 'Double')
+    const p: PoseState = { ...IDLE_POSE, action: 'strike', actionT: 0.33, time: 4.2 }
+    applyPose(a, IDLE_POSE)
+    applyPose(a, p)
+    applyPose(b, p)
+    expect(snapshot(a.root)).toEqual(snapshot(b.root))
+  })
+
+  it('投枪出手后手里是空的，收势后再拿回来', () => {
+    const rig = buildRig(sampleLook({ seed: 5 }), 'Spire')
+    applyPose(rig, { ...IDLE_POSE, action: 'throw', actionT: 0.5 })
+    expect(rig.held?.visible).toBe(false)
+    applyPose(rig, { ...IDLE_POSE, action: 'throw', actionT: 0.95 })
+    expect(rig.held?.visible).toBe(true)
+  })
+})

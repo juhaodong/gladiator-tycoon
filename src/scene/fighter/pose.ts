@@ -8,6 +8,8 @@
 // 动作曲线沿用 2D 沙场里调好的那几条（蓄力 → 爆发 → 收势），手感一致。
 // 这个文件只算数，不读时钟：调用方把进度 t（0~1）传进来，回放和直播就完全一样。
 
+import * as THREE from 'three'
+
 import type { WeaponType } from '../../data/weapons'
 import type { Rig } from './rig'
 
@@ -33,6 +35,10 @@ export interface PoseState {
   down: number
   /** 死亡 0~1：倒下并留在沙上 */
   dead: number
+  /** 受击泛红 0~1 */
+  flash?: number
+  /** 淡出 0~1：死者留在沙上，但退到背景里，不和活人抢眼 */
+  fade?: number
 }
 
 export const IDLE_POSE: PoseState = {
@@ -95,6 +101,49 @@ interface Angles {
   kneeR: number
   /** 双脚开立：髋关节外展 */
   spread: number
+  /** 手腕前压：武器尖往前倒 */
+  wrL: number
+  wrR: number
+}
+
+type V3 = [number, number, number]
+interface ArmKey {
+  sh: V3
+  el: number
+  wr: number
+}
+
+/** 劈砍（短剑、双手剑）的蓄力与命中姿势 */
+const SWING: Record<'W' | 'C', ArmKey> = {
+  // 剑举过右肩，剑尖朝后
+  W: { sh: [-2.75, 0.15, -0.35], el: -1.35, wr: -0.5 },
+  // 手臂前伸、略过身体中线，手腕下压 —— 剑尖指向对手胸口
+  C: { sh: [-1.4, -0.3, 0.12], el: -0.15, wr: 0.75 },
+}
+
+/** 投掷：手拉到脑后 → 甩臂出手 */
+const THROW: Record<'W' | 'C', ArmKey> = {
+  W: { sh: [-2.75, 0.3, -0.6], el: -2.3, wr: 0.1 },
+  // 手腕反压，抵消前臂的翻转 —— 出手前枪身一直平指前方
+  C: { sh: [-2.0, -0.2, -0.1], el: -0.35, wr: -2.5 },
+}
+
+/** 盾后突刺：收肘 → 直臂捅出 */
+const STAB: Record<'W' | 'C', ArmKey> = {
+  W: { sh: [0.3, 0, -0.3], el: -1.95, wr: 0.3 },
+  C: { sh: [-1.5, 0.1, -0.05], el: -0.05, wr: 0.85 },
+}
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+
+/** 出手的三段：0~22% 蓄力（G→W），22~40% 爆发（W→C，越来越快），40~100% 收势（C→G） */
+function strikePhase(t: number): ['G' | 'W' | 'C', 'G' | 'W' | 'C', number] {
+  if (t < 0.22) return ['G', 'W', easeOut(t / 0.22)]
+  if (t < 0.4) {
+    const k = (t - 0.22) / 0.18
+    return ['W', 'C', k * k]
+  }
+  return ['C', 'G', easeOut((t - 0.4) / 0.6)]
 }
 
 /** 每种武器的架势（站定时的姿势） */
@@ -116,6 +165,8 @@ function stance(w: WeaponType): Angles {
     kneeL: 0.3,
     kneeR: 0.22,
     spread: 0.1,
+    wrL: 0,
+    wrR: 0,
   }
   switch (w) {
     case 'BareHand':
@@ -161,8 +212,15 @@ function stance(w: WeaponType): Angles {
         spineY: -0.25,
       }
     case 'Spire':
-      // 投枪举在肩上
-      return { ...base, shR: [-0.2, 0, -1.25], elR: -1.6, shL: [-0.5, 0, 0.3], elL: -0.6 }
+      // 投枪举过肩，手在耳边，枪尖朝前
+      return {
+        ...base,
+        shR: [-2.45, 0.1, -0.45],
+        elR: -2.0,
+        wrR: -0.3,
+        shL: [-0.6, 0, 0.3],
+        elL: -0.6,
+      }
     case 'Arrow':
       // 弓垂在身侧
       return { ...base, shL: [-0.35, 0, 0.18], elL: -0.35, shR: [-0.15, 0, -0.1], elR: -0.5 }
@@ -174,8 +232,31 @@ function setArm(arm: Rig['armL'], sh: [number, number, number], el: number): voi
   arm.mid.rotation.set(el, 0, 0)
 }
 
+const FLASH = new THREE.Color('#ff2a10')
+const BLACK = new THREE.Color(0, 0, 0)
+
+/** 受击泛红、死者淡出 —— 改的是这个斗士独占的材质，值没变就不碰 */
+function applyTint(rig: Rig, flash: number, fade: number): void {
+  if (rig.tint.flash !== flash) {
+    for (const m of rig.materials) {
+      m.emissive.copy(BLACK).lerp(FLASH, flash)
+      m.emissiveIntensity = flash * 0.55
+    }
+    rig.tint.flash = flash
+  }
+  if (rig.tint.fade !== fade) {
+    for (const m of rig.materials) {
+      m.transparent = fade > 0
+      m.opacity = 1 - fade
+      m.depthWrite = fade === 0
+    }
+    rig.tint.fade = fade
+  }
+}
+
 /** 把姿势写进模型的关节。每帧调用。 */
 export function applyPose(rig: Rig, s: PoseState): void {
+  applyTint(rig, s.flash ?? 0, s.fade ?? 0)
   const a = stance(rig.weapon)
 
   // ── 呼吸：极轻的胸口起伏 ──
@@ -202,6 +283,8 @@ export function applyPose(rig: Rig, s: PoseState): void {
 
   // ── 动作 ──
   const t = s.actionT
+  /** 手里的武器是否可见（投枪出手后为空手） */
+  let held = true
   if (s.action === 'strike' && t >= 0 && t <= 1) {
     const k = strikeCurve(t)
     const d = s.swingDir
@@ -225,15 +308,29 @@ export function applyPose(rig: Rig, s: PoseState): void {
       }
       a.spineY += -d * 0.35 * k
     } else {
-      // 劈砍：举高 → 斜劈下来，身体跟着拧
-      a.shR[0] += -1.3 * Math.max(0, -k) * 5 - 0.4 * k
-      a.shR[2] += -0.6 * Math.max(0, -k) * 5 + 0.3 * k
-      a.shR[1] += d * 0.5 * k
-      a.elR += 0.6 * k
-      a.spineY += d * 0.45 * k
+      // 剑：关键帧插值 —— 架势 → 蓄力 → 命中 → 收回
+      const keys = rig.weapon === 'Shield' ? STAB : SWING
+      const [from, to, u] = strikePhase(t)
+      const pick = (p: 'G' | 'W' | 'C'): ArmKey =>
+        p === 'G' ? { sh: a.shR, el: a.elR, wr: a.wrR } : keys[p]
+      const A = pick(from)
+      const B = pick(to)
+      // 反手那一刀：命中时手臂往另一边带
+      const side = (p: 'G' | 'W' | 'C') => (p === 'C' ? d : p === 'W' ? -d * 0.3 : 0)
+      a.shR = [
+        lerp(A.sh[0], B.sh[0], u),
+        lerp(A.sh[1], B.sh[1], u) + lerp(side(from), side(to), u) * 0.35,
+        lerp(A.sh[2], B.sh[2], u),
+      ]
+      a.elR = lerp(A.el, B.el, u)
+      a.wrR = lerp(A.wr, B.wr, u)
+      // 身体拧：蓄力时往后拧，命中时转回来压向对手
+      const twist = (p: 'G' | 'W' | 'C') => (p === 'W' ? -0.45 : p === 'C' ? 0.35 : 0)
+      a.spineY += lerp(twist(from), twist(to), u)
       if (two) {
-        a.shL[0] += -0.5 * k
-        a.shL[1] += d * 0.4 * k
+        // 双手剑：左手跟着右手走，握在剑柄下端
+        a.shL = [a.shR[0] + 0.1, -a.shR[1] * 0.5, 0.62]
+        a.elL = a.elR - 0.25
       }
     }
     a.spineX += 0.12 * k
@@ -243,18 +340,30 @@ export function applyPose(rig: Rig, s: PoseState): void {
     const k = drawCurve(t)
     const up = clamp01(t * 6) * (t < 0.85 ? 1 : 1 - (t - 0.85) / 0.15)
     // 左臂举弓平伸，右手拉弦到下巴
-    a.shL = [-1.5 * up, 0, 0.1]
+    // 侧身开弓：上身拧过去让左肩对着目标，手臂再拧回来指向前方
+    a.shL = [-1.5 * up, -0.55 * up, 0.1]
     a.elL = -0.05
-    a.shR = [-1.45 * up, 0.25, -0.1]
+    a.shR = [-1.45 * up, -0.3 * up, -0.1]
     a.elR = -(0.4 + 1.8 * k) * up
     a.spineY = 0.55 * up
     a.headY = -0.5 * up
   } else if (s.action === 'throw' && t >= 0 && t <= 1) {
-    const k = strikeCurve(t)
-    a.shR = [-2.2 - 0.6 * Math.max(0, -k) * 5 + 1.6 * Math.max(0, k), 0, -0.25]
-    a.elR = -1.2 + 1.0 * Math.max(0, k)
-    a.spineY += -0.5 * Math.max(0, -k) * 5 + 0.5 * k
-    a.spineX += 0.15 * k
+    // 投掷：往后拉满 → 甩臂。出手那一刻起手里就空了，枪在天上（飞行由沙场特效画），
+    // 收势到最后才从背后的枪袋里摸出下一支
+    const [from, to, u] = strikePhase(t)
+    const pick = (p: 'G' | 'W' | 'C'): ArmKey =>
+      p === 'G' ? { sh: a.shR, el: a.elR, wr: a.wrR } : THROW[p]
+    const A = pick(from)
+    const B = pick(to)
+    a.shR = [lerp(A.sh[0], B.sh[0], u), lerp(A.sh[1], B.sh[1], u), lerp(A.sh[2], B.sh[2], u)]
+    a.elR = lerp(A.el, B.el, u)
+    a.wrR = lerp(A.wr, B.wr, u)
+    const lean = (p: 'G' | 'W' | 'C') => (p === 'W' ? -0.2 : p === 'C' ? 0.3 : 0)
+    const twist = (p: 'G' | 'W' | 'C') => (p === 'W' ? -0.5 : p === 'C' ? 0.4 : 0)
+    a.spineX += lerp(lean(from), lean(to), u)
+    a.spineY += lerp(twist(from), twist(to), u)
+    a.shL[0] += lerp(0, -0.8, from === 'G' ? u : to === 'G' ? 1 - u : 1)
+    held = t < 0.36 || t > 0.9
   }
 
   // ── 受击：上身后仰，头一甩 ──
@@ -282,6 +391,9 @@ export function applyPose(rig: Rig, s: PoseState): void {
   rig.head.rotation.set(a.headX, a.headY - a.spineY * 0.6, -a.spineZ * 0.5, 'YXZ')
   setArm(rig.armL, a.shL, a.elL)
   setArm(rig.armR, a.shR, a.elR)
+  if (rig.held) rig.held.visible = held
+  rig.armL.end.rotation.set(a.wrL, 0, 0)
+  rig.armR.end.rotation.set(a.wrR, 0, 0)
   rig.legL.root.rotation.set(a.hipL, 0, a.spread)
   rig.legR.root.rotation.set(a.hipR, 0, -a.spread)
   rig.legL.mid.rotation.set(a.kneeL, 0, 0)

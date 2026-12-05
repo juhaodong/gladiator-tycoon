@@ -26,32 +26,65 @@ function attackKind(w: WeaponType): ActionKind {
   return w === 'Arrow' ? 'shoot' : w === 'Spire' ? 'throw' : 'strike'
 }
 
-/** 工坊里的动作都循环播放，节奏放慢一点方便看清 */
+/** 每个动作循环一次的秒数。节奏比实战慢一点，方便看清 */
+const CYCLE: Record<Anim, number> = {
+  idle: 4,
+  walk: 0.9,
+  attack: 1.6,
+  hit: 1.4,
+  unsteady: 2.4,
+  down: 3,
+  death: 3.5,
+}
+
+/** 工坊里的动作循环播放；time 是秒 */
 function loopPose(anim: Anim, weapon: WeaponType, time: number): PoseState {
   const s: PoseState = { ...IDLE_POSE, time }
+  const cyc = CYCLE[anim]
+  const local = time % cyc
   switch (anim) {
     case 'walk':
-      return { ...s, walk: 1, stride: time * 7 }
-    case 'attack': {
-      const cycle = 1.6
+      return { ...s, walk: 1, stride: (local / cyc) * Math.PI * 2 }
+    case 'attack':
       return {
         ...s,
         action: attackKind(weapon),
-        actionT: (time % cycle) / (weapon === 'Arrow' ? 1.2 : 0.8),
-        swingDir: Math.floor(time / cycle) % 2 ? -1 : 1,
+        actionT: local / (weapon === 'Arrow' ? 1.2 : 0.8),
+        swingDir: Math.floor(time / cyc) % 2 ? -1 : 1,
       }
+    case 'hit': {
+      const hitT = local / 0.6
+      return { ...s, hitT, flash: 1 - clamp01(hitT * 2.5) }
     }
-    case 'hit':
-      return { ...s, hitT: (time % 1.4) / 0.6 }
     case 'unsteady':
       return { ...s, unsteady: 1 }
     case 'down':
-      return { ...s, down: clamp01((time % 3) / 0.7) }
-    case 'death':
-      return { ...s, dead: clamp01((time % 3.5) / 0.9) }
+      return { ...s, down: clamp01(local / 0.7) }
+    case 'death': {
+      const dead = clamp01(local / 0.9)
+      return {
+        ...s,
+        dead,
+        flash: 1 - clamp01(local * 4),
+        fade: clamp01((local - 1.6) / 1.2) * 0.45,
+      }
+    }
     default:
       return s
   }
+}
+
+/** 地址栏参数：?weapon=Long&anim=attack&t=0.3&view=side —— 截图、对比时把画面钉住 */
+function param(name: string): string | null {
+  return new URLSearchParams(window.location.search).get(name)
+}
+
+type View = 'q' | 'front' | 'side'
+const VIEWS: View[] = ['q', 'front', 'side']
+const SINGLE_CAM: Record<View, [number, number, number]> = {
+  q: [1.4, 1.6, 3.1],
+  front: [0, 1.5, 3.8],
+  side: [3.6, 1.5, 0.2],
 }
 
 function Ground() {
@@ -108,13 +141,32 @@ export default function WorkshopPage() {
   const quality = useGraphicsStore((s) => s.quality)
   const setQuality = useGraphicsStore((s) => s.setQuality)
 
-  const [mode, setMode] = useState<'single' | 'lineup'>('single')
-  const [seed, setSeed] = useState(7)
-  const [culture, setCulture] = useState<string>(CULTURES[0].name)
-  const [weapon, setWeapon] = useState<WeaponType>('Shield')
-  const [rare, setRare] = useState<RareType>('天才')
-  const [female, setFemale] = useState(false)
-  const [anim, setAnim] = useState<Anim>('idle')
+  const [mode, setMode] = useState<'single' | 'lineup'>(() =>
+    param('mode') === 'lineup' ? 'lineup' : 'single',
+  )
+  const [seed, setSeed] = useState(() => Number(param('seed') ?? 7))
+  const [culture, setCulture] = useState<string>(() => param('culture') ?? CULTURES[0].name)
+  const [weapon, setWeapon] = useState<WeaponType>(
+    () => WEAPONS.find((w) => w.type === param('weapon'))?.type ?? 'Shield',
+  )
+  const [rare, setRare] = useState<RareType>(
+    () => RARES.find((r) => r.type === param('rare'))?.type ?? '天才',
+  )
+  const [female, setFemale] = useState(() => param('female') === '1')
+  const [anim, setAnim] = useState<Anim>(() => {
+    const a = param('anim') as Anim | null
+    return a && ANIMS.includes(a) ? a : 'idle'
+  })
+  const [view, setView] = useState<View>(() => {
+    const v = param('view') as View | null
+    return v && VIEWS.includes(v) ? v : 'q'
+  })
+  /** 逐帧：null = 循环播放；0~1 = 钉在这一个循环里的这个位置 */
+  const [scrub, setScrub] = useState<number | null>(() => {
+    const t = param('t')
+    return t === null ? null : clamp01(Number(t))
+  })
+  const timeOf = (time: number) => (scrub === null ? time : scrub * CYCLE[anim])
 
   const single = useMemo(
     () => sampleLook({ seed, culture, rare, female }),
@@ -133,17 +185,16 @@ export default function WorkshopPage() {
     [seed],
   )
 
-  const singleCam: [number, number, number] = [1.6, 1.7, 3.6]
   const lineupCam: [number, number, number] = [0, 3.4, 7.5]
 
   return (
     <main className="flex h-dvh flex-col bg-sand-950 text-parchment-100 lg:flex-row">
       <div className="relative min-h-0 flex-1">
         <SceneCanvas
-          key={mode}
+          key={`${mode}-${view}`}
           quality={quality}
-          camera={mode === 'single' ? singleCam : lineupCam}
-          target={[0, 0.9, 0]}
+          camera={mode === 'single' ? SINGLE_CAM[view] : lineupCam}
+          target={[0, mode === 'single' ? 1.0 : 0.9, 0]}
           maxDistance={mode === 'single' ? 7 : 16}
         >
           <Ground />
@@ -151,7 +202,7 @@ export default function WorkshopPage() {
             <FighterModel
               look={single}
               weapon={weapon}
-              poseAt={(time) => loopPose(anim, weapon, time)}
+              poseAt={(time) => loopPose(anim, weapon, timeOf(time))}
             />
           ) : (
             lineup.map((f, i) => (
@@ -161,14 +212,14 @@ export default function WorkshopPage() {
                 weapon={f.weapon}
                 // 两排：前排 4 个、后排 3 个，手机竖屏也装得下
                 position={i < 4 ? [(i - 1.5) * 1.25, 0, 0.7] : [(i - 5) * 1.25, 0, -0.9]}
-                poseAt={(time) => loopPose(anim, f.weapon, time + i * 0.23)}
+                poseAt={(time) => loopPose(anim, f.weapon, timeOf(time) + i * 0.23)}
               />
             ))
           )}
         </SceneCanvas>
         <div className="pointer-events-none absolute inset-x-0 top-0 p-3">
           <h1 className="font-serif text-lg text-parchment-50">{t('workshop.title')}</h1>
-          <p className="text-xs text-ink-300">{t('workshop.subtitle')}</p>
+          <p className="hidden text-xs text-ink-300 sm:block">{t('workshop.subtitle')}</p>
         </div>
       </div>
 
@@ -193,8 +244,31 @@ export default function WorkshopPage() {
           ))}
         </Row>
 
+        <Row label={t('workshop.scrub')}>
+          <Chip active={scrub === null} onClick={() => setScrub(null)}>
+            {t('workshop.play')}
+          </Chip>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={scrub ?? 0}
+            onChange={(e) => setScrub(Number(e.target.value))}
+            aria-label={t('workshop.scrub')}
+            className="min-h-10 flex-1 accent-bronze-400"
+          />
+        </Row>
+
         {mode === 'single' && (
           <>
+            <Row label={t('workshop.view')}>
+              {VIEWS.map((v) => (
+                <Chip key={v} active={view === v} onClick={() => setView(v)}>
+                  {t(`workshop.views.${v}`)}
+                </Chip>
+              ))}
+            </Row>
             <Row label={t('workshop.weapon')}>
               {WEAPONS.map((w) => (
                 <Chip key={w.type} active={weapon === w.type} onClick={() => setWeapon(w.type)}>
