@@ -44,6 +44,8 @@ export interface FighterMaterials {
 
 /** 一个斗士独占的一套材质（受击泛红、死后淡出只影响他一个人） */
 export function fighterMaterials(): FighterMaterials {
+  // 受击闪白：rgb = 颜色 × 强度，直接加在最后的颜色上（卡通着色把 emissive 吃掉了，所以自己加）
+  const flash = { value: new THREE.Vector3() }
   const body = new THREE.MeshToonMaterial({
     vertexColors: true,
     gradientMap: toonRamp(),
@@ -52,20 +54,23 @@ export function fighterMaterials(): FighterMaterials {
   body.onBeforeCompile = (shader) => {
     shader.uniforms.uRim = { value: RIM_COLOR }
     shader.uniforms.uSil = SILHOUETTE
+    shader.uniforms.uFlash = flash
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float aMetal;\nvarying float vMetal;',
+        '#include <common>\nattribute float aMetal;\nattribute vec3 aAxis;\nvarying float vMetal;\nvarying vec3 vAxis;',
       )
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMetal = aMetal;')
+      .replace('#include <skinnormal_vertex>', SKIN_AXIS)
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform vec3 uRim;\nuniform float uSil;\nvarying float vMetal;',
+        '#include <common>\nuniform vec3 uRim;\nuniform float uSil;\nuniform vec3 uFlash;\nvarying float vMetal;\nvarying vec3 vAxis;',
       )
       .replace('#include <opaque_fragment>', TOON_FRAGMENT + '\n#include <opaque_fragment>')
   }
-  body.customProgramCacheKey = () => 'gt-toon-2'
+  body.userData.flash = flash
+  body.customProgramCacheKey = () => 'gt-toon-3'
 
   const outline = new THREE.ShaderMaterial({
     vertexColors: true,
@@ -113,8 +118,12 @@ const TOON_FRAGMENT = /* glsl */ `
     vec3 spec = vMetal < 1.5 ? vec3(0.79, 0.85, 0.91)
       : vMetal < 2.5 ? vec3(1.0, 0.69, 0.25)
       : vec3(1.0, 0.87, 0.43);
+    // 各向异性的硬高光：沿零件的长轴拉成一条（圆柱是竖条、盔顶是一道弧），不是一个圆点
     vec3 H = normalize(L + V);
-    float sp = smoothstep(0.975, 0.985, dot(N, H)) * litT;
+    vec3 A = normalize(vAxis + vec3(1e-4));
+    vec3 Np = normalize(N - dot(N, A) * A + vec3(1e-4));
+    vec3 Hp = normalize(H - dot(H, A) * A + vec3(1e-4));
+    float sp = smoothstep(0.965, 0.985, dot(Np, Hp)) * smoothstep(0.55, 0.8, dot(N, H)) * litT;
     col = mix(col, spec, sp * 0.85);
     if (vMetal > 3.5) col = base * 1.6; // 众神化身的发光纹：亮过阈值，Bloom 会让它泛光
   }
@@ -123,8 +132,19 @@ const TOON_FRAGMENT = /* glsl */ `
   float line = smoothstep(0.5, 0.62, fr);
   float back = 1.0 - smoothstep(-0.1, 0.25, dl);
   col += uRim * 0.35 * line * back;
+  col += uFlash;
   outgoingLight = mix(col, vec3(0.0), uSil);
 }
+`
+
+// 零件长轴跟着骨骼转到视空间（片元里用它把高光拉长）
+const SKIN_AXIS = /* glsl */ `
+#include <skinnormal_vertex>
+vec3 axisObj = aAxis;
+#ifdef USE_SKINNING
+  axisObj = (skinMatrix * vec4(aAxis, 0.0)).xyz;
+#endif
+vAxis = normalize(normalMatrix * axisObj);
 `
 
 const OUTLINE_VERTEX = /* glsl */ `

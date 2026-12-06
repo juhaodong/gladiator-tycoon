@@ -240,17 +240,19 @@ const STYLE: Record<WeaponType, Style> = {
     look: 0.12,
     twirl: 0.05,
   },
-  // 弓手：放松，弓垂在身侧，头转得最勤 —— 在找目标
+  // 弓手：半侧身，持弓的左臂往外下方伸直，整张弓落在身体轮廓外面（剪影里看得到弓和弦）；
+  // 右手垂在腰间箭囊旁
   Arrow: {
     base: {
-      shL: [-0.35, 0, 0.2],
-      elL: -0.4,
-      shR: [-0.2, 0, -0.15],
-      elR: -0.7,
+      shL: [-1.465, -0.399, -1.304],
+      elL: -0.05,
+      shR: [0.15, 0, 0.12],
+      elR: -0.45,
       spineX: 0.04,
-      drop: 0.04,
-      footL: 0.12,
-      footR: -0.1,
+      spineY: 0.2,
+      drop: 0.06,
+      footL: 0.16,
+      footR: -0.14,
     },
     bounce: 0.006,
     bounceHz: 0.8,
@@ -685,15 +687,14 @@ function setArm(arm: Rig['armL'], sh: V3, el: number, wr: number): void {
   arm.end.rotation.set(wr, 0, 0)
 }
 
-const FLASH = new THREE.Color('#ff2a10')
-const BLACK = new THREE.Color(0, 0, 0)
-
 /** 受击泛红、死者淡出 —— 改的是这个斗士独占的材质，值没变就不碰 */
 function applyTint(rig: Rig, flash: number, fade: number): void {
   const { body, outline } = rig.materials
   if (rig.tint.flash !== flash) {
-    body.emissive.copy(BLACK).lerp(FLASH, flash)
-    body.emissiveIntensity = flash * 0.55
+    // 闪白（略偏暖），卡通着色里直接加在最后的颜色上
+    ;(body.userData.flash as { value: THREE.Vector3 }).value
+      .set(1, 0.92, 0.85)
+      .multiplyScalar(flash * 0.7)
     rig.tint.flash = flash
   }
   if (rig.tint.fade !== fade) {

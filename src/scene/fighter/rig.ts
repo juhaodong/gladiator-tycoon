@@ -30,6 +30,7 @@ import {
   hull,
   joint,
   limb,
+  loft,
   mane,
   Mats,
   metalCode,
@@ -104,66 +105,84 @@ export interface Rig {
 export const TEAM_COLOR = { blue: '#2F5FA8', red: '#A3242A' } as const
 
 /**
- * 躯干的块面（倒三角：胸大肌、背阔肌是平面，不是车床圆筒）。
- * 衣服、背心、胸甲都是同一组点往外撑一圈、截一段高度再包一次 —— 永远贴身。
+ * 躯干：分层截面 → 竖向、环向都用 Catmull-Rom 插成光滑曲面（平滑法线，没有硬折边）。
+ * 倒三角、胸大肌的鼓、背阔肌的撑开全靠截面的起伏来做。
+ * 衣服、背心、胸甲是同一个曲面往外撑一圈、截一段高度 —— 永远贴身。
+ * 层：[高度, 半宽(×肩宽或腰宽), 前沿 z(×B), 后沿 z(×B)]
  */
-function torsoPts(sx: number, waistX: number, B: number): [number, number, number][] {
-  return mirrorPts([
-    // 腰
-    [waistX, 0.0, 0.13 * B],
-    [waistX, 0.0, -0.12 * B],
-    // 腹
-    [waistX * 1.02, 0.18, 0.16 * B],
-    [waistX * 1.05, 0.18, -0.13 * B],
-    // 胸下沿：胸大肌的下边，最靠前
-    [sx * 0.62, 0.32, 0.2 * B],
-    [0, 0.31, 0.19 * B],
-    // 腋下：背阔肌撑开
-    [sx * 0.86, 0.36, 0.11 * B],
-    [sx * 0.9, 0.36, -0.14 * B],
-    // 胸上沿：肩头留给三角肌去撑，躯干在这里收圆
-    [sx * 0.7, 0.47, 0.14 * B],
-    [sx * 0.74, 0.47, -0.12 * B],
-    // 斜方肌收到脖子
-    [sx * 0.45, 0.57, 0.05],
-    [sx * 0.45, 0.57, -0.09],
-    [0.1, 0.63, 0.04],
-    [0.1, 0.63, -0.08],
-  ])
-}
-
-/** 衣服用的躯干分层截面：[高度, 半宽(×肩宽或腰宽), 前沿 z(×B), 后沿 z(×B)] */
 const TORSO_LAYERS: [number, (sx: number, wx: number) => number, number, number][] = [
-  [0, (_s, w) => w, 0.14, -0.125],
-  [0.18, (_s, w) => w * 1.05, 0.17, -0.135],
-  [0.31, (s) => s * 0.8, 0.225, -0.145],
-  [0.36, (s) => s * 0.9, 0.2, -0.145],
-  [0.47, (s) => s * 0.74, 0.15, -0.125],
-  [0.57, (s) => s * 0.47, 0.06, -0.09],
-  [0.63, () => 0.1, 0.045, -0.08],
+  [0, (_s, w) => w, 0.13, -0.12],
+  [0.18, (_s, w) => w * 1.04, 0.16, -0.13],
+  [0.31, (s) => s * 0.78, 0.21, -0.14],
+  [0.37, (s) => s * 0.88, 0.19, -0.14],
+  [0.47, (s) => s * 0.72, 0.14, -0.12],
+  [0.57, (s) => s * 0.46, 0.06, -0.09],
+  [0.63, () => 0.1, 0.04, -0.08],
 ]
 
-/** 某个高度上的躯干截面：圆角的多边形，层与层之间线性插值 */
-function torsoSection(y: number, sx: number, wx: number, B: number): [number, number, number][] {
-  const L = TORSO_LAYERS
-  let i = 0
-  while (i < L.length - 2 && y > L[i + 1][0]) i++
-  const [y0, fx0, f0, b0] = L[i]
-  const [y1, fx1, f1, b1] = L[i + 1]
-  const t = Math.min(1, Math.max(0, (y - y0) / (y1 - y0)))
-  const x = fx0(sx, wx) + (fx1(sx, wx) - fx0(sx, wx)) * t
-  const zf = (f0 + (f1 - f0) * t) * B
-  const zb = (b0 + (b1 - b0) * t) * B
+/** 一层的截面：12 个点按角度绕一圈（前中 → 右 → 后中 → 左） */
+function torsoRing(x: number, zf: number, zb: number, y: number): THREE.Vector3[] {
   const zc = (zf + zb) / 2
-  return mirrorPts([
-    [0, y, zf],
-    [0.6 * x, y, zf * 0.98],
-    [0.9 * x, y, zf * 0.75 + zc * 0.25],
-    [x, y, zc],
-    [0.9 * x, y, zb * 0.75 + zc * 0.25],
-    [0.6 * x, y, zb * 0.98],
-    [0, y, zb],
-  ])
+  const right: [number, number][] = [
+    [0.55 * x, zf * 0.97],
+    [0.88 * x, zf * 0.72 + zc * 0.28],
+    [x, zc],
+    [0.88 * x, zb * 0.72 + zc * 0.28],
+    [0.55 * x, zb * 0.97],
+  ]
+  const pts: [number, number][] = [
+    [0, zf],
+    ...right,
+    [0, zb],
+    ...right.reverse().map(([a, z]) => [-a, z] as [number, number]),
+  ]
+  return pts.map(([px, pz]) => new THREE.Vector3(px, y, pz))
+}
+
+function torsoSurface(sx: number, wx: number, B: number) {
+  const layers = TORSO_LAYERS.map(([y, fx, f, b]) => torsoRing(fx(sx, wx), f * B, b * B, y))
+  // 每个角度一条竖向曲线，密采样后按高度查
+  const dense = layers[0].map((_, j) => {
+    const c = new THREE.CatmullRomCurve3(
+      layers.map((l) => l[j]),
+      false,
+      'centripetal',
+    )
+    return c.getPoints(60)
+  })
+  const ringAt = (y: number): THREE.Vector3[] =>
+    dense.map((col) => {
+      for (let k = 0; k < col.length - 1; k++) {
+        const a = col[k]
+        const b = col[k + 1]
+        if ((y >= a.y && y <= b.y) || k === col.length - 2) {
+          const t = b.y === a.y ? 0 : Math.min(1, Math.max(0, (y - a.y) / (b.y - a.y)))
+          return a.clone().lerp(b, t)
+        }
+      }
+      return col[col.length - 1].clone()
+    })
+  return (grow: number, yMin: number, yMax: number, zGrow = grow) => {
+    const nY = Math.max(2, Math.round((yMax - yMin) / 0.075))
+    const rings: THREE.Vector3[][] = []
+    for (let i = 0; i <= nY; i++) {
+      const y = yMin + ((yMax - yMin) * i) / nY
+      const ring = new THREE.CatmullRomCurve3(ringAt(y), true, 'centripetal')
+        .getPoints(14)
+        .slice(0, 14)
+      rings.push(
+        ring.map(
+          (p) =>
+            new THREE.Vector3(
+              p.x * grow,
+              y,
+              p.z * zGrow + (p.z > 0 ? 0.003 : -0.003) * (grow > 1 ? 1 : 0),
+            ),
+        ),
+      )
+    }
+    return loft(rings)
+  }
 }
 
 export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
@@ -272,8 +291,8 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
   // ── 躯干 ──
   const spine = joint(hips, 'spine', [0, 0.06, 0])
   const sx = shoulderX
-  const tPts = torsoPts(sx, waistX, B)
-  part(spine, hull(tPts), skin)
+  const torso = torsoSurface(sx, waistX, B)
+  part(spine, torso(1, 0, 0.63), skin).userData.torso = true
   if (F && gear !== 'murmillo' && gear !== 'thraex') {
     // 女性：束胸（各流派的上衣会再盖一层）
     part(spine, cyl(sx * 0.8, waistX * 1.05, 0.2, 10), km.cloth, {
@@ -388,15 +407,13 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
       fore: foreLen,
       footH,
     },
-    torso: (grow, yMin, yMax, zGrow = grow) => {
-      const ys = [yMin, ...TORSO_LAYERS.map((l) => l[0]).filter((y) => y > yMin && y < yMax), yMax]
-      return hull(
-        ys.flatMap((y) =>
-          torsoSection(y, sx, waistX, B).map(
-            ([x, yy, z]) => [x * grow, yy, z * zGrow] as [number, number, number],
-          ),
-        ),
-      )
+    torso,
+    coverTorso: (yMax) => {
+      // 衣服盖住了下面一整段：光肉只留领口以上（省面数，也不会从衣服里戳出来）
+      const m = spine.children.find((c) => c.userData.torso) as THREE.Mesh | undefined
+      if (!m) return
+      m.geometry.dispose()
+      m.geometry = torso(1, Math.max(0, yMax - 0.06), 0.63)
     },
     pelvis: (grow, extraDrop) =>
       hull(pelvisPts.map(([x, y, z]) => [x * grow, y < 0 ? y - extraDrop : y + 0.01, z * grow])),
@@ -484,6 +501,12 @@ function bake(rig: Rig): void {
     }
     g.setAttribute('color', new THREE.BufferAttribute(color, 3))
     g.setAttribute('aMetal', new THREE.BufferAttribute(metal, 1))
+    // 零件的长轴（自己的 +Y）在模型坐标里的方向：金属高光沿它拉长
+    m4.multiplyMatrices(rootInv, mesh.matrixWorld)
+    const ax = new THREE.Vector3(0, 1, 0).transformDirection(m4)
+    const axis = new Float32Array(n * 3)
+    for (let i = 0; i < n; i++) axis.set([ax.x, ax.y, ax.z], i * 3)
+    g.setAttribute('aAxis', new THREE.BufferAttribute(axis, 3))
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIdx, 4))
     g.setAttribute('skinWeight', new THREE.BufferAttribute(skinW, 4))
     m4.multiplyMatrices(rootInv, mesh.matrixWorld)
@@ -544,11 +567,11 @@ function buildFace(head: THREE.Group, ctx: KitCtx): void {
   const eyeShade = mats.get(mix(look.skin, '#1a0c06', 0.62), 'skin')
   // 眼睛 = 眉骨下的一道暗影（深肤色，不是黑色贴片）+ 一个小高光点：远看是「眼神」
   for (const sx of [-1, 1]) {
-    part(head, new THREE.SphereGeometry(0.026, 7, 4), eyeShade, {
+    part(head, new THREE.SphereGeometry(0.026, 6, 3), eyeShade, {
       p: [sx * 0.04, cy + 0.017, z - 0.014],
       s: [1.15, 0.5, 0.5],
     })
-    part(head, new THREE.SphereGeometry(0.0035, 4, 3), glint, {
+    part(head, new THREE.SphereGeometry(0.0035, 3, 2), glint, {
       p: [sx * 0.038, cy + 0.018, z - 0.004],
     })
     // 眉毛：嵌在眉骨上，内低外高，皱着
@@ -612,7 +635,7 @@ function buildHead(head: THREE.Group, ctx: KitCtx): void {
   // 头：平滑的椭球，下巴略收
   // 戴面罩的头整个包在盔里，少几刀就够
   const visored = VISORED.includes(gear)
-  part(head, new THREE.SphereGeometry(R, visored ? 8 : 10, visored ? 6 : 8), m.skin, {
+  part(head, new THREE.SphereGeometry(R, visored ? 8 : 10, visored ? 6 : 7), m.skin, {
     p: [0, cy, 0],
     s: [look.female ? 0.9 : 0.95, 1.12, 1.02],
   })

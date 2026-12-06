@@ -113,8 +113,8 @@ export function kitMats(mats: Mats, look: FighterLook, teamHex: string): KitMats
     iron: mats.get(METAL.iron, 'metal'),
     padding: mats.get('#8C7A5C', 'cloth'),
     linen: mats.get('#BBA97E', 'cloth'),
-    fur: mats.get('#4E3826', 'cloth'),
-    furTip: mats.get('#7E6244', 'cloth'),
+    fur: mats.get('#7A6A58', 'cloth'),
+    furTip: mats.get('#968671', 'cloth'),
     rope: mats.get('#8A7048', 'leather'),
     bone: mats.get('#D8C9A0', 'matte'),
     wood: mats.get(PALETTE.wood),
@@ -143,8 +143,10 @@ export interface KitCtx {
     fore: number
     footH: number
   }
-  /** 躯干块面往外撑 grow 倍、截 [yMin, yMax] 一段：上衣、背心、胸甲 */
+  /** 躯干曲面往外撑 grow 倍、截 [yMin, yMax] 一段：上衣、背心、胸甲 */
   torso(grow: number, yMin: number, yMax: number, zGrow?: number): THREE.BufferGeometry
+  /** 衣服从腰盖到 yMax：光肉躯干只留上面一截 */
+  coverTorso(yMax: number): void
   /** 骨盆块面往外撑、下沿再往下拖 extraDrop：短裤、短裙 */
   pelvis(grow: number, extraDrop: number): THREE.BufferGeometry
 }
@@ -329,6 +331,7 @@ function cape(ctx: KitCtx) {
 /** 众神化身的肌肉胸甲：抛光黄金壳 + 两块胸大肌 + 一道发光纹 */
 function cuirass(ctx: KitCtx) {
   const { sx, waistX, B } = ctx.dims
+  ctx.coverTorso(0.5)
   const shell: [number, number][] = [
     [waistX * 1.42, 0.0],
     [waistX * 1.1, 0.06],
@@ -387,6 +390,7 @@ export function buildKit(ctx: KitCtx): void {
       // 阵营色短上衣；双腿绗缝绑腿 + 一直包到大腿的高护胫；持剑臂护臂
       if (tier === 3) cuirass(ctx)
       else part(spine, ctx.torso(1.05, 0, 0.47), m.cloth)
+      ctx.coverTorso(0.47)
       belt(ctx, m.leather, 0.08, m.metal)
       flap(ctx, m.cloth, 0.22)
       patches(ctx, [{ parent: spine, p: [-0.08 * B, 0.22, 0.17 * B] }])
@@ -418,49 +422,19 @@ export function buildKit(ctx: KitCtx): void {
     }
     case 'barbarian': {
       // 毛皮披肩把肩线撑成一倍宽；粗绳腰带、绑腿长裤、阵营色战纹
-      // 披肩：领口一圈 → 肩上撑开一倍宽 → 背后和两侧垂下来，前胸敞开
-      const ring = (r: number, rz: number, y: number, n: number, from = 0, to = 1) =>
-        Array.from({ length: n }, (_, i) => {
-          const a = (from + ((to - from) * i) / (n - 1)) * Math.PI * 2
-          return [Math.sin(a) * r, y, Math.cos(a) * rz] as [number, number, number]
-        })
-      part(
-        spine,
-        hull([
-          ...ring(0.18, 0.16, 0.72, 10),
-          ...ring(sx * 1.8, 0.28 * B, 0.58, 14),
-          ...ring(sx * 1.6, 0.27 * B, 0.48, 14, 0.12, 0.88),
-          ...ring(sx * 1.3, 0.24 * B, 0.26, 10, 0.3, 0.7),
-        ]),
-        m.fur,
-      )
-      // 毛边：一圈往下、往外翘的毛簇
-      const tuft = new THREE.ConeGeometry(0.045, 0.14, 4)
-      for (let i = 0; i < 18; i++) {
-        const a = (i / 18) * Math.PI * 2
-        // 前胸那一段的毛边挂在领口下沿；两侧和背后的挂得更低
-        const front = Math.cos(a) > 0.75 ? 1 : 0
-        const back = Math.cos(a) < 0 ? -Math.cos(a) : 0
-        const rx = front ? sx * 1.0 : sx * (1.62 - back * 0.25)
-        const x = Math.sin(a) * rx
-        const z = Math.cos(a) * 0.27 * B
-        const t = part(spine, tuft.clone(), i % 2 ? m.furTip : m.fur, {
-          p: [x, front ? 0.53 : 0.44 - back * 0.18, z],
-          r: [Math.PI + Math.cos(a) * 0.35, 0, -Math.sin(a) * 0.35],
-        })
-        t.scale.set(1.2, 1, 0.8)
-      }
-      // 肩头往上支棱的几簇
+      // 毛皮披肩：几团圆滚滚、大小不一的毛团挤在肩上，往下垂、盖住肩头
+      const blob = (
+        p: [number, number, number],
+        r: number,
+        sc: [number, number, number],
+        mat: THREE.Material,
+      ) => part(spine, new THREE.SphereGeometry(r, 9, 6), mat, { p, s: sc })
       for (const s of [-1, 1]) {
-        for (let k = 0; k < 3; k++) {
-          part(spine, tuft.clone(), m.furTip, {
-            p: [s * (sx * 0.95 + k * 0.17), 0.67 - k * 0.04, -0.04 + k * 0.03],
-            r: [0, 0, -s * (0.5 + k * 0.35)],
-            s: [1.1, 0.9, 1],
-          })
-        }
+        blob([s * sx * 0.98, 0.55, 0.0], 0.17 * B, [1.15, 0.85, 1.1], m.fur)
+        blob([s * sx * 0.5, 0.62, -0.08], 0.15 * B, [1.1, 0.8, 1.0], m.furTip)
+        blob([s * 0.13, 0.64, 0.1 * B], 0.085, [1, 0.8, 0.9], m.furTip)
       }
-      tuft.dispose()
+      blob([0, 0.5, -0.16 * B], 0.17 * B, [1.5, 1.05, 0.75], m.fur)
       // 扣在胸前的骨扣 / 金属扣
       part(spine, new THREE.SphereGeometry(0.04, 8, 6), tier >= 1 ? m.metal : m.bone, {
         p: [0, 0.55, 0.2 * B],
@@ -504,6 +478,7 @@ export function buildKit(ctx: KitCtx): void {
       // 亚麻胸甲 + 阵营色垂片；绗缝长裤 + 短护胫；持枪臂绗缝护臂，左臂一面小圆盾（装饰）
       if (tier === 3) cuirass(ctx)
       else part(spine, ctx.torso(1.06, 0, 0.5), m.linen)
+      ctx.coverTorso(0.5)
       // 肩甲：两片盖在肩头的亚麻板
       for (const s of [-1, 1]) {
         const arm = s < 0 ? rig.armL : rig.armR
@@ -545,7 +520,7 @@ export function buildKit(ctx: KitCtx): void {
       // 小圆盾（parma）：凸面朝左外侧，阵营色盾面、金属包边和盾心
       const parma = joint(rig.armL.mid, 'parma', [-0.08, -dims.fore * 0.5, 0])
       parma.rotation.set(0, 0, Math.PI / 2)
-      part(parma, cap(0.19, 0.5, 8), m.cloth, { s: [1, 0.3, 1] })
+      part(parma, cap(0.19, 0.5, 7), m.cloth, { s: [1, 0.3, 1] })
       part(parma, new THREE.TorusGeometry(0.19, 0.014, 4, 10), m.metal, {
         r: [Math.PI / 2, 0, 0],
       })
@@ -556,6 +531,7 @@ export function buildKit(ctx: KitCtx): void {
     case 'veles': {
       // 短束腰外衣（阵营色）+ 斜挎皮带；赤脚绑凉鞋；最轻
       part(spine, ctx.torso(1.05, 0, 0.47), m.cloth)
+      ctx.coverTorso(0.47)
       part(hips, ctx.pelvis(1.1, 0.12), m.cloth)
       // 外衣下摆的镶边
       part(hips, cyl(dims.hipX * 1.3, dims.hipX * 1.38, 0.035, 10), m.trim, {
@@ -592,6 +568,7 @@ export function buildKit(ctx: KitCtx): void {
         const y1 = y0 + 0.46 / rows + 0.025
         part(spine, ctx.torso(1.045 + (rows - i) * 0.004, y0, y1), scale)
       }
+      ctx.coverTorso(0.46)
       // 阵营色长袖 + 长裤，皮靴
       for (const arm of [rig.armL, rig.armR]) {
         sleeve(arm.root, dims.upper, UPPER(B), m.cloth, 1.12, 0.06)
@@ -665,34 +642,37 @@ function helmetBands(ctx: KitCtx, head: THREE.Object3D) {
   }
 }
 
-/** 网格面罩：一块深色弧面罩住整张脸，上面压着金属的横竖条 —— 远看就是「格子脸」 */
-function visor(ctx: KitCtx, head: THREE.Object3D) {
-  const rr = R * 1.1
-  part(head, curvedBoard(rr, 2.0, 0.19, 0.008, 6), ctx.m.dark, { p: [0, CY - 0.03, rr - 0.012] })
+/**
+ * 面罩盔（鱼盔、色雷斯盔）：一整件 —— 盔体包住后脑和两颊，正面只在眼睛那一条开网格，
+ * 下面是连着盔体的护颊一直包到下巴。帽檐后宽前窄、往后下斜。
+ */
+function visorHelmet(ctx: KitCtx, head: THREE.Object3D, brimW: number) {
+  const { m } = ctx
+  // 盔体：比半球多包一截，一直盖到下颌
+  part(head, cap(R * 1.2, 0.64, 10), m.metal, { p: [0, CY + 0.02, -0.004], s: [1, 1.12, 1.08] })
+  // 眼睛那一条：深色底 + 金属横竖条，嵌在盔面上
+  const rr = R * 1.32
+  part(head, curvedBoard(rr, 1.5, 0.07, 0.006, 6), m.dark, { p: [0, CY + 0.012, rr - 0.004] })
   for (let i = -2; i <= 2; i++) {
-    const a = i * 0.32
-    part(head, new THREE.BoxGeometry(0.012, 0.2, 0.014), ctx.m.metal, {
-      p: [Math.sin(a) * (rr + 0.006), CY - 0.03, Math.cos(a) * (rr + 0.006) - 0.012],
+    const a = i * 0.28
+    part(head, new THREE.BoxGeometry(0.01, 0.075, 0.012), m.metal, {
+      p: [Math.sin(a) * (rr + 0.004), CY + 0.012, Math.cos(a) * (rr + 0.004) - 0.004],
       r: [0, a, 0],
     })
   }
-  for (const y of [-0.03, 0.03]) {
-    part(head, curvedBoard(rr + 0.004, 2.0, 0.012, 0.01, 6), ctx.m.metal, {
-      p: [0, CY - 0.03 + y, rr - 0.008],
-    })
-  }
-  // 面罩包边
-  part(head, curvedBoard(rr + 0.004, 2.1, 0.02, 0.012, 6), ctx.m.metal, {
-    p: [0, CY + 0.065, rr - 0.008],
+  part(head, curvedBoard(rr + 0.002, 1.5, 0.01, 0.01, 6), m.metal, {
+    p: [0, CY + 0.012, rr - 0.002],
   })
-}
-
-/** 宽帽檐：后面宽、前面窄，往下斜 */
-function brim(ctx: KitCtx, head: THREE.Object3D, w: number) {
-  part(head, cyl(R * w, R * w, 0.016, 14), ctx.m.metal, {
-    p: [0, CY + 0.07, -0.03],
-    r: [0.12, 0, 0],
-    s: [1.05, 1, 1.12],
+  // 护颊：从网格下沿包到下巴，和盔体连成一件
+  part(head, curvedBoard(R * 1.22, 2.6, 0.1, 0.014, 8), m.metal, {
+    p: [0, CY - 0.07, R * 1.22 - 0.012],
+    r: [-0.12, 0, 0],
+  })
+  // 帽檐：前沿刚过面罩，后面宽，往后下斜
+  part(head, cyl(R * brimW, R * brimW, 0.016, 12), m.metal, {
+    p: [0, CY + 0.06, -0.045],
+    r: [-0.12, 0, 0],
+    s: [1.0, 1, 1.12],
   })
 }
 
@@ -701,9 +681,7 @@ export function buildHelmet(head: THREE.Group, ctx: KitCtx): void {
   const big = tier >= 2 ? 1.25 : 1
   switch (ctx.gear) {
     case 'murmillo': {
-      dome(head, m.metal)
-      brim(ctx, head, 1.7)
-      visor(ctx, head)
+      visorHelmet(ctx, head, 1.75)
       helmetBands(ctx, head)
       // 鳍形盔冠：一道竖起的金属鳍从额头扫到后脑
       const H = 0.13 * big
@@ -737,9 +715,7 @@ export function buildHelmet(head: THREE.Group, ctx: KitCtx): void {
       break
     }
     case 'thraex': {
-      dome(head, m.metal)
-      brim(ctx, head, 1.5)
-      visor(ctx, head)
+      visorHelmet(ctx, head, 1.55)
       helmetBands(ctx, head)
       // 鹰首盔冠：从后脑升起、高高向前探的弯脖子 + 鹰头 + 下钩的尖喙
       const g = big
@@ -783,15 +759,21 @@ export function buildHelmet(head: THREE.Group, ctx: KitCtx): void {
           r: [0.1, s * 0.3, 0],
         })
       }
-      // 两侧插的长羽（阵营色）：张成一个 V
+      // 两侧插的羽毛（阵营色）：短、弯，向外、向后各倾 30°
       for (const s of [-1, 1]) {
         const f = joint(head, 'feather', [s * R * 1.05, CY + 0.09, -0.02])
-        f.rotation.set(-0.1, 0, -s * 0.32)
-        part(f, new THREE.SphereGeometry(1, 6, 5), m.cloth, {
-          p: [0, 0.15 * big, 0],
-          s: [0.022, 0.16 * big, 0.04],
-        })
-        part(f, cyl(0.014, 0.018, 0.05, 6), m.metal, { p: [0, 0.0, 0] })
+        f.rotation.set(-0.52, 0, -s * 0.52)
+        mane(
+          f,
+          [
+            [0, 0.0, 0],
+            [s * 0.012, 0.06 * big, -0.01],
+            [s * 0.035, 0.11 * big, -0.035],
+          ],
+          m.cloth,
+          { count: 3, r: 0.032, width: 0.55, taper: 0.4 },
+        )
+        part(f, cyl(0.014, 0.018, 0.04, 5), m.metal)
       }
       // 中间短冠
       const crest = joint(head, 'crest', [0, CY + 0.16, -0.01])
@@ -803,7 +785,7 @@ export function buildHelmet(head: THREE.Group, ctx: KitCtx): void {
           [0, 0.0, -0.1],
         ],
         m.trim,
-        { count: 6, r: 0.026, width: 0.7, taper: 0.4 },
+        { count: 5, r: 0.028, width: 0.7, taper: 0.4 },
       )
       break
     }
@@ -814,7 +796,7 @@ export function buildHelmet(head: THREE.Group, ctx: KitCtx): void {
       part(head, new THREE.ConeGeometry(0.11, 0.2 * big, 10), m.metal, {
         p: [0, CY + 0.2 + 0.05 * big, -0.015],
       })
-      part(head, new THREE.SphereGeometry(0.02, 6, 5), tier >= 2 ? m.trim : m.metal, {
+      part(head, new THREE.SphereGeometry(0.02, 5, 4), tier >= 2 ? m.trim : m.metal, {
         p: [0, CY + 0.3 + 0.12 * big, -0.015],
       })
       const rr = R * 1.25

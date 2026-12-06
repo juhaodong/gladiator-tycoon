@@ -138,7 +138,7 @@ export function mane(
   { count = 9, r = 0.03, width = 0.75, taper = 0.55 } = {},
 ): void {
   const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)))
-  const geo = new THREE.SphereGeometry(1, 6, 4)
+  const geo = new THREE.SphereGeometry(1, 5, 4)
   for (let i = 0; i < count; i++) {
     const u = count === 1 ? 0 : i / (count - 1)
     const p = curve.getPointAt(u)
@@ -170,5 +170,38 @@ export function curvedBoard(R: number, arc: number, h: number, thick: number, se
   // shape 在 XY 平面、沿 Z 拉伸：转成「截面在 XZ、高度沿 Y」，再把弧心挪到 (0,0,-R)
   g.rotateX(Math.PI / 2)
   g.translate(0, h / 2, -R)
+  return g
+}
+
+/** 把一圈圈等点数的环连成一个封口的曲面（躯干、衣服） */
+export function loft(rings: THREE.Vector3[][]): THREE.BufferGeometry {
+  const n = rings[0].length
+  const pos: number[] = []
+  const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) =>
+    pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
+  for (let i = 0; i < rings.length - 1; i++) {
+    const r0 = rings[i]
+    const r1 = rings[i + 1]
+    for (let j = 0; j < n; j++) {
+      const k = (j + 1) % n
+      tri(r0[j], r0[k], r1[j])
+      tri(r0[k], r1[k], r1[j])
+    }
+  }
+  // 两头用中心点扇形封口
+  for (const [ring, flip] of [
+    [rings[0], true],
+    [rings[rings.length - 1], false],
+  ] as const) {
+    const c = ring.reduce((acc, p) => acc.add(p), new THREE.Vector3()).divideScalar(n)
+    for (let j = 0; j < n; j++) {
+      const k = (j + 1) % n
+      if (flip) tri(c, ring[k], ring[j])
+      else tri(c, ring[j], ring[k])
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.computeVertexNormals()
   return g
 }
