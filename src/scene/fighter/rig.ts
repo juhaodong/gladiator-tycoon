@@ -30,6 +30,16 @@ export interface Limb {
   end: THREE.Group
 }
 
+export interface Spring {
+  node: THREE.Object3D
+  /** 静止角度（绕 X） */
+  rest: number
+  /** 甩动幅度系数：越大越飘 */
+  gain: number
+  angle: number
+  vel: number
+}
+
 export interface Rig {
   root: THREE.Group
   body: THREE.Group
@@ -48,6 +58,16 @@ export interface Rig {
   hipsY: number
   /** 手里拿着的那件（投枪出手后要藏起来）；徒手为空 */
   held?: THREE.Object3D
+  /** 个性：动作相位错开 + 精神头（0 沉稳 ~ 1 躁动），决定待机弹跳的幅度和快慢 */
+  phase: number
+  energy: number
+  /**
+   * 次级动作：盔缨、披风、长发。挂在一个枢轴上，跟着身体的运动弹簧式地甩。
+   * 纯装饰 —— 状态在这里，每帧由 pose.ts 推进。
+   */
+  springs: Spring[]
+  /** 上一帧头的位置（模型坐标），弹簧用来算速度 */
+  springState?: { time: number; y: number; z: number }
   /** 当前材质上的泛红 / 淡出值 —— 没变就不重写材质 */
   tint: { flash: number; fade: number }
 }
@@ -131,7 +151,8 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
 
   const B = look.bulk
   const F = look.female
-  const shoulderW = (F ? 0.2 : 0.235) * (0.92 + 0.08 * B)
+  // 英雄比例：宽肩、窄腰、大头、粗手大脚 —— 远景里一眼看出是个能打的
+  const shoulderW = (F ? 0.215 : 0.27) * (0.9 + 0.1 * B)
   const hipW = F ? 0.105 : 0.1
 
   const root = new THREE.Group()
@@ -188,16 +209,16 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
     }
     const foot = joint(knee, side < 0 ? 'footL' : 'footR', [0, -shinLen, 0])
     // 凉鞋
-    part(foot, new THREE.BoxGeometry(0.085, footH, 0.2), leather, { p: [0, -footH / 2, 0.045] })
+    part(foot, new THREE.BoxGeometry(0.1, footH, 0.23), leather, { p: [0, -footH / 2, 0.05] })
     part(foot, cyl(0.046, 0.05, 0.04), mats.get(PALETTE.leatherLight), { p: [0, 0.01, 0] })
     return { root: hip, mid: knee, end: foot }
   })
 
   // ── 躯干 ─────────────────────────────
   const spine = joint(hips, 'spine', [0, 0.08, 0])
-  part(spine, cyl(0.16 * B, 0.15 * B, 0.2, 7), skin, { p: [0, 0.09, 0], s: [1, 1, 0.72] })
+  part(spine, cyl(0.15 * B, 0.135 * B, 0.2, 7), skin, { p: [0, 0.09, 0], s: [1, 1, 0.72] })
   const chestTop = shoulderW * 0.92
-  part(spine, cyl(chestTop * B * 1.05, 0.162 * B, 0.3, 7), skin, {
+  part(spine, cyl(chestTop * B * 1.08, 0.15 * B, 0.3, 7), skin, {
     p: [0, 0.33, 0],
     s: [1, 1, 0.66],
   })
@@ -238,7 +259,10 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
   // ── 头 ─────────────────────────────
   part(spine, cyl(0.058 * B, 0.066 * B, 0.1), skin, { p: [0, 0.56, 0] })
   const head = joint(spine, 'head', [0, 0.6, 0])
-  buildHead(head, look, mats, { skin, skinShade, hair, cloth, bronze, iron, accent, dark })
+  // 头放大一圈：低多边形小人头大才有表情、才认得出是谁
+  const skull = joint(head, 'skull', [0, 0, 0])
+  skull.scale.setScalar(1.17)
+  buildHead(skull, look, mats, { skin, skinShade, hair, cloth, bronze, iron, accent, dark })
 
   // ── 手臂 ────────────────────────────
   const upperLen = 0.29
@@ -264,7 +288,7 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
       part(el, cyl(0.054 * B, 0.048 * B, 0.1, 7), leather, { p: [0, -foreLen * 0.75, 0] })
     }
     const hand = joint(el, side < 0 ? 'handL' : 'handR', [0, -foreLen, 0])
-    part(hand, new THREE.BoxGeometry(0.065, 0.09, 0.06), skin, { p: [0, -0.04, 0] })
+    part(hand, new THREE.BoxGeometry(0.08, 0.1, 0.075), skin, { p: [0, -0.045, 0] })
     return { root: sh, mid: el, end: hand }
   })
 
@@ -283,7 +307,16 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
     legLength,
     hipsY,
     tint: { flash: 0, fade: 0 },
+    phase: look.phase,
+    energy: look.energy,
+    springs: [],
   }
+  head.traverse((o) => {
+    if (o.name === 'crest') rig.springs.push({ node: o, rest: 0, gain: 0.6, angle: 0, vel: 0 })
+    if (o.name === 'hair') rig.springs.push({ node: o, rest: 0, gain: 0.6, angle: 0, vel: 0 })
+  })
+  const cape = spine.getObjectByName('cape')
+  if (cape) rig.springs.push({ node: cape, rest: 0, gain: 0.5, angle: 0, vel: 0 })
 
   buildWeapon(rig, weapon, {
     cloth,
@@ -360,14 +393,23 @@ function buildHead(head: THREE.Group, look: FighterLook, mats: Mats, m: HeadMats
     if (look.hairStyle === 'mohawk') {
       part(head, new THREE.BoxGeometry(0.035, 0.07, 0.24), m.hair, { p: [0, cy + 0.11, -0.01] })
     } else {
-      part(head, cap(R * 1.07, 0.52, 8), m.hair, { p: [0, cy + 0.008, -0.008], r: [-0.2, 0, 0] })
+      // 发帽的缩放跟头一致（头是拉长的二十面体），否则头皮会从头发里戳出来
+      part(head, cap(R * 1.09, 0.5, 9), m.hair, {
+        p: [0, cy + 0.012, -0.012],
+        r: [-0.25, 0, 0],
+        s: [1.0, 1.16, 1.06],
+      })
     }
   }
-  if (look.hairStyle === 'long') {
-    part(head, new THREE.BoxGeometry(0.2, 0.26, 0.05), m.hair, { p: [0, cy - 0.08, -0.09] })
-  } else if (look.hairStyle === 'braids') {
-    for (const sx of [-1, 1]) {
-      part(head, cyl(0.022, 0.016, 0.3, 5), m.hair, { p: [sx * 0.08, cy - 0.17, -0.06] })
+  // 长发、辫子挂在后脑一个枢轴上，跑动、挨打时会甩
+  if (look.hairStyle === 'long' || look.hairStyle === 'braids') {
+    const pivot = joint(head, 'hair', [0, cy + 0.04, -0.08])
+    if (look.hairStyle === 'long') {
+      part(pivot, new THREE.BoxGeometry(0.2, 0.28, 0.05), m.hair, { p: [0, -0.13, -0.01] })
+    } else {
+      for (const sx of [-1, 1]) {
+        part(pivot, cyl(0.024, 0.016, 0.32, 5), m.hair, { p: [sx * 0.08, -0.2, 0.02] })
+      }
     }
   } else if (look.hairStyle === 'bun' && !helmet && !hood) {
     part(head, new THREE.IcosahedronGeometry(0.05, 0), m.hair, { p: [0, cy + 0.08, -0.1] })
@@ -389,9 +431,16 @@ function buildHead(head: THREE.Group, look: FighterLook, mats: Mats, m: HeadMats
         })
       }
       const crestH = look.headgear === 'crested' ? 0.12 : 0.05
-      part(head, new THREE.BoxGeometry(0.035, crestH, 0.24), m.accent, {
-        p: [0, cy + R * 1.1 + crestH / 2, -0.01],
-      })
+      // 盔缨挂在盔顶，跟着头甩
+      const crest = joint(head, 'crest', [0, cy + R * 1.1, -0.01])
+      part(crest, new THREE.BoxGeometry(0.035, crestH, 0.24), m.accent, { p: [0, crestH / 2, 0] })
+      if (look.headgear === 'crested') {
+        // 后面拖一束马鬃
+        part(crest, new THREE.BoxGeometry(0.03, 0.16, 0.05), m.accent, {
+          p: [0, -0.02, -0.14],
+          r: [0.5, 0, 0],
+        })
+      }
       break
     }
     case 'horned':

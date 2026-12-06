@@ -1,12 +1,17 @@
 // 斗士的动画 —— 不做骨骼蒙皮，直接算每个关节的角度。
 //
-// 一帧的姿势 = 武器决定的「架势」
-//            + 走路（腿摆、手摆、骨盆起伏）
-//            + 当前动作的叠加（出手 / 放箭 / 投掷 / 受击）
-//            + 持续状态（失衡摇晃、被击倒、死亡）
+// 一帧的姿势由下往上叠：
+//   1. 架势      每种武器一套站法（拳手弹跳、盾手缩在盾后、枪手压低重心……）
+//   2. 待机的「活气」 呼吸、重心左右换、东张西望、武器尖小幅画圈；
+//                幅度和快慢由个人的「精神头」决定 —— 蛮族站不住，东方人稳如山
+//   3. 走路      腿用两段式 IK 踩在地上，骨盆起伏、手臂摆动
+//   4. 出手      每种武器一套关键帧：架势 → 蓄力 → 命中 → 过冲 → 收回。
+//                蓄力要夸张、命中前最快、命中后顿一下（hit-stop），整个人扑出去
+//   5. 受击 / 失衡 / 击倒 / 死亡
+//   6. 次级动作  盔缨、披风、长发用弹簧跟着甩
 //
-// 动作曲线沿用 2D 沙场里调好的那几条（蓄力 → 爆发 → 收势），手感一致。
-// 这个文件只算数，不读时钟：调用方把进度 t（0~1）传进来，回放和直播就完全一样。
+// 1~5 是纯函数：同样的 PoseState 永远摆出同样的关节角度（回放与直播一致）。
+// 6 是唯一带状态的部分，只影响装饰件，不影响任何可读信息。
 
 import * as THREE from 'three'
 
@@ -16,7 +21,7 @@ import type { Rig } from './rig'
 export type ActionKind = 'none' | 'strike' | 'shoot' | 'throw' | 'hit'
 
 export interface PoseState {
-  /** 呼吸相位（秒），让站着的人也在动 */
+  /** 时钟（秒）：驱动呼吸、弹跳这些不停的小动作 */
   time: number
   /** 0~1：走路的权重。0 = 站定，1 = 迈步 */
   walk: number
@@ -25,7 +30,7 @@ export interface PoseState {
   action: ActionKind
   /** 当前动作的进度 0~1；超出范围视为没有动作 */
   actionT: number
-  /** 挥砍方向 ±1：连续两刀不总往同一边抡 */
+  /** 挥砍方向 ±1：连续两下不总往同一边抡；拳手用它决定出左拳还是右拳 */
   swingDir: number
   /** 受击进度 0~1（和出手可以同时发生） */
   hitT: number
@@ -55,181 +60,615 @@ export const IDLE_POSE: PoseState = {
 }
 
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t))
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
-/** 近战出手：蓄力（-0.2）→ 爆发前冲（1）→ 慢慢收势（0） */
-export function strikeCurve(t: number): number {
+/** 受击：一顿，然后慢慢站回来（略带回弹） */
+function recoilCurve(t: number): number {
   if (t < 0 || t > 1) return 0
-  if (t < 0.22) return -0.2 * easeOut(t / 0.22)
-  if (t < 0.4) {
-    const k = (t - 0.22) / 0.18
-    return -0.2 + 1.2 * k * k
-  }
-  return 1 - easeOut((t - 0.4) / 0.6)
+  if (t < 0.1) return easeOut(t / 0.1)
+  const k = (t - 0.1) / 0.9
+  return (1 - easeOut(k)) * (1 + 0.25 * Math.sin(k * Math.PI * 2.5))
 }
 
-/** 放箭：拉弓（0→1 慢）然后松弦一下弹回 */
-function drawCurve(t: number): number {
-  if (t < 0 || t > 1) return 0
-  if (t < 0.55) return easeOut(t / 0.55)
-  if (t < 0.62) return 1 - (t - 0.55) / 0.07
-  return 0
-}
+type V3 = [number, number, number]
 
-/** 受击：一顿，然后慢慢站回来 */
-export function recoilCurve(t: number): number {
-  if (t < 0 || t > 1) return 0
-  if (t < 0.12) return easeOut(t / 0.12)
-  return 1 - easeOut((t - 0.12) / 0.88)
-}
-
+/** 一帧里所有可动的量 */
 interface Angles {
-  hipsY: number
-  hipsTwist: number
   spineX: number
   spineY: number
   spineZ: number
   headX: number
   headY: number
-  shL: [number, number, number]
-  shR: [number, number, number]
+  headZ: number
+  shL: V3
+  shR: V3
   elL: number
   elR: number
-  hipL: number
-  hipR: number
-  kneeL: number
-  kneeR: number
-  /** 双脚开立：髋关节外展 */
-  spread: number
-  /** 手腕前压：武器尖往前倒 */
   wrL: number
   wrR: number
+  /** 骨盆下沉（米）：蹲得越低越有架势 */
+  drop: number
+  /** 骨盆前后（米）：扑出去 / 被打退 */
+  lunge: number
+  /** 骨盆左右（米）：重心换脚 */
+  shift: number
+  /** 骨盆侧倾 / 拧 */
+  hipsRoll: number
+  hipsTwist: number
+  /** 左脚、右脚相对骨盆的前后位置（米） */
+  footL: number
+  footR: number
+  /** 抬脚高度（米） */
+  liftL: number
+  liftR: number
+  spread: number
 }
 
-type V3 = [number, number, number]
-interface ArmKey {
-  sh: V3
-  el: number
-  wr: number
+/** 每种武器的架势 + 待机的性格 */
+interface Style {
+  base: Partial<Angles>
+  /** 待机弹跳幅度（米）与频率（Hz） */
+  bounce: number
+  bounceHz: number
+  /** 东张西望的幅度（弧度） */
+  look: number
+  /** 武器尖画圈的幅度 */
+  twirl: number
 }
 
-/** 劈砍（短剑、双手剑）的蓄力与命中姿势 */
-const SWING: Record<'W' | 'C', ArmKey> = {
-  // 剑举过右肩，剑尖朝后
-  W: { sh: [-2.75, 0.15, -0.35], el: -1.35, wr: -0.5 },
-  // 手臂前伸、略过身体中线，手腕下压 —— 剑尖指向对手胸口
-  C: { sh: [-1.4, -0.3, 0.12], el: -0.15, wr: 0.75 },
+const STYLE: Record<WeaponType, Style> = {
+  // 拳手：踮着脚弹，双拳护在下巴前，肩膀一耸一耸
+  BareHand: {
+    base: {
+      shL: [-0.75, 0.1, 0.42],
+      shR: [-0.6, -0.1, -0.42],
+      elL: -2.1,
+      elR: -2.2,
+      spineX: 0.2,
+      headX: 0.12,
+      drop: 0.09,
+      footL: 0.18,
+      footR: -0.14,
+    },
+    bounce: 0.035,
+    bounceHz: 2.6,
+    look: 0.15,
+    twirl: 0.12,
+  },
+  // 短剑：轻快，剑尖指着对手画小圈，空手在前探距离
+  Single: {
+    base: {
+      shR: [-0.75, 0, -0.22],
+      elR: -0.7,
+      wrR: 0.25,
+      shL: [-0.7, 0, 0.35],
+      elL: -1.1,
+      spineX: 0.14,
+      spineY: -0.15,
+      drop: 0.1,
+      footL: 0.2,
+      footR: -0.16,
+    },
+    bounce: 0.02,
+    bounceHz: 1.6,
+    look: 0.25,
+    twirl: 0.22,
+  },
+  // 双手剑：剑高举过肩（上段），重，喘气大，脚下扎实
+  Double: {
+    base: {
+      shR: [-1.7, 0.2, -0.45],
+      elR: -1.25,
+      wrR: -0.2,
+      shL: [-1.6, -0.1, 0.75],
+      elL: -1.35,
+      spineX: 0.08,
+      spineY: -0.3,
+      drop: 0.12,
+      footL: 0.22,
+      footR: -0.2,
+      spread: 0.16,
+    },
+    bounce: 0.012,
+    bounceHz: 0.9,
+    look: 0.2,
+    twirl: 0.06,
+  },
+  // 盾手：缩成一团躲在盾后，只露半个头，剑在盾边上蓄着
+  Shield: {
+    base: {
+      shL: [-0.5, 0.3, 0.1],
+      elL: -1.05,
+      shR: [-0.35, 0, -0.35],
+      elR: -1.1,
+      wrR: 0.35,
+      spineX: 0.28,
+      headX: -0.15,
+      drop: 0.16,
+      footL: 0.22,
+      footR: -0.2,
+      spread: 0.16,
+    },
+    bounce: 0.008,
+    bounceHz: 1.1,
+    look: 0.12,
+    twirl: 0.05,
+  },
+  // 长枪：低而宽的弓步，枪尖平指，时不时虚点一下
+  Long: {
+    base: {
+      shR: [-0.2, 0, -0.25],
+      elR: -1.3,
+      shL: [-0.95, 0, 0.45],
+      elL: -0.45,
+      spineX: 0.18,
+      spineY: -0.35,
+      drop: 0.15,
+      footL: 0.28,
+      footR: -0.24,
+      spread: 0.18,
+    },
+    bounce: 0.01,
+    bounceHz: 1.2,
+    look: 0.1,
+    twirl: 0.1,
+  },
+  // 投枪：枪举在耳边，左手指着目标瞄，重心在后脚
+  Spire: {
+    base: {
+      shR: [-2.45, 0.1, -0.45],
+      elR: -2.0,
+      wrR: -0.3,
+      shL: [-1.1, -0.2, 0.25],
+      elL: -0.35,
+      spineX: 0.02,
+      spineY: -0.3,
+      drop: 0.08,
+      footL: 0.22,
+      footR: -0.18,
+    },
+    bounce: 0.015,
+    bounceHz: 1.4,
+    look: 0.12,
+    twirl: 0.05,
+  },
+  // 弓手：放松，弓垂在身侧，头转得最勤 —— 在找目标
+  Arrow: {
+    base: {
+      shL: [-0.35, 0, 0.2],
+      elL: -0.4,
+      shR: [-0.2, 0, -0.15],
+      elR: -0.7,
+      spineX: 0.04,
+      drop: 0.04,
+      footL: 0.12,
+      footR: -0.1,
+    },
+    bounce: 0.006,
+    bounceHz: 0.8,
+    look: 0.45,
+    twirl: 0,
+  },
 }
 
-/** 投掷：手拉到脑后 → 甩臂出手 */
-const THROW: Record<'W' | 'C', ArmKey> = {
-  W: { sh: [-2.75, 0.3, -0.6], el: -2.3, wr: 0.1 },
-  // 手腕反压，抵消前臂的翻转 —— 出手前枪身一直平指前方
-  C: { sh: [-2.0, -0.2, -0.1], el: -0.35, wr: -2.5 },
-}
-
-/** 盾后突刺：收肘 → 直臂捅出 */
-const STAB: Record<'W' | 'C', ArmKey> = {
-  W: { sh: [0.3, 0, -0.3], el: -1.95, wr: 0.3 },
-  C: { sh: [-1.5, 0.1, -0.05], el: -0.05, wr: 0.85 },
-}
-
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t
-
-/** 出手的三段：0~22% 蓄力（G→W），22~40% 爆发（W→C，越来越快），40~100% 收势（C→G） */
-function strikePhase(t: number): ['G' | 'W' | 'C', 'G' | 'W' | 'C', number] {
-  if (t < 0.22) return ['G', 'W', easeOut(t / 0.22)]
-  if (t < 0.4) {
-    const k = (t - 0.22) / 0.18
-    return ['W', 'C', k * k]
-  }
-  return ['C', 'G', easeOut((t - 0.4) / 0.6)]
-}
-
-/** 每种武器的架势（站定时的姿势） */
 function stance(w: WeaponType): Angles {
-  const base: Angles = {
-    hipsY: 0,
-    hipsTwist: 0,
-    spineX: 0.06,
+  const a: Angles = {
+    spineX: 0.08,
     spineY: 0,
     spineZ: 0,
-    headX: -0.04,
+    headX: 0,
     headY: 0,
-    shL: [-0.3, 0, 0.12],
-    shR: [-0.4, 0, -0.12],
+    headZ: 0,
+    shL: [-0.3, 0, 0.15],
+    shR: [-0.4, 0, -0.15],
     elL: -0.9,
     elR: -0.9,
-    hipL: -0.18,
-    hipR: 0.12,
-    kneeL: 0.3,
-    kneeR: 0.22,
-    spread: 0.1,
     wrL: 0,
     wrR: 0,
+    drop: 0.06,
+    lunge: 0,
+    shift: 0,
+    hipsRoll: 0,
+    hipsTwist: 0,
+    footL: 0.15,
+    footR: -0.12,
+    liftL: 0,
+    liftR: 0,
+    spread: 0.12,
   }
-  switch (w) {
-    case 'BareHand':
-      // 拳击架：双拳在下巴前
-      return {
-        ...base,
-        shL: [-0.65, 0, 0.32],
-        shR: [-0.55, 0, -0.32],
-        elL: -1.9,
-        elR: -1.9,
-        spineX: 0.12,
-      }
-    case 'Single':
-      return { ...base, shR: [-0.55, 0, -0.18], elR: -0.75, shL: [-0.45, 0, 0.3], elL: -1.2 }
-    case 'Double':
-      // 双手握剑，剑斜指向前上
-      return {
-        ...base,
-        shR: [-0.75, 0, -0.32],
-        elR: -0.9,
-        shL: [-0.85, 0, 0.62],
-        elL: -1.15,
-        spineY: -0.2,
-      }
-    case 'Shield':
-      // 左臂横盾在身前，右手短剑藏在盾后
-      return {
-        ...base,
-        shL: [-0.45, 0.25, 0.1],
-        elL: -1.05,
-        shR: [-0.45, 0, -0.22],
-        elR: -0.65,
-        spineX: 0.1,
-      }
-    case 'Long':
-      // 长枪平端在腰间
-      return {
-        ...base,
-        shR: [-0.25, 0, -0.2],
-        elR: -1.25,
-        shL: [-0.85, 0, 0.45],
-        elL: -0.5,
-        spineY: -0.25,
-      }
-    case 'Spire':
-      // 投枪举过肩，手在耳边，枪尖朝前
-      return {
-        ...base,
-        shR: [-2.45, 0.1, -0.45],
-        elR: -2.0,
-        wrR: -0.3,
-        shL: [-0.6, 0, 0.3],
-        elL: -0.6,
-      }
-    case 'Arrow':
-      // 弓垂在身侧
-      return { ...base, shL: [-0.35, 0, 0.18], elL: -0.35, shR: [-0.15, 0, -0.1], elR: -0.5 }
+  const b = STYLE[w].base
+  return {
+    ...a,
+    ...b,
+    shL: [...(b.shL ?? a.shL)] as V3,
+    shR: [...(b.shR ?? a.shR)] as V3,
   }
 }
 
-function setArm(arm: Rig['armL'], sh: [number, number, number], el: number): void {
+// ── 出手的关键帧 ──────────────────────────────────────────────
+//
+// 手臂角度是绝对值（覆盖架势），身体（spine / lunge / drop / 脚步）是叠加量。
+// G = 架势本身；W 蓄力；C 命中；O 过冲（命中后多走的那一截）
+
+interface Key {
+  shR?: V3
+  elR?: number
+  wrR?: number
+  shL?: V3
+  elL?: number
+  wrL?: number
+  spineX?: number
+  spineY?: number
+  spineZ?: number
+  headX?: number
+  lunge?: number
+  drop?: number
+  /** 前脚往前跨（米） */
+  step?: number
+}
+
+type Phase = 'G' | 'W' | 'C' | 'O'
+
+interface Moves {
+  W: Key
+  C: Key
+  O: Key
+}
+
+/** 短剑：举过右肩 → 斜劈到对手胸口 → 劈过身体中线；空手往后甩保持平衡 */
+const SLASH: Moves = {
+  W: {
+    shR: [-2.85, 0.35, -0.55],
+    elR: -1.45,
+    wrR: -0.6,
+    shL: [-1.0, 0, 0.55],
+    elL: -0.9,
+    spineY: -0.65,
+    spineX: -0.12,
+    lunge: -0.08,
+    drop: 0.04,
+  },
+  C: {
+    shR: [-1.3, -0.5, 0.2],
+    elR: -0.1,
+    wrR: 0.35,
+    shL: [-0.05, 0, 0.75],
+    elL: -0.5,
+    spineY: 0.45,
+    spineX: 0.28,
+    lunge: 0.32,
+    drop: 0.07,
+    step: 0.3,
+  },
+  O: {
+    shR: [-0.65, -0.85, 0.35],
+    elR: -0.3,
+    wrR: 0.55,
+    shL: [0.15, 0, 0.8],
+    elL: -0.45,
+    spineY: 0.7,
+    spineX: 0.34,
+    lunge: 0.36,
+    drop: 0.09,
+    step: 0.32,
+  },
+}
+
+/** 双手剑：整个人往后弓 → 全身砸下去 → 剑尖几乎戳到沙里 */
+const CLEAVE: Moves = {
+  W: {
+    shR: [-3.05, 0.1, -0.2],
+    elR: -1.65,
+    wrR: -0.75,
+    spineX: -0.3,
+    spineY: -0.25,
+    headX: -0.15,
+    lunge: -0.1,
+    drop: -0.05,
+  },
+  C: {
+    shR: [-1.25, -0.1, 0],
+    elR: -0.1,
+    wrR: 0.3,
+    spineX: 0.5,
+    spineY: 0.1,
+    headX: 0.1,
+    lunge: 0.38,
+    drop: 0.12,
+    step: 0.38,
+  },
+  O: {
+    shR: [-0.55, -0.1, 0.05],
+    elR: -0.2,
+    wrR: 0.5,
+    spineX: 0.62,
+    spineY: 0.12,
+    headX: 0.15,
+    lunge: 0.42,
+    drop: 0.15,
+    step: 0.4,
+  },
+}
+
+/** 盾手：剑收到腰后 → 盾往前一顶的同时从盾侧直捅出去 */
+const SHIELD_STAB: Moves = {
+  W: {
+    shR: [0.4, 0, -0.35],
+    elR: -2.05,
+    wrR: 0.35,
+    shL: [-0.35, 0.3, 0.1],
+    elL: -1.3,
+    spineY: -0.35,
+    spineX: 0.2,
+    lunge: -0.06,
+    drop: 0.03,
+  },
+  C: {
+    shR: [-1.55, 0.15, -0.05],
+    elR: -0.05,
+    wrR: 0.9,
+    shL: [-1.05, 0.35, 0.1],
+    elL: -0.55,
+    spineY: 0.4,
+    spineX: 0.3,
+    lunge: 0.4,
+    drop: 0.05,
+    step: 0.35,
+  },
+  O: {
+    shR: [-1.6, 0.2, -0.05],
+    elR: -0.02,
+    wrR: 0.95,
+    shL: [-1.1, 0.35, 0.1],
+    elL: -0.5,
+    spineY: 0.45,
+    spineX: 0.32,
+    lunge: 0.45,
+    drop: 0.06,
+    step: 0.38,
+  },
+}
+
+/** 长枪：枪往后一收 → 弓步捅出，两手把枪送到最远 */
+const THRUST: Moves = {
+  W: {
+    shR: [0.3, 0, -0.2],
+    elR: -1.75,
+    shL: [-0.45, 0, 0.45],
+    elL: -0.95,
+    spineY: -0.55,
+    spineX: 0.05,
+    lunge: -0.14,
+    drop: 0.02,
+  },
+  C: {
+    shR: [-1.45, 0, -0.1],
+    elR: -0.25,
+    shL: [-1.65, 0, 0.3],
+    elL: -0.05,
+    spineY: 0.15,
+    spineX: 0.32,
+    lunge: 0.52,
+    drop: 0.08,
+    step: 0.5,
+  },
+  O: {
+    shR: [-1.55, 0, -0.1],
+    elR: -0.15,
+    shL: [-1.7, 0, 0.28],
+    elL: -0.02,
+    spineY: 0.2,
+    spineX: 0.36,
+    lunge: 0.58,
+    drop: 0.1,
+    step: 0.52,
+  },
+}
+
+/** 右直拳（左拳出时镜像） */
+const PUNCH: Moves = {
+  W: { shR: [-0.35, 0.05, -0.55], elR: -2.35, spineY: -0.4, lunge: -0.05, drop: 0.03 },
+  C: {
+    shR: [-1.55, -0.3, -0.05],
+    elR: -0.05,
+    spineY: 0.55,
+    spineX: 0.1,
+    lunge: 0.3,
+    step: 0.28,
+  },
+  O: {
+    shR: [-1.6, -0.35, -0.05],
+    elR: -0.02,
+    spineY: 0.62,
+    spineX: 0.12,
+    lunge: 0.32,
+    step: 0.3,
+  },
+}
+
+/** 投掷：拉满弓步往后仰 → 甩臂出手，左手从指向目标甩到身后 */
+const THROW: Moves = {
+  W: {
+    shR: [-2.8, 0.35, -0.65],
+    elR: -2.35,
+    wrR: 1.0,
+    shL: [-1.5, -0.2, 0.2],
+    elL: -0.05,
+    spineX: -0.3,
+    spineY: -0.7,
+    lunge: -0.14,
+    drop: 0.04,
+  },
+  C: {
+    // 手腕反压，抵消前臂的翻转 —— 出手前枪身一直平指前方
+    shR: [-2.0, -0.2, -0.1],
+    elR: -0.35,
+    wrR: -2.5,
+    shL: [0.2, 0, 0.5],
+    elL: -0.6,
+    spineX: 0.4,
+    spineY: 0.5,
+    lunge: 0.3,
+    drop: 0.08,
+    step: 0.4,
+  },
+  O: {
+    shR: [-1.2, -0.6, 0.1],
+    elR: -0.2,
+    wrR: -1.2,
+    shL: [0.35, 0, 0.55],
+    elL: -0.5,
+    spineX: 0.48,
+    spineY: 0.65,
+    lunge: 0.34,
+    drop: 0.1,
+    step: 0.42,
+  },
+}
+
+const MOVES: Partial<Record<WeaponType, Moves>> = {
+  Single: SLASH,
+  Double: CLEAVE,
+  Shield: SHIELD_STAB,
+  Long: THRUST,
+  BareHand: PUNCH,
+  Spire: THROW,
+}
+
+/**
+ * 出手的节奏：
+ *   0   ~ 30%  蓄力（G→W，慢进慢出 —— 让人看清楚他要干什么）
+ *   30% ~ 40%  爆发（W→C，越来越快）
+ *   40% ~ 48%  命中顿住，只多走一点（C→O）
+ *   48% ~ 100% 收回架势（O→G）
+ */
+function strikePhase(t: number): [Phase, Phase, number] {
+  if (t < 0.3) return ['G', 'W', easeInOut(t / 0.3)]
+  if (t < 0.4) {
+    const k = (t - 0.3) / 0.1
+    return ['W', 'C', k * k * k]
+  }
+  if (t < 0.48) return ['C', 'O', easeOut((t - 0.4) / 0.08)]
+  return ['O', 'G', easeInOut((t - 0.48) / 0.52)]
+}
+
+/** 左右镜像一个关键帧（拳手出左拳） */
+function mirror(k: Key): Key {
+  const flip = (v?: V3): V3 | undefined => (v ? [v[0], -v[1], -v[2]] : undefined)
+  return {
+    ...k,
+    shL: flip(k.shR),
+    elL: k.elR,
+    wrL: k.wrR,
+    shR: flip(k.shL),
+    elR: k.elL,
+    wrR: k.wrL,
+    spineY: k.spineY === undefined ? undefined : -k.spineY,
+  }
+}
+
+/** 按关键帧把出手叠到姿势上 */
+function applyMove(a: Angles, moves: Moves, t: number, mirrored: boolean): void {
+  const g = {
+    shL: [...a.shL] as V3,
+    shR: [...a.shR] as V3,
+    elL: a.elL,
+    elR: a.elR,
+    wrL: a.wrL,
+    wrR: a.wrR,
+  }
+  const keyOf = (p: Phase): Key => {
+    if (p === 'G') return {}
+    return mirrored ? mirror(moves[p]) : moves[p]
+  }
+  const [from, to, u] = strikePhase(t)
+  const A = keyOf(from)
+  const B = keyOf(to)
+  const arm = (k: Key, side: 'L' | 'R'): [V3, number, number] =>
+    side === 'L'
+      ? [k.shL ?? g.shL, k.elL ?? g.elL, k.wrL ?? g.wrL]
+      : [k.shR ?? g.shR, k.elR ?? g.elR, k.wrR ?? g.wrR]
+  for (const side of ['L', 'R'] as const) {
+    const [sa, ea, wa] = arm(A, side)
+    const [sb, eb, wb] = arm(B, side)
+    const sh: V3 = [lerp(sa[0], sb[0], u), lerp(sa[1], sb[1], u), lerp(sa[2], sb[2], u)]
+    if (side === 'L') {
+      a.shL = sh
+      a.elL = lerp(ea, eb, u)
+      a.wrL = lerp(wa, wb, u)
+    } else {
+      a.shR = sh
+      a.elR = lerp(ea, eb, u)
+      a.wrR = lerp(wa, wb, u)
+    }
+  }
+  const add = (f: 'spineX' | 'spineY' | 'spineZ' | 'headX' | 'lunge' | 'drop' | 'step') =>
+    lerp(A[f] ?? 0, B[f] ?? 0, u)
+  a.spineX += add('spineX')
+  a.spineY += add('spineY')
+  a.spineZ += add('spineZ')
+  // 头不跟着上身一起俯仰 —— 眼睛一直盯着对手
+  a.headX += add('headX') - add('spineX') * 0.5
+  a.lunge += add('lunge')
+  a.drop += add('drop')
+  a.footL += add('step')
+}
+
+/** 弓：举弓 → 拉满 → 松弦（右手往后一甩）→ 放下 */
+function applyShoot(a: Angles, t: number): void {
+  const up = easeInOut(clamp01(t / 0.18)) * (t < 0.82 ? 1 : 1 - easeInOut((t - 0.82) / 0.18))
+  const draw = t < 0.55 ? easeInOut(clamp01((t - 0.12) / 0.43)) : 0
+  const release = t >= 0.55 ? clamp01((t - 0.55) / 0.08) * (1 - clamp01((t - 0.7) / 0.2)) : 0
+  // 侧身开弓：上身拧过去让左肩对着目标，手臂再拧回来指向前方
+  a.shL = [lerp(a.shL[0], -1.5, up), lerp(a.shL[1], -0.55, up), lerp(a.shL[2], 0.1, up)]
+  a.elL = lerp(a.elL, -0.05, up)
+  a.shR = [
+    lerp(a.shR[0], -1.45, up),
+    lerp(a.shR[1], -0.3, up) + release * 0.6,
+    lerp(a.shR[2], -0.1, up) - release * 0.4,
+  ]
+  a.elR = lerp(a.elR, -(0.4 + 1.9 * draw), up) + release * 1.2
+  a.spineY += 0.55 * up
+  a.spineX += -0.08 * draw * up
+  a.headY += -0.5 * up
+  a.headX += 0.06 * up
+  a.drop += 0.05 * up
+  a.footL += 0.08 * up
+  // 松弦的后坐
+  a.lunge -= 0.04 * release
+}
+
+// ── 持续的小噪声：几条不同频率的正弦叠加，看着不规律但完全确定 ──
+function wobble(t: number, seed: number): number {
+  return (
+    Math.sin(t * 0.73 + seed * 6.28) * 0.5 +
+    Math.sin(t * 1.31 + seed * 12.1) * 0.3 +
+    Math.sin(t * 2.17 + seed * 3.7) * 0.2
+  )
+}
+
+// ── 腿：两段式 IK，让脚踩在地上 ────────────────────────────────
+const THIGH = 0.44
+const SHIN = 0.42
+
+/** 给定髋→脚踝的前后（dz）、上下（dy，向下为负）距离，解出髋和膝的角度 */
+function legIK(dz: number, dy: number): [number, number] {
+  const D = Math.min(THIGH + SHIN - 0.001, Math.max(0.1, Math.hypot(dz, dy)))
+  const cosK = (THIGH * THIGH + SHIN * SHIN - D * D) / (2 * THIGH * SHIN)
+  const knee = Math.PI - Math.acos(Math.max(-1, Math.min(1, cosK)))
+  const cosA = (THIGH * THIGH + D * D - SHIN * SHIN) / (2 * THIGH * D)
+  const alpha = Math.acos(Math.max(-1, Math.min(1, cosA)))
+  const beta = Math.atan2(dz, -dy)
+  // 绕 X 转负角 = 大腿往前抬；膝盖正角 = 小腿往后折
+  return [-(beta + alpha), knee]
+}
+
+function setArm(arm: Rig['armL'], sh: V3, el: number, wr: number): void {
   arm.root.rotation.set(sh[0], sh[1], sh[2], 'XYZ')
   arm.mid.rotation.set(el, 0, 0)
+  arm.end.rotation.set(wr, 0, 0)
 }
 
 const FLASH = new THREE.Color('#ff2a10')
@@ -254,179 +693,227 @@ function applyTint(rig: Rig, flash: number, fade: number): void {
   }
 }
 
+const tmp = new THREE.Vector3()
+
+/** 次级动作：盔缨、披风、长发跟着头的运动弹簧式地甩。只碰装饰件。 */
+function applySprings(rig: Rig, time: number): void {
+  if (rig.springs.length === 0) return
+  rig.root.updateMatrixWorld(true)
+  rig.head.getWorldPosition(tmp)
+  rig.root.worldToLocal(tmp)
+  const last = rig.springState
+  const dt = last ? Math.min(0.05, Math.max(0, time - last.time)) : 0
+  if (last && dt > 0) {
+    // 头在模型自己的坐标里往前跑多快 / 往上跳多快
+    const vz = (tmp.z - last.z) / dt
+    const vy = (tmp.y - last.y) / dt
+    for (const sp of rig.springs) {
+      const target = sp.rest + sp.gain * (vz * 0.9 - vy * 0.25)
+      const acc = 140 * (target - sp.angle) - 11 * sp.vel
+      sp.vel += acc * dt
+      // 垂着的东西（披风、长发）只能往后飘，往前会穿进身体；盔缨左右都行但幅度小
+      const hangs = sp.node.name !== 'crest'
+      sp.angle = Math.max(hangs ? 0 : -0.5, Math.min(hangs ? 0.8 : 0.5, sp.angle + sp.vel * dt))
+      sp.node.rotation.x = sp.node.name === 'crest' ? -sp.angle * 0.5 : sp.angle
+    }
+  }
+  rig.springState = { time, y: tmp.y, z: tmp.z }
+}
+
 /** 把姿势写进模型的关节。每帧调用。 */
 export function applyPose(rig: Rig, s: PoseState): void {
   applyTint(rig, s.flash ?? 0, s.fade ?? 0)
+  const style = STYLE[rig.weapon]
   const a = stance(rig.weapon)
+  const e = rig.energy
+  const ph = rig.phase
+  const time = s.time + ph * 10
 
-  // ── 呼吸：极轻的胸口起伏 ──
-  const breath = Math.sin(s.time * 2.6)
-  a.spineX += breath * 0.012
-  a.shL[2] += breath * 0.02
-  a.shR[2] -= breath * 0.02
+  // 出手 / 走路 / 倒地时把待机的小动作收掉，免得叠出怪姿势
+  const acting = s.action !== 'none' && s.actionT >= 0 && s.actionT <= 1 ? 1 : 0
+  const idle = 1 - Math.max(acting, s.walk, clamp01(s.down + s.dead))
 
-  // ── 走路 ──
+  // ── 呼吸：胸口起伏、肩膀一耸 ──
+  const breath = Math.sin(time * (2.2 + e))
+  a.spineX += breath * 0.025
+  a.shL[2] += breath * 0.035
+  a.shR[2] -= breath * 0.035
+  a.headX -= breath * 0.015
+
+  // ── 待机：弹跳、换重心、东张西望、武器尖画圈 ──
+  if (idle > 0) {
+    const hz = style.bounceHz * (0.7 + 0.6 * e)
+    const bounceAmp = style.bounce * (0.5 + e) * idle
+    const wave = Math.sin(time * Math.PI * hz)
+    a.drop += bounceAmp * (1 - Math.abs(wave))
+    // 弹起来时肩膀一高一低
+    a.shL[0] += wave * bounceAmp * 3
+    a.shR[0] -= wave * bounceAmp * 3
+    // 重心左右换：骨盆横移 + 侧倾，上身反向找平
+    const sway = wobble(time * 0.6, ph)
+    a.shift += sway * 0.035 * idle
+    a.hipsRoll += sway * 0.06 * idle
+    a.spineZ -= sway * 0.05 * idle
+    // 东张西望 —— 头先转，身体只跟一点点
+    const look = wobble(time * 0.45, ph + 0.37) * style.look * idle
+    a.headY += look
+    a.spineY += look * 0.25
+    a.headX += wobble(time * 0.5, ph + 0.7) * 0.06 * idle
+    // 武器尖画圈
+    const tw = style.twirl * (0.6 + 0.6 * e) * idle
+    a.wrR += Math.sin(time * 2.1) * tw
+    a.shR[1] += Math.cos(time * 2.1) * tw * 0.5
+    a.shR[0] += Math.sin(time * 1.7 + 1) * tw * 0.4
+  }
+
+  // ── 走路：脚用 IK 交替迈，骨盆起伏、身体前倾、空手大幅摆 ──
   if (s.walk > 0) {
     const w = s.walk
     const sw = Math.sin(s.stride)
-    a.hipL += -sw * 0.55 * w
-    a.hipR += sw * 0.55 * w
-    a.kneeL += Math.max(0, Math.cos(s.stride)) * 0.7 * w
-    a.kneeR += Math.max(0, -Math.cos(s.stride)) * 0.7 * w
-    a.hipsY += Math.abs(Math.cos(s.stride)) * 0.03 * w
-    a.hipsTwist += sw * 0.08 * w
-    // 手摆得比腿小，拿着武器的手几乎不摆
-    a.shL[0] += sw * 0.25 * w
-    a.shR[0] -= sw * 0.12 * w
-    a.spineX += 0.06 * w
+    const cw = Math.cos(s.stride)
+    a.footL = lerp(a.footL, 0.24 * sw, w)
+    a.footR = lerp(a.footR, -0.24 * sw, w)
+    a.liftL += Math.max(0, cw) * 0.1 * w
+    a.liftR += Math.max(0, -cw) * 0.1 * w
+    // 两脚着地的瞬间最低，单脚支撑时最高
+    a.drop += (0.06 - Math.abs(cw) * 0.03) * w
+    a.hipsTwist += sw * 0.14 * w
+    a.hipsRoll += cw * 0.05 * w
+    a.spineY -= sw * 0.12 * w
+    a.spineX += 0.14 * w
+    a.headX -= 0.08 * w
+    const swing = rig.weapon === 'BareHand' || rig.weapon === 'Arrow' ? 0.5 : 0.18
+    a.shL[0] -= sw * 0.45 * w
+    a.shR[0] += sw * swing * w
   }
 
-  // ── 动作 ──
+  // ── 出手 ──
   const t = s.actionT
-  /** 手里的武器是否可见（投枪出手后为空手） */
   let held = true
-  if (s.action === 'strike' && t >= 0 && t <= 1) {
-    const k = strikeCurve(t)
-    const d = s.swingDir
-    const two = rig.weapon === 'Double' || rig.weapon === 'Long'
-    if (rig.weapon === 'Long') {
-      // 长枪是捅：双臂一起往前送
-      a.shR[0] -= 0.6 * k
-      a.elR += 0.9 * k
-      a.shL[0] -= 0.3 * k
-      a.elL += 0.4 * k
-      a.spineX += 0.18 * k
-    } else if (rig.weapon === 'BareHand') {
-      // 直拳：左右交替
-      const arm = d > 0 ? 'R' : 'L'
-      if (arm === 'R') {
-        a.shR[0] -= 0.9 * k
-        a.elR += 1.6 * k
-      } else {
-        a.shL[0] -= 0.9 * k
-        a.elL += 1.6 * k
-      }
-      a.spineY += -d * 0.35 * k
-    } else {
-      // 剑：关键帧插值 —— 架势 → 蓄力 → 命中 → 收回
-      const keys = rig.weapon === 'Shield' ? STAB : SWING
-      const [from, to, u] = strikePhase(t)
-      const pick = (p: 'G' | 'W' | 'C'): ArmKey =>
-        p === 'G' ? { sh: a.shR, el: a.elR, wr: a.wrR } : keys[p]
-      const A = pick(from)
-      const B = pick(to)
-      // 反手那一刀：命中时手臂往另一边带
-      const side = (p: 'G' | 'W' | 'C') => (p === 'C' ? d : p === 'W' ? -d * 0.3 : 0)
-      a.shR = [
-        lerp(A.sh[0], B.sh[0], u),
-        lerp(A.sh[1], B.sh[1], u) + lerp(side(from), side(to), u) * 0.35,
-        lerp(A.sh[2], B.sh[2], u),
-      ]
-      a.elR = lerp(A.el, B.el, u)
-      a.wrR = lerp(A.wr, B.wr, u)
-      // 身体拧：蓄力时往后拧，命中时转回来压向对手
-      const twist = (p: 'G' | 'W' | 'C') => (p === 'W' ? -0.45 : p === 'C' ? 0.35 : 0)
-      a.spineY += lerp(twist(from), twist(to), u)
-      if (two) {
-        // 双手剑：左手跟着右手走，握在剑柄下端
-        a.shL = [a.shR[0] + 0.1, -a.shR[1] * 0.5, 0.62]
-        a.elL = a.elR - 0.25
+  if (t >= 0 && t <= 1) {
+    if (s.action === 'shoot') {
+      applyShoot(a, t)
+    } else if (s.action === 'strike' || s.action === 'throw') {
+      const moves = MOVES[rig.weapon]
+      if (moves) {
+        const mirrored = rig.weapon === 'BareHand' && s.swingDir < 0
+        applyMove(a, moves, t, mirrored)
+        // 双手剑：左手跟着右手握在柄上
+        if (rig.weapon === 'Double') {
+          a.shL = [a.shR[0] + 0.1, -a.shR[1] * 0.5, 0.75]
+          a.elL = a.elR - 0.25
+        }
+        // 短剑的反手：劈的方向随 swingDir 左右交替
+        if (rig.weapon === 'Single' && s.swingDir < 0) {
+          const k = t < 0.3 ? 0 : t < 0.48 ? 1 : 1 - strikePhase(t)[2]
+          a.shR[1] += 0.9 * k
+          a.shR[2] -= 0.5 * k
+          a.spineY -= 0.6 * k
+        }
+        // 投枪：出手那一刻起手里就空了，枪在天上（飞行由沙场特效画），
+        // 收势到最后才从背后的枪袋里摸出下一支
+        if (rig.weapon === 'Spire') held = t < 0.37 || t > 0.9
       }
     }
-    a.spineX += 0.12 * k
-    a.hipL -= 0.15 * k
-    a.kneeR += 0.15 * k
-  } else if (s.action === 'shoot' && t >= 0 && t <= 1) {
-    const k = drawCurve(t)
-    const up = clamp01(t * 6) * (t < 0.85 ? 1 : 1 - (t - 0.85) / 0.15)
-    // 左臂举弓平伸，右手拉弦到下巴
-    // 侧身开弓：上身拧过去让左肩对着目标，手臂再拧回来指向前方
-    a.shL = [-1.5 * up, -0.55 * up, 0.1]
-    a.elL = -0.05
-    a.shR = [-1.45 * up, -0.3 * up, -0.1]
-    a.elR = -(0.4 + 1.8 * k) * up
-    a.spineY = 0.55 * up
-    a.headY = -0.5 * up
-  } else if (s.action === 'throw' && t >= 0 && t <= 1) {
-    // 投掷：往后拉满 → 甩臂。出手那一刻起手里就空了，枪在天上（飞行由沙场特效画），
-    // 收势到最后才从背后的枪袋里摸出下一支
-    const [from, to, u] = strikePhase(t)
-    const pick = (p: 'G' | 'W' | 'C'): ArmKey =>
-      p === 'G' ? { sh: a.shR, el: a.elR, wr: a.wrR } : THROW[p]
-    const A = pick(from)
-    const B = pick(to)
-    a.shR = [lerp(A.sh[0], B.sh[0], u), lerp(A.sh[1], B.sh[1], u), lerp(A.sh[2], B.sh[2], u)]
-    a.elR = lerp(A.el, B.el, u)
-    a.wrR = lerp(A.wr, B.wr, u)
-    const lean = (p: 'G' | 'W' | 'C') => (p === 'W' ? -0.2 : p === 'C' ? 0.3 : 0)
-    const twist = (p: 'G' | 'W' | 'C') => (p === 'W' ? -0.5 : p === 'C' ? 0.4 : 0)
-    a.spineX += lerp(lean(from), lean(to), u)
-    a.spineY += lerp(twist(from), twist(to), u)
-    a.shL[0] += lerp(0, -0.8, from === 'G' ? u : to === 'G' ? 1 - u : 1)
-    held = t < 0.36 || t > 0.9
   }
 
-  // ── 受击：上身后仰，头一甩 ──
+  // ── 受击：上身猛地后仰、头甩、双臂张开、往后踉跄一步 ──
   const r = recoilCurve(s.hitT)
-  if (r > 0) {
-    a.spineX -= 0.45 * r
-    a.headX -= 0.35 * r
-    a.shL[2] += 0.4 * r
-    a.shR[2] -= 0.4 * r
-    a.kneeL += 0.2 * r
-    a.kneeR += 0.2 * r
+  if (r !== 0) {
+    const side = s.swingDir
+    const rp = Math.max(0, r)
+    a.spineX -= 0.65 * r
+    a.spineZ += 0.25 * r * side
+    a.spineY += 0.3 * r * side
+    a.headX -= 0.55 * r
+    a.headZ += 0.3 * r * side
+    // 盾手挨打时盾不撒手，只有持剑的手甩开
+    const guardL = rig.weapon === 'Shield' ? 0.15 : 1
+    a.shL[2] += 0.85 * r * guardL
+    a.shR[2] -= 0.85 * r
+    a.shL[0] += 0.4 * r * guardL
+    a.shR[0] += 0.4 * r
+    a.elL += 0.5 * r * guardL
+    a.elR += 0.5 * r
+    a.lunge -= 0.22 * rp
+    a.footL -= 0.12 * rp
+    a.drop += 0.07 * rp
   }
 
-  // ── 失衡：前后左右晃 ──
+  // ── 失衡：醉汉似的晃，手张开找平衡，脚下乱踩 ──
   if (s.unsteady > 0) {
-    a.spineZ += Math.sin(s.time * 5.3) * 0.16 * s.unsteady
-    a.spineX += Math.sin(s.time * 3.7) * 0.08 * s.unsteady
-    a.headX += 0.2 * s.unsteady
+    const u = s.unsteady
+    const t1 = s.time + ph * 7
+    const rock = Math.sin(t1 * 3.1)
+    a.spineZ += rock * 0.28 * u
+    a.spineX += (Math.sin(t1 * 2.3) * 0.15 - 0.05) * u
+    a.shift += Math.sin(t1 * 3.1 + 0.6) * 0.06 * u
+    a.hipsRoll -= rock * 0.1 * u
+    a.headX += 0.3 * u + Math.sin(t1 * 4.1) * 0.15 * u
+    a.headZ += Math.sin(t1 * 2.7) * 0.3 * u
+    a.shL[2] += 0.7 * u
+    a.shR[2] -= 0.7 * u
+    a.elL += 0.6 * u
+    a.elR += 0.6 * u
+    a.drop += 0.06 * u
+    a.liftL += Math.max(0, rock) * 0.06 * u
+    a.liftR += Math.max(0, -rock) * 0.06 * u
   }
 
   // ── 写关节 ──
-  rig.hips.position.y = rig.hipsY + a.hipsY - Math.max(a.kneeL, a.kneeR) * 0.03
-  rig.hips.rotation.set(0, a.hipsTwist, 0)
-  rig.spine.rotation.set(a.spineX, a.spineY, a.spineZ, 'YXZ')
-  rig.head.rotation.set(a.headX, a.headY - a.spineY * 0.6, -a.spineZ * 0.5, 'YXZ')
-  setArm(rig.armL, a.shL, a.elL)
-  setArm(rig.armR, a.shR, a.elR)
+  rig.hips.position.set(a.shift, rig.hipsY - a.drop, a.lunge)
+  rig.hips.rotation.set(0, a.hipsTwist, a.hipsRoll)
+  rig.spine.rotation.set(a.spineX, a.spineY, a.spineZ - a.hipsRoll * 0.6, 'YXZ')
+  rig.head.rotation.set(a.headX, a.headY - a.spineY * 0.6, a.headZ - a.spineZ * 0.5, 'YXZ')
+  setArm(rig.armL, a.shL, a.elL, a.wrL)
+  setArm(rig.armR, a.shR, a.elR, a.wrR)
   if (rig.held) rig.held.visible = held
-  rig.armL.end.rotation.set(a.wrL, 0, 0)
-  rig.armR.end.rotation.set(a.wrR, 0, 0)
-  rig.legL.root.rotation.set(a.hipL, 0, a.spread)
-  rig.legR.root.rotation.set(a.hipR, 0, -a.spread)
-  rig.legL.mid.rotation.set(a.kneeL, 0, 0)
-  rig.legR.mid.rotation.set(a.kneeR, 0, 0)
+
+  // 腿：脚踝目标在地面上。骨盆往前冲时后脚钉在原地，前脚跨出去
+  const hipY = rig.hipsY - a.drop - 0.04
+  const ankle = 0.06
+  const [hipL, kneeL] = legIK(a.footL - a.lunge * 0.4, ankle + a.liftL - hipY)
+  const [hipR, kneeR] = legIK(a.footR - a.lunge, ankle + a.liftR - hipY)
+  rig.legL.root.rotation.set(hipL, 0, a.spread)
+  rig.legR.root.rotation.set(hipR, 0, -a.spread)
+  rig.legL.mid.rotation.set(kneeL, 0, 0)
+  rig.legR.mid.rotation.set(kneeR, 0, 0)
   // 脚掌保持贴地
-  rig.legL.end.rotation.set(-(a.hipL + a.kneeL), 0, 0)
-  rig.legR.end.rotation.set(-(a.hipR + a.kneeR), 0, 0)
+  rig.legL.end.rotation.set(-(hipL + kneeL), 0, 0)
+  rig.legR.end.rotation.set(-(hipR + kneeR), 0, 0)
 
   // ── 倒地：整个人绕脚底向后躺下（击倒）/ 向侧后倒（死亡） ──
   const fall = Math.max(easeOut(clamp01(s.down)), easeOut(clamp01(s.dead)))
   if (fall > 0) {
+    // 落地时弹一下
+    const land = Math.max(s.dead, s.down)
+    const thud = land > 0.75 && land < 1 ? Math.sin(((land - 0.75) / 0.25) * Math.PI) * 0.06 : 0
     const side = s.dead > s.down ? 0.35 : 0
-    rig.body.rotation.set((-Math.PI / 2) * 0.96 * fall, 0, side * fall)
+    rig.body.rotation.set((-Math.PI / 2) * 0.96 * fall + thud, 0, side * fall)
     // 躺下时身体中心往后挪，让人躺在原来那一格里而不是倒出格子
     rig.body.position.set(0, 0.12 * fall, 0.8 * fall)
-    rig.legL.root.rotation.x = a.hipL * (1 - fall) - 0.15 * fall
-    rig.legR.root.rotation.x = a.hipR * (1 - fall) + 0.1 * fall
-    rig.legL.mid.rotation.x = a.kneeL * (1 - fall) + 0.25 * fall
-    rig.legR.mid.rotation.x = a.kneeR * (1 - fall) + 0.05 * fall
+    rig.hips.position.set(0, rig.hipsY - a.drop * (1 - fall), a.lunge * (1 - fall))
+    rig.legL.root.rotation.x = hipL * (1 - fall) - 0.15 * fall
+    rig.legR.root.rotation.x = hipR * (1 - fall) + 0.1 * fall
+    rig.legL.mid.rotation.x = kneeL * (1 - fall) + 0.25 * fall
+    rig.legR.mid.rotation.x = kneeR * (1 - fall) + 0.05 * fall
     rig.armL.root.rotation.set(
       -0.2 * fall + a.shL[0] * (1 - fall),
       0,
-      0.9 * fall + a.shL[2] * (1 - fall),
+      1.1 * fall + a.shL[2] * (1 - fall),
     )
     rig.armR.root.rotation.set(
       -0.2 * fall + a.shR[0] * (1 - fall),
       0,
-      -0.9 * fall + a.shR[2] * (1 - fall),
+      -1.1 * fall + a.shR[2] * (1 - fall),
     )
     rig.armL.mid.rotation.x = a.elL * (1 - fall) - 0.2 * fall
     rig.armR.mid.rotation.x = a.elR * (1 - fall) - 0.2 * fall
+    rig.head.rotation.set(a.headX * (1 - fall) + 0.2 * fall, side ? 0.5 * fall : -0.2 * fall, 0)
   } else {
     rig.body.rotation.set(0, 0, 0)
     rig.body.position.set(0, 0, 0)
   }
+
+  applySprings(rig, s.time)
 }

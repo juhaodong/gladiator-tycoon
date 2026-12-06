@@ -27,5 +27,6 @@ export function sampleLook({ seed, culture, rare, female }: SampleOptions): Figh
     rare: fighter.rare,
     properties: fighter.properties,
     female: fighter.gender === '她',
+    cultureName: fighter.cultureName,
   })
 }

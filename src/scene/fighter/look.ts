@@ -29,6 +29,28 @@ export interface FighterLook {
   height: number
   armor: ArmorTier
   scar: boolean
+  /** 动作相位 0~1：一群人站着不会同步晃 */
+  phase: number
+  /** 精神头 0~1：蛮族、高卢人站不住，东方人、希腊人稳如山 */
+  energy: number
+}
+
+/** 各文化的精神头（纯表现）。没列的取 0.5 */
+const CULTURE_ENERGY: Record<string, number> = {
+  蛮族: 0.95,
+  高卢: 0.85,
+  耶阿特: 0.85,
+  斯拉夫: 0.7,
+  哥特: 0.65,
+  北非: 0.7,
+  不列颠: 0.55,
+  罗马: 0.5,
+  波斯: 0.45,
+  埃及: 0.35,
+  汉: 0.35,
+  希腊: 0.3,
+  东方: 0.2,
+  日本: 0.25,
 }
 
 const ARMOR_BY_RARE: Record<string, ArmorTier> = {
@@ -54,6 +76,7 @@ export interface LookSource {
   rare: RareType | string
   properties: readonly number[]
   female: boolean
+  cultureName?: string
 }
 
 export function lookOf(src: LookSource): FighterLook {
@@ -73,5 +96,13 @@ export function lookOf(src: LookSource): FighterLook {
     height: (src.female ? 0.95 : 0.98) + unitHash(src.id) * 0.08,
     armor: ARMOR_BY_RARE[src.rare] ?? 0,
     scar: p.scar,
+    phase: unitHash(src.id + '#phase'),
+    energy: Math.min(
+      1,
+      Math.max(
+        0,
+        (CULTURE_ENERGY[src.cultureName ?? ''] ?? 0.5) + (unitHash(src.id + '#e') - 0.5) * 0.3,
+      ),
+    ),
   }
 }

@@ -20,9 +20,15 @@ const POSES: PoseState[] = [
   { ...IDLE_POSE, dead: 1, fade: 0.4 },
 ]
 
+/** 关节快照。盔缨、披风、长发是带状态的弹簧装饰件，不参与比较 */
 function snapshot(root: THREE.Object3D): number[] {
   const out: number[] = []
-  root.traverse((o) => out.push(o.rotation.x, o.rotation.y, o.rotation.z, o.position.y))
+  const walk = (o: THREE.Object3D) => {
+    if (['crest', 'hair', 'cape'].includes(o.name)) return
+    out.push(o.rotation.x, o.rotation.y, o.rotation.z, o.position.x, o.position.y, o.position.z)
+    o.children.forEach(walk)
+  }
+  walk(root)
   return out
 }
 
