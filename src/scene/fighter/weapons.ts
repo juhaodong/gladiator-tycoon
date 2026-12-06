@@ -31,7 +31,16 @@ function sword(m: M, bladeLen: number, gripLen: number, guardW: number, w: numbe
   part(g, new THREE.BoxGeometry(guardW, 0.035, 0.05), m.metal, { p: [0, gripLen / 2 + 0.005, 0] })
   part(g, new THREE.CylinderGeometry(0.02, 0.022, gripLen, 6), m.leather)
   part(g, new THREE.IcosahedronGeometry(0.034, 0), m.metal, { p: [0, -gripLen / 2 - 0.02, 0] })
+  tipAt(g, [0, y0 + bladeLen + w * 1.6, 0])
   return g
+}
+
+/** 刃尖 / 枪尖的位置记号（刀光拖尾从握把画到这里） */
+function tipAt(g: THREE.Object3D, p: [number, number, number]): void {
+  const t = new THREE.Group()
+  t.name = 'tip'
+  t.position.set(...p)
+  g.add(t)
 }
 
 /** 色雷斯弯刀（sica）：刃往前弯成一道钩，刃口亮 */
@@ -54,6 +63,7 @@ function sica(m: M): THREE.Group {
   part(g, new THREE.BoxGeometry(0.1, 0.03, 0.05), m.metal, { p: [0, 0.065, 0] })
   part(g, new THREE.CylinderGeometry(0.02, 0.022, 0.1, 6), m.leather)
   part(g, new THREE.IcosahedronGeometry(0.03, 0), m.metal, { p: [0, -0.07, 0] })
+  tipAt(g, [0.1, 0.575, 0])
   return g
 }
 
@@ -70,6 +80,7 @@ function pole(m: M, len: number, butt: number, r: number, headLen: number): THRE
     p: [0, len - butt - 0.01, 0],
   })
   part(g, new THREE.CylinderGeometry(r * 1.3, r * 1.1, 0.06, 6), m.metal, { p: [0, -butt, 0] })
+  tipAt(g, [0, len - butt + headLen, 0])
   return g
 }
 
@@ -216,6 +227,7 @@ function caestus(ctx: KitCtx, hand: THREE.Object3D, side: number) {
   })
   // 腕口
   part(hand, cyl(0.1, 0.11, 0.06, 10), m.metal, { p: [0, 0.0, 0] })
+  tipAt(hand, [0, -0.24, 0.05])
 }
 
 /**
@@ -233,6 +245,12 @@ function inRightHand(rig: Rig, obj: THREE.Object3D, tilt = Math.PI / 2): void {
 
 export function buildWeapon(rig: Rig, type: WeaponType, ctx: KitCtx): void {
   const m = ctx.m
+  buildWeaponParts(rig, type, ctx, m)
+  // 刀光拖尾跟着右手那件的尖走（拳斗士是右拳）
+  rig.tip = (rig.armR.end.getObjectByName('tip') ?? undefined) as THREE.Object3D | undefined
+}
+
+function buildWeaponParts(rig: Rig, type: WeaponType, ctx: KitCtx, m: M): void {
   switch (type) {
     case 'BareHand':
       caestus(ctx, rig.armL.end, -1)

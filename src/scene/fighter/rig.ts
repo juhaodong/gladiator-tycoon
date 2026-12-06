@@ -84,6 +84,8 @@ export interface Rig {
   hipsY: number
   /** 手里拿着的那件（投枪出手后要藏起来）；徒手为空 */
   held?: THREE.Object3D
+  /** 右手那件武器的尖：刀光拖尾画到这里 */
+  tip?: THREE.Object3D
   /** 个性：动作相位错开 + 精神头（0 沉稳 ~ 1 躁动），决定待机弹跳的幅度和快慢 */
   phase: number
   energy: number
