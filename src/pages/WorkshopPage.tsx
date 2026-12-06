@@ -11,6 +11,10 @@ import { WEAPONS, type WeaponType } from '../data/weapons'
 import { useI18n } from '../hooks/useI18n'
 import { AnimeHead } from '../scene/anime/AnimeHead'
 import { VrmFighter } from '../scene/vrm/VrmFighter'
+import { Arena } from '../scene/arena/Arena'
+import { cellToWorld, TEAM_BLUE, TEAM_RED } from '../scene/arena/layout'
+import { insideArena } from '../domain/combat/shape'
+import { GAME_CONSTANTS } from '../data/constants'
 import { VRM_ATTACK, VRM_GEARS, type VrmGear } from '../scene/vrm/pose'
 import { VRM_POSE_OVERRIDE } from '../scene/vrm/pose'
 import { AutoFrame } from '../scene/AutoFrame'
@@ -176,6 +180,59 @@ function vsSpot(i: number): [number, number, number] {
   const s = Math.sin(VS_ANGLE)
   return [x * c + z * s, 0, -x * s + z * c]
 }
+/** 竞技场（?arena=1）：J1 场景；&grid=1 显示格子层，&mood=0..1 看台情绪，&n=3|6 每队几个人 */
+const ARENA = param('arena') === '1'
+const arenaInside = (x: number, y: number) =>
+  insideArena(x, y, GAME_CONSTANTS.GRID_SIZE_DEFAULT[0], GAME_CONSTANTS.GRID_SIZE_DEFAULT[1])
+/** 两队站位（格子坐标）：蓝队在 −X 半场、红队在 +X 半场，三人一组再往后排三人 */
+const ARENA_SPOTS: Record<'blue' | 'red', [number, number][]> = {
+  blue: [
+    [7, 6],
+    [6, 9],
+    [5, 4],
+    [3, 7],
+    [3, 10],
+    [4, 2],
+  ],
+  red: [
+    [12, 7],
+    [13, 4],
+    [14, 9],
+    [16, 6],
+    [16, 10],
+    [15, 2],
+  ],
+}
+const ARENA_GEARS: Record<'blue' | 'red', VrmGear[]> = {
+  blue: ['murmillo', 'thraex', 'archer', 'pugil', 'veles', 'hoplo'],
+  red: ['barbarian', 'hoplo', 'veles', 'thraex', 'murmillo', 'archer'],
+}
+
+function ArenaTeams() {
+  const n = Number(param('n') ?? 3)
+  return (
+    <>
+      {(['blue', 'red'] as const).flatMap((side) =>
+        ARENA_GEARS[side].slice(0, n).map((g, i) => {
+          const [x, , z] = cellToWorld(...ARENA_SPOTS[side][i])
+          return (
+            <VrmFighter
+              key={side + i}
+              instance={`${side}-${g}`}
+              gear={g}
+              url={vrmUrl(LINEUP_MALE.includes(g) ? 'HairSample_Male' : 'E')}
+              team={side === 'blue' ? TEAM_BLUE : TEAM_RED}
+              position={[x, 0, z]}
+              // 面朝对面半场，再往镜头方向偏一点
+              rotationY={side === 'blue' ? Math.PI / 2 - 0.45 : -Math.PI / 2 + 0.45}
+            />
+          )
+        }),
+      )}
+    </>
+  )
+}
+
 /** 干净画面（?clean=1）：不显示标题和操作面板，交付截图用 */
 const CLEAN = param('clean') === '1'
 const VRM_CYCLE = 2.0
@@ -221,7 +278,7 @@ function arcSpot(i: number, n: number): { position: [number, number, number]; ro
   return { position: [Math.sin(a) * R, 0, R * 0.55 - Math.cos(a) * R], rotationY: -a * 0.6 }
 }
 
-function Ground() {
+function Ground({ y = 0 }: { y?: number }) {
   const tex = useMemo(() => {
     const t = sandTexture().clone()
     t.repeat.set(36, 36)
@@ -230,7 +287,7 @@ function Ground() {
   }, [])
   // 沙地不吃光照：颜色按设计稿直出（#E9D3A8）；影子是叠在上面的一层冷紫半透明
   return (
-    <group>
+    <group position-y={y}>
       <mesh rotation-x={-Math.PI / 2}>
         <circleGeometry args={[90, 64]} />
         <meshBasicMaterial map={tex} />
@@ -347,14 +404,18 @@ export default function WorkshopPage() {
           quality={quality}
           silhouette={silhouette}
           anime={mode === 'single' && VRM_VIEW(view)}
+          shadowSpan={ARENA ? 20 : 8}
+          fogRange={ARENA ? [70, 240] : undefined}
           fov={
-            mode === 'single'
-              ? FACE_VIEW(view) || view === 'vrmface' || view === 'vrmface34'
-                ? 20
-                : 30
-              : battleCam
-                ? 40
-                : 35
+            ARENA
+              ? Number(param('fov') ?? 50)
+              : mode === 'single'
+                ? FACE_VIEW(view) || view === 'vrmface' || view === 'vrmface34'
+                  ? 20
+                  : 30
+                : battleCam
+                  ? 40
+                  : 35
           }
           camera={
             mode === 'single' && VRM_VIEW(view)
@@ -385,9 +446,18 @@ export default function WorkshopPage() {
             mode === 'single' ? TZ : 0,
           ]}
           minDistance={FACE_VIEW(view) || VRM_VIEW(view) ? 0.3 : 1.5}
-          maxDistance={mode === 'single' ? 9 : 24}
+          maxDistance={ARENA ? 90 : mode === 'single' ? 9 : 24}
         >
-          {!silhouette && <Ground />}
+          {!silhouette && <Ground y={ARENA ? -0.03 : 0} />}
+          {ARENA && (
+            <Arena
+              inside={arenaInside}
+              grid={param('grid') === '1'}
+              mood={Number(param('mood') ?? 0.4)}
+              time={() => vrmTime(performance.now() / 1000)}
+            />
+          )}
+          {ARENA && <ArenaTeams />}
           <AutoFrame
             enabled={
               mode === 'single'

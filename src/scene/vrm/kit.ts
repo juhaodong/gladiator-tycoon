@@ -7,7 +7,7 @@
 // 材质用二次元头部原型那套二分着色 + 屏幕等宽描边，和 VRM 的 MToon 观感一致。
 
 import * as THREE from 'three'
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { VRM, VRMHumanBoneName } from '@pixiv/three-vrm'
 
 import { MToonMaterial } from '@pixiv/three-vrm'
@@ -918,6 +918,71 @@ interface Held {
 }
 
 /** 七个流派的装备（鱼盔那一套是底子：腰带裙甲、凉鞋人人都有；头、手、腿按流派换） */
+/**
+ * 把一个零件组里不会单独动的网格按材质合并（矩阵烘进顶点）。
+ * 一套装备有一两百个小零件（甲片、铆钉、描边壳），12 人同屏时绘制次数会上千；
+ * 同一骨骼下同材质的合成一个，绘制次数降到原来的零头，外观不变。
+ */
+export function mergeStatic(root: THREE.Object3D) {
+  root.updateMatrixWorld(true)
+  const inv = root.matrixWorld.clone().invert()
+  const groups = new Map<
+    string,
+    {
+      mat: THREE.Material
+      order: number
+      shadow: [boolean, boolean]
+      geos: THREE.BufferGeometry[]
+      src: THREE.Mesh[]
+    }
+  >()
+  root.traverse((o) => {
+    const m = o as THREE.Mesh
+    if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh || Array.isArray(m.material)) return
+    if (!m.visible || m.morphTargetInfluences?.length) return
+    let g = m.geometry
+    if (g.index) g = g.toNonIndexed()
+    else g = g.clone()
+    for (const k of Object.keys(g.attributes))
+      if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k)
+    if (!g.attributes.normal) g.computeVertexNormals()
+    if (!g.attributes.uv)
+      g.setAttribute(
+        'uv',
+        new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2),
+      )
+    g.morphAttributes = {}
+    g.clearGroups()
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld))
+    const key = `${m.material.uuid}|${m.renderOrder}|${m.castShadow}|${m.receiveShadow}`
+    let e = groups.get(key)
+    if (!e)
+      groups.set(
+        key,
+        (e = {
+          mat: m.material,
+          order: m.renderOrder,
+          shadow: [m.castShadow, m.receiveShadow],
+          geos: [],
+          src: [],
+        }),
+      )
+    e.geos.push(g)
+    e.src.push(m)
+  })
+  for (const e of groups.values()) {
+    if (e.src.length < 2) continue
+    const geo = mergeGeometries(e.geos)
+    if (!geo) continue
+    for (const m of e.src) m.removeFromParent()
+    const merged = new THREE.Mesh(geo, e.mat)
+    merged.renderOrder = e.order
+    ;[merged.castShadow, merged.receiveShadow] = e.shadow
+    merged.frustumCulled = false
+    root.add(merged)
+  }
+}
+
 export function buildVrmKit(
   vrm: VRM,
   team: string,
@@ -936,14 +1001,23 @@ export function buildVrmKit(
   const canon = (v: THREE.Vector3) => v.set(v.x * S, v.y, v.z * S)
   const at = (n: VRMHumanBoneName) =>
     canon(vrm.scene.worldToLocal(h.getNormalizedBoneNode(n)!.getWorldPosition(new THREE.Vector3())))
+  const wraps = new Map<THREE.Object3D, THREE.Group>()
   const attach = (n: VRMHumanBoneName, obj: THREE.Object3D, world: THREE.Vector3) => {
     const bone = h.getNormalizedBoneNode(n)
     if (!bone) return
     const wrap = new THREE.Group()
+    // 同一骨骼的零件收进同一个合并组（见末尾 mergeStatic）
+    let pack = wraps.get(bone)
+    if (!pack) {
+      pack = new THREE.Group()
+      pack.name = 'kitPack'
+      bone.add(pack)
+      wraps.set(bone, pack)
+    }
     wrap.position.copy(canon(world.clone().sub(at(n))))
     if (S < 0) wrap.rotation.y = Math.PI
     wrap.add(obj)
-    bone.add(wrap)
+    pack.add(wrap)
   }
 
   const meshes: THREE.Mesh[] = []
@@ -1999,6 +2073,9 @@ export function buildVrmKit(
     grip: (out: THREE.Vector3) => (main ? main.obj.getWorldPosition(out) : out.set(0, 0, 0)),
     missile: gear === 'archer' || gear === 'veles' ? main?.obj : undefined,
   }
+  // 合并：贴身零件按骨骼合，手持物各自合（弓有会动的弦，不合）
+  for (const pack of wraps.values()) mergeStatic(pack)
+  for (const { obj, mode } of held) if (mode !== 'bow') mergeStatic(obj)
   vrm.scene.userData.vrmKit = kit
   return kit
 }

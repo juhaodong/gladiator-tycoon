@@ -385,6 +385,7 @@ export function VrmAttackFx({
       />
       {flying && <primitive object={flying} visible={false} />}
       <SparksAt age={() => sparkAge.current} at={() => sparkAt.current} />
+      <HitFlash age={() => word.current.age} at={() => hitPos.current} team={team} />
       <Onomatopoeia handle={word} text={HIT_WORD[gear]} team={team} />
       {(spec.kind === 'throw' || spec.kind === 'shoot') && (
         <Onomatopoeia handle={relWord} text="嗖" team={team} />
@@ -482,4 +483,156 @@ function VrmImpactFrame({ age }: { age: () => number | null }) {
     scene.overrideMaterial = ink
   })
   return null
+}
+
+// ── 受击火花：命中点一个白色星形爆闪 + 5 片阵营色碎片往外飞，约 3 帧，不见血 ──
+
+let starTex: THREE.CanvasTexture | null = null
+/** 八角星：长短尖交替，白芯，外圈一道墨色细边 */
+function starTexture(): THREE.CanvasTexture {
+  if (starTex) return starTex
+  const S = 256
+  const c = document.createElement('canvas')
+  c.width = c.height = S
+  const g = c.getContext('2d')!
+  g.translate(S / 2, S / 2)
+  const path = () => {
+    g.beginPath()
+    for (let i = 0; i < 16; i++) {
+      const r = i % 2 ? S * 0.11 : i % 4 ? S * 0.3 : S * 0.47
+      const th = (i / 16) * Math.PI * 2 - Math.PI / 2
+      g.lineTo(Math.cos(th) * r, Math.sin(th) * r)
+    }
+    g.closePath()
+  }
+  path()
+  g.lineJoin = 'round'
+  g.lineWidth = S * 0.035
+  g.strokeStyle = '#1A1420'
+  g.stroke()
+  g.fillStyle = '#FFFFFF'
+  g.fill()
+  starTex = new THREE.CanvasTexture(c)
+  starTex.colorSpace = THREE.SRGBColorSpace
+  return starTex
+}
+let shardTex: THREE.CanvasTexture | null = null
+/** 碎片：细长菱形，白色（材质色染成阵营色），墨边 */
+function shardTexture(): THREE.CanvasTexture {
+  if (shardTex) return shardTex
+  const S = 64
+  const c = document.createElement('canvas')
+  c.width = c.height = S
+  const g = c.getContext('2d')!
+  g.beginPath()
+  g.moveTo(S / 2, 2)
+  g.lineTo(S * 0.68, S / 2)
+  g.lineTo(S / 2, S - 2)
+  g.lineTo(S * 0.32, S / 2)
+  g.closePath()
+  g.fillStyle = '#FFFFFF'
+  g.fill()
+  g.lineWidth = 3
+  g.strokeStyle = '#1A1420'
+  g.stroke()
+  shardTex = new THREE.CanvasTexture(c)
+  shardTex.colorSpace = THREE.SRGBColorSpace
+  return shardTex
+}
+
+interface FlashParts {
+  star: THREE.Sprite
+  shards: THREE.Sprite[]
+}
+
+/** 摆一帧受击火花（模块函数：组件里不能直接改 memo 出来的对象） */
+function drawFlash(parts: FlashParts, a: number, p: THREE.Vector3, camera: THREE.Camera) {
+  // 星：一下弹到最大再收，同时转一点
+  const k = a / FLASH_LIFE
+  parts.star.visible = k < 1
+  parts.star.position.copy(p)
+  const sc = 0.85 * (k < 0.35 ? 0.5 + (k / 0.35) * 0.7 : 1.2 - (k - 0.35) * 0.9)
+  parts.star.scale.set(sc, sc, 1)
+  parts.star.material.rotation = 0.3 + k * 0.4
+  // 碎片：在屏幕平面里往外飞（按镜头的右 / 上方向撒开），一边飞一边缩
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion)
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion)
+  const f = a / SHARD_LIFE
+  parts.shards.forEach((sp, i) => {
+    const th = (i / SHARD_N) * Math.PI * 2 + rand(i + 70) * 0.8
+    const dist = (0.12 + 0.55 * Math.sqrt(f)) * (0.8 + rand(i + 80) * 0.4)
+    sp.position
+      .copy(p)
+      .addScaledVector(right, Math.cos(th) * dist)
+      .addScaledVector(up, Math.sin(th) * dist)
+    const s2 = 0.2 * (1 - f * 0.5)
+    sp.scale.set(s2 * 0.6, s2, 1)
+    // 菱形长轴顺着飞的方向
+    sp.material.rotation = th - Math.PI / 2
+  })
+}
+
+const FLASH_LIFE = 0.055
+const SHARD_LIFE = 0.1
+const SHARD_N = 5
+
+function HitFlash({
+  age,
+  at,
+  team,
+}: {
+  age: () => number | null
+  at: () => THREE.Vector3
+  team: string
+}) {
+  const group = useRef<THREE.Group>(null)
+  const parts = useMemo(() => {
+    const star = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: starTexture(),
+        depthTest: false,
+        toneMapped: false,
+        fog: false,
+      }),
+    )
+    star.renderOrder = 8
+    const shards = Array.from({ length: SHARD_N }, () => {
+      const sp = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: shardTexture(),
+          color: team,
+          depthTest: false,
+          toneMapped: false,
+          fog: false,
+        }),
+      )
+      sp.renderOrder = 8
+      return sp
+    })
+    return { star, shards }
+  }, [team])
+  useEffect(
+    () => () => {
+      parts.star.material.dispose()
+      for (const s of parts.shards) s.material.dispose()
+    },
+    [parts],
+  )
+  useFrame(({ camera }) => {
+    const g = group.current
+    if (!g) return
+    const a = age()
+    const on = a !== null && a >= 0 && a < SHARD_LIFE && !IMPACT_ON.value
+    g.visible = on
+    if (!on) return
+    drawFlash(parts, a!, at(), camera)
+  })
+  return (
+    <group ref={group} visible={false}>
+      <primitive object={parts.star} />
+      {parts.shards.map((sp, i) => (
+        <primitive key={i} object={sp} />
+      ))}
+    </group>
+  )
 }

@@ -623,6 +623,9 @@ export function Onomatopoeia({
         }
       // 不出画：字形（含描边、投影）约 1.13 个半高，弹到 120%、斜 13° 后约 1.5 个；
       // 再留 5% 画面边距、漂移 0.06 和推镜 6% 的余量
+      // 命中点本身也不许被字盖住（受击火花要露出来）
+      faces.push(new THREE.Vector2(hit.x * aspect, hit.y))
+      faces.push(new THREE.Vector2(0.08, 0))
       const edgeX = half * 1.5 + 0.06 + aspect * 0.16
       const edgeY = half * 1.5 + 0.06 + 0.16
       const clampC = (v: THREE.Vector2) => {

@@ -6,8 +6,8 @@
 // 触屏单指旋转、双指缩放（OrbitControls 自带），不允许平移 —— 免得把场景拖丢。
 
 import { OrbitControls } from '@react-three/drei'
-import { Canvas, useFrame } from '@react-three/fiber'
-import type { ReactNode } from 'react'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { useEffect, type ReactNode } from 'react'
 import * as THREE from 'three'
 
 import type { Quality } from '../store/graphics'
@@ -29,6 +29,10 @@ interface Props {
   silhouette?: boolean
   /** VRM 动漫底模：灯光按 MToon 的习惯调暗 */
   anime?: boolean
+  /** 阴影覆盖的半径（米）：竞技场整场要罩住遮阳布和看台 */
+  shadowSpan?: number
+  /** 雾的起止（米）：竞技场全景要看得到远处，雾往后推 */
+  fogRange?: [number, number]
 }
 
 /** 每帧把绘制缓冲区尺寸交给描边 shader；描边按 CSS 像素算，高 DPI 屏上跟着放大 */
@@ -38,6 +42,47 @@ function OutlineSync() {
     OUTLINE_PX.value = 2.5 * gl.getPixelRatio()
     HATCH_PX.value = 5 * gl.getPixelRatio()
   })
+  return null
+}
+
+/** 截图脚本用（?camhook=1）：window.__setCam([x,y,z], [tx,ty,tz]) 直接摆镜头，不用重载页面 */
+function CamHook() {
+  const get = useThree((s) => s.get)
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('camhook') !== '1') return
+    ;(window as unknown as { __setCam: unknown }).__setCam = (
+      p: [number, number, number],
+      t: [number, number, number],
+    ) => {
+      const { camera, controls } = get()
+      const ctl = controls as unknown as { target: THREE.Vector3; update: () => void } | null
+      camera.position.set(...p)
+      ctl?.target.set(...t)
+      ctl?.update()
+    }
+    ;(window as unknown as { __glInfo: unknown }).__glInfo = () => {
+      // 后期会在最后画一张全屏三角形，info 会被冲掉，所以直接数场景里看得见的面
+      let tris = 0
+      let meshes = 0
+      const byFighter: Record<string, number> = {}
+      get().scene.traverseVisible((o) => {
+        const m = o as THREE.Mesh
+        if (!m.isMesh) return
+        let a: THREE.Object3D | null = o
+        while (a && !a.userData.fighter) a = a.parent
+        const k = a ? 'fighter' : 'scene'
+        byFighter[k] = (byFighter[k] ?? 0) + 1
+        const g = m.geometry
+        const n = (g.index ? g.index.count : g.attributes.position.count) / 3
+        const inst = (m as THREE.InstancedMesh).isInstancedMesh
+          ? (m as THREE.InstancedMesh).count
+          : 1
+        tris += n * inst
+        meshes++
+      })
+      return { tris: Math.round(tris), meshes, byFighter }
+    }
+  }, [get])
   return null
 }
 
@@ -52,7 +97,11 @@ export function SceneCanvas({
   className,
   silhouette = false,
   anime = false,
+  shadowSpan = 8,
+  fogRange = [25, 90],
 }: Props) {
+  // 阴影相机放在太阳方向上、离得够远，罩得住 shadowSpan 半径里的东西
+  const sunK = shadowSpan > 8 ? (shadowSpan / 8) * 1.6 : 1
   const high = quality === 'high'
   return (
     <Canvas
@@ -70,25 +119,27 @@ export function SceneCanvas({
       }}
     >
       <OutlineSync />
+      <CamHook />
       <color attach="background" args={[silhouette ? '#ffffff' : HORIZON_COLOR]} />
-      {!silhouette && <fog attach="fog" args={[HORIZON_COLOR, 25, 90]} />}
+      {!silhouette && <fog attach="fog" args={[HORIZON_COLOR, fogRange[0], fogRange[1]]} />}
       {!silhouette && <Sky />}
       {/* 冷蓝天光：阴影里是冷紫，不是黑褐 */}
       {/* VRM 底模（MToon）按 VRoid 默认观感：主光约 1、偏冷的环境光；代码低模那套更亮 */}
       <hemisphereLight args={anime ? ['#C8D8FF', '#8C7A80', 1.1] : ['#9FC4FF', '#6B4F55', 2.2]} />
       {/* 低角度暖太阳：仰角约 35°、方位角约 60°（偏侧面），人身上明暗各占一块，影子拉长 */}
       <directionalLight
-        position={[7.1, 5.7, 4.1]}
+        position={[7.1 * sunK, 5.7 * sunK, 4.1 * sunK]}
         intensity={anime ? 1.9 : 5.5}
         color={anime ? '#fff1de' : '#ffd9a0'}
         castShadow
         shadow-mapSize-width={high ? 2048 : 1024}
         shadow-mapSize-height={high ? 2048 : 1024}
-        shadow-camera-left={-8}
-        shadow-camera-right={8}
-        shadow-camera-top={8}
-        shadow-camera-bottom={-8}
+        shadow-camera-left={-shadowSpan}
+        shadow-camera-right={shadowSpan}
+        shadow-camera-top={shadowSpan}
+        shadow-camera-bottom={-shadowSpan}
         shadow-bias={-0.001}
+        shadow-camera-far={shadowSpan * 8 + 40}
         shadow-normalBias={0.04}
       />
       {children}

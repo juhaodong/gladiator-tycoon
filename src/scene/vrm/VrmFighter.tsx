@@ -7,6 +7,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {
   VRMExpression,
   VRMExpressionMorphTargetBind,
@@ -50,6 +51,7 @@ function loadVrm(url: string, instance = ''): Promise<VRM> {
         .find((t) => t?.some((n) => n.endsWith('Fcl_MTH_Close')))
       VRMUtils.removeUnnecessaryVertices(gltf.scene)
       VRMUtils.combineSkeletons(gltf.scene)
+      mergeSkinned(gltf.scene)
       vrm.scene.traverse((o) => {
         const m = o as THREE.Mesh
         if (!m.isMesh) return
@@ -177,7 +179,49 @@ function addFclParts(vrm: VRM) {
   }
 }
 
+/**
+ * VRoid 的头发是几十条发束，每条一个蒙皮网格、同一个材质。
+ * 合骨架之后它们共用一套骨骼，同一父节点、同材质、没有形变的就并成一个：
+ * 一个人少七十多次绘制，12 人同屏时手机才扛得住。
+ */
+function mergeSkinned(root: THREE.Object3D) {
+  const groups = new Map<string, THREE.SkinnedMesh[]>()
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (!m.isSkinnedMesh || Array.isArray(m.material)) return
+    if (Object.keys(m.geometry.morphAttributes).length) return
+    const key = `${m.parent?.uuid}|${m.material.uuid}|${m.skeleton.uuid}|${m.bindMatrix.elements.join(',')}`
+    const list = groups.get(key) ?? []
+    list.push(m)
+    groups.set(key, list)
+  })
+  const ATTRS = ['position', 'normal', 'uv', 'skinIndex', 'skinWeight']
+  for (const list of groups.values()) {
+    if (list.length < 2) continue
+    const geos = list.map((m) => {
+      const g = m.geometry.clone()
+      for (const k of Object.keys(g.attributes)) if (!ATTRS.includes(k)) g.deleteAttribute(k)
+      g.clearGroups()
+      return g
+    })
+    if (geos.some((g) => ATTRS.some((k) => !g.attributes[k]))) continue
+    const geo = mergeGeometries(geos)
+    if (!geo) continue
+    const first = list[0]
+    const merged = new THREE.SkinnedMesh(geo, first.material)
+    merged.name = first.name
+    merged.position.copy(first.position)
+    merged.quaternion.copy(first.quaternion)
+    merged.scale.copy(first.scale)
+    merged.bind(first.skeleton, first.bindMatrix)
+    first.parent!.add(merged)
+    for (const m of list) m.removeFromParent()
+  }
+}
+
 export interface VrmFighterProps {
+  /** 同一底模、同一流派要站好几个人时（12 人场），各自一个实例名 */
+  instance?: string
   url?: string
   team?: string
   position?: [number, number, number]
@@ -211,6 +255,7 @@ export function VrmFighter({
   gear = 'murmillo',
   attack,
   hurt,
+  instance,
 }: VrmFighterProps) {
   const [vrm, setVrm] = useState<VRM | null>(null)
   const [kit, setKit] = useState<VrmKit | null>(null)
@@ -224,7 +269,7 @@ export function VrmFighter({
   const camera = useThree((st) => st.camera)
   useEffect(() => {
     let live = true
-    loadVrm(url, gear).then((v) => {
+    loadVrm(url, instance ?? gear).then((v) => {
       if (!live) return
       tintSkin(v, SKIN_TONE[LOOK[gear].skin])
       if (LOOK[gear].hair) dyeHair(v, LOOK[gear].hair!)
@@ -244,7 +289,7 @@ export function VrmFighter({
     return () => {
       live = false
     }
-  }, [url, team, camera, gear])
+  }, [url, team, camera, gear, instance])
   // 出招时：拟声字躲这个人的脸；自动取景框住整招的包围盒（整招采样一遍，镜头不跟着晃）
   useEffect(() => {
     if (!vrm || !kit || (!attack && !hurt)) return
