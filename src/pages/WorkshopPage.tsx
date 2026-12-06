@@ -211,17 +211,43 @@ const ARENA_GEARS: Record<'blue' | 'red', VrmGear[]> = {
 }
 
 /** 竞技场取景（&fit=1）：框住场上每个人（站位 ± 0.8 米、高 2.1 米），手机竖屏用 */
+const fighterBox = (cell: [number, number]) => {
+  const [x, , z] = cellToWorld(...cell)
+  return new THREE.Box3(
+    new THREE.Vector3(x - 0.7, 0, z - 0.7),
+    new THREE.Vector3(x + 0.7, 2.0, z + 0.7),
+  )
+}
+/**
+ * 出招特写演示（&duel=1）：蓝方第一个人每 DUEL_CYCLE 秒对红方第一个人出一招（红方那人挪到身前一格）。
+ * 镜头：出手前 0.15 秒已经推到两人（推近用 0.35 秒缓动），收招 0.3 秒后用 0.45 秒拉回全景。
+ */
+const DUEL = param('duel') === '1'
+const DUEL_CYCLE = 3.2
+const DUEL_START = 1.2
+const DUEL_GEAR: VrmGear = 'murmillo'
+const arenaSpot = (side: 'blue' | 'red', i: number): [number, number] =>
+  DUEL && side === 'red' && i === 0 ? [9, 6] : ARENA_SPOTS[side][i]
 function arenaBoxes() {
   const n = Number(param('n') ?? 3)
   return (['blue', 'red'] as const).flatMap((side) =>
-    ARENA_SPOTS[side].slice(0, n).map((cell) => {
-      const [x, , z] = cellToWorld(...cell)
-      return new THREE.Box3(
-        new THREE.Vector3(x - 0.7, 0, z - 0.7),
-        new THREE.Vector3(x + 0.7, 2.0, z + 0.7),
-      )
-    }),
+    ARENA_SPOTS[side].slice(0, n).map((_, i) => fighterBox(arenaSpot(side, i))),
   )
+}
+const ease = (x: number) => {
+  const t = Math.min(1, Math.max(0, x))
+  return t * t * (3 - 2 * t)
+}
+function duelFocus() {
+  if (!DUEL) return null
+  const spec = VRM_ATTACK[DUEL_GEAR]
+  const t = vrmTime(performance.now() / 1000) - DUEL_START
+  let u = ((t % DUEL_CYCLE) + DUEL_CYCLE) % DUEL_CYCLE
+  if (u > DUEL_CYCLE - 0.8) u -= DUEL_CYCLE
+  const full = spec.strikeFrom * spec.dur - 0.15
+  const back = spec.dur + 0.3
+  const w = u < back ? ease((u - (full - 0.35)) / 0.35) : 1 - ease((u - back) / 0.45)
+  return { boxes: [fighterBox(arenaSpot('blue', 0)), fighterBox(arenaSpot('red', 0))], w }
 }
 
 function ArenaTeams() {
@@ -230,7 +256,9 @@ function ArenaTeams() {
     <>
       {(['blue', 'red'] as const).flatMap((side) =>
         ARENA_GEARS[side].slice(0, n).map((g, i) => {
-          const [x, , z] = cellToWorld(...ARENA_SPOTS[side][i])
+          const [x, , z] = cellToWorld(...arenaSpot(side, i))
+          const striker = DUEL && side === 'blue' && i === 0
+          const victim = DUEL && side === 'red' && i === 0
           return (
             <VrmFighter
               key={side + i}
@@ -240,8 +268,36 @@ function ArenaTeams() {
               team={side === 'blue' ? TEAM_BLUE : TEAM_RED}
               position={[x, 0, z]}
               halo
-              // 面朝对面半场，再往镜头方向偏一点
-              rotationY={side === 'blue' ? Math.PI / 2 - 0.45 : -Math.PI / 2 + 0.45}
+              attack={
+                striker
+                  ? {
+                      cycle: DUEL_CYCLE,
+                      offset: -DUEL_START,
+                      impact: true,
+                      push: false,
+                      time: vrmTime,
+                    }
+                  : undefined
+              }
+              hurt={
+                victim
+                  ? {
+                      cycle: DUEL_CYCLE,
+                      at: DUEL_START + VRM_ATTACK[DUEL_GEAR].hit * VRM_ATTACK[DUEL_GEAR].dur,
+                      time: vrmTime,
+                    }
+                  : undefined
+              }
+              // 面朝对面半场，再往镜头方向偏一点（对打的两人正对着）
+              rotationY={
+                striker
+                  ? Math.PI / 2
+                  : victim
+                    ? -Math.PI / 2
+                    : side === 'blue'
+                      ? Math.PI / 2 - 0.45
+                      : -Math.PI / 2 + 0.45
+              }
             />
           )
         }),
@@ -475,7 +531,7 @@ export default function WorkshopPage() {
             />
           )}
           {ARENA && <ArenaTeams />}
-          {ARENA && param('fit') === '1' && <ArenaFit boxes={arenaBoxes} />}
+          {ARENA && param('fit') === '1' && <ArenaFit boxes={arenaBoxes} focus={duelFocus} />}
           <AutoFrame
             enabled={
               mode === 'single'
