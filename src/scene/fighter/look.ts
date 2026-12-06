@@ -23,9 +23,9 @@ export interface FighterLook {
   /** 稀有度点缀色：盔缨、腰带扣 */
   accent: string
   female: boolean
-  /** 横向粗壮系数 0.9 ~ 1.18，体质越高越壮 */
+  /** 横向粗壮系数 0.86 ~ 1.24，体质越高越壮 */
   bulk: number
-  /** 身高系数 0.94 ~ 1.06 */
+  /** 身高系数 0.92 ~ 1.1 */
   height: number
   armor: ArmorTier
   scar: boolean
@@ -82,7 +82,8 @@ export interface LookSource {
 export function lookOf(src: LookSource): FighterLook {
   const p = src.portrait
   const con = src.properties[PROP.CON] ?? 15
-  const bulk = Math.min(1.18, Math.max(0.9, 0.86 + con / 100))
+  // 体型差拉开：小个子精瘦、大块头宽一圈，一排人站着远看也分得出谁是谁
+  const bulk = Math.min(1.24, Math.max(0.86, 0.8 + con / 70))
   return {
     skin: p.skin,
     hair: p.hair,
@@ -93,7 +94,7 @@ export function lookOf(src: LookSource): FighterLook {
     accent: p.ring,
     female: src.female,
     bulk: src.female ? bulk * 0.92 : bulk,
-    height: (src.female ? 0.95 : 0.98) + unitHash(src.id) * 0.08,
+    height: (src.female ? 0.92 : 0.94) + unitHash(src.id) * 0.16,
     armor: ARMOR_BY_RARE[src.rare] ?? 0,
     scar: p.scar,
     phase: unitHash(src.id + '#phase'),

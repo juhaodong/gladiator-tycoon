@@ -358,10 +358,14 @@ const SLASH: Moves = {
 
 /** 双手剑：整个人往后弓 → 全身砸下去 → 剑尖几乎戳到沙里 */
 const CLEAVE: Moves = {
+  // 剑举过右肩、剑尖朝天朝后；左手握在右手下面的柄上（左右手的角度是解出来的，
+  // 保证两只手真的握在同一根柄上，而不是左臂横在脸前）
   W: {
-    shR: [-3.05, 0.1, -0.2],
-    elR: -1.65,
-    wrR: -0.75,
+    shR: [-2.3, -0.2, -0.3],
+    elR: -1.05,
+    wrR: 0.9,
+    shL: [-2.55, 0, 0.8],
+    elL: 0,
     spineX: -0.3,
     spineY: -0.25,
     headX: -0.15,
@@ -369,9 +373,11 @@ const CLEAVE: Moves = {
     drop: -0.05,
   },
   C: {
-    shR: [-1.25, -0.1, 0],
-    elR: -0.1,
-    wrR: 0.3,
+    shR: [-1.8, 0.6, -0.2],
+    elR: 0,
+    wrR: 0.75,
+    shL: [-1.8, 0, 0.8],
+    elL: 0,
     spineX: 0.5,
     spineY: 0.1,
     headX: 0.1,
@@ -380,9 +386,11 @@ const CLEAVE: Moves = {
     step: 0.38,
   },
   O: {
-    shR: [-0.55, -0.1, 0.05],
-    elR: -0.2,
-    wrR: 0.5,
+    shR: [-0.9, 0.6, -0.5],
+    elR: 0,
+    wrR: 0.45,
+    shL: [-0.6, -0.4, 0.8],
+    elL: -0.15,
     spineX: 0.62,
     spineY: 0.12,
     headX: 0.15,
@@ -569,6 +577,8 @@ function mirror(k: Key): Key {
   }
 }
 
+const EXAG = 1.2
+
 /** 按关键帧把出手叠到姿势上 */
 function applyMove(a: Angles, moves: Moves, t: number, mirrored: boolean): void {
   const g = {
@@ -604,8 +614,9 @@ function applyMove(a: Angles, moves: Moves, t: number, mirrored: boolean): void 
       a.wrR = lerp(wa, wb, u)
     }
   }
+  // 身体的动作统一放大一点：战场镜头是远景，小幅度的扭身在手机上根本看不出来
   const add = (f: 'spineX' | 'spineY' | 'spineZ' | 'headX' | 'lunge' | 'drop' | 'step') =>
-    lerp(A[f] ?? 0, B[f] ?? 0, u)
+    lerp(A[f] ?? 0, B[f] ?? 0, u) * EXAG
   a.spineX += add('spineX')
   a.spineY += add('spineY')
   a.spineZ += add('spineZ')
@@ -743,7 +754,7 @@ export function applyPose(rig: Rig, s: PoseState): void {
   // ── 待机：弹跳、换重心、东张西望、武器尖画圈 ──
   if (idle > 0) {
     const hz = style.bounceHz * (0.7 + 0.6 * e)
-    const bounceAmp = style.bounce * (0.5 + e) * idle
+    const bounceAmp = style.bounce * (0.65 + 1.1 * e) * idle
     const wave = Math.sin(time * Math.PI * hz)
     a.drop += bounceAmp * (1 - Math.abs(wave))
     // 弹起来时肩膀一高一低
@@ -798,11 +809,6 @@ export function applyPose(rig: Rig, s: PoseState): void {
       if (moves) {
         const mirrored = rig.weapon === 'BareHand' && s.swingDir < 0
         applyMove(a, moves, t, mirrored)
-        // 双手剑：左手跟着右手握在柄上
-        if (rig.weapon === 'Double') {
-          a.shL = [a.shR[0] + 0.1, -a.shR[1] * 0.5, 0.75]
-          a.elL = a.elR - 0.25
-        }
         // 短剑的反手：劈的方向随 swingDir 左右交替
         if (rig.weapon === 'Single' && s.swingDir < 0) {
           const k = t < 0.3 ? 0 : t < 0.48 ? 1 : 1 - strikePhase(t)[2]
