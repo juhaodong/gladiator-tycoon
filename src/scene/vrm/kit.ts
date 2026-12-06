@@ -792,16 +792,35 @@ function glove(team: Paint): THREE.Group {
   f.position.y = 0.02
   g.add(f)
   for (const y of [-0.03, 0.0, 0.04]) {
-    const b = new THREE.TorusGeometry(0.073, 0.008, 6, 20)
+    const b = new THREE.TorusGeometry(0.073, 0.009, 6, 20)
     b.rotateX(Math.PI / 2)
-    const bm = part(b, { base: '#E8DCC0', shade: '#9A8C78' }, 0.6)
+    const bm = part(b, team, 0.6)
     bm.position.y = y
     g.add(bm)
   }
   const cuff = part(new THREE.CylinderGeometry(0.05, 0.045, 0.1, 14), team, 1.1)
   cuff.position.y = -0.1
   g.add(cuff)
+  g.scale.setScalar(1.3)
   return g
+}
+
+const FUR_PAINT: Paint = { base: '#ffffff', shade: '#7A6A80' }
+
+/** 把 loft 出来的网格最后一圈做成锯齿：隔一个点往上一圈收 k（毛皮 / 兽皮的参差边） */
+function jag(g: THREE.BufferGeometry, sectors: number, rings: number, k: number, arc = false) {
+  const cols = arc ? sectors + 1 : sectors
+  const p = g.getAttribute('position')
+  const last = rings * cols
+  const prev = (rings - 1) * cols
+  for (let j = 0; j < cols; j += 2) {
+    const a = new THREE.Vector3().fromBufferAttribute(p, last + j)
+    const b = new THREE.Vector3().fromBufferAttribute(p, prev + j)
+    a.lerp(b, k)
+    p.setXYZ(last + j, a.x, a.y, a.z)
+  }
+  p.needsUpdate = true
+  g.computeVertexNormals()
 }
 
 type HeldMode = 'shield' | 'blade' | 'pole' | 'bow' | 'glove'
@@ -938,11 +957,87 @@ export function buildVrmKit(
     attach('upperChest', buckle, surf(armpit - 0.05, -0.35, 0.026))
   }
 
+  /** 不穿裙甲的流派的下半身：蛮族兽皮短裙、拳斗士宽腰布带、投枪兵 / 弓斗士阵营色短衣下摆 */
+  const lowerBody = (skirtLen: number) => {
+    if (gear === 'barbarian') {
+      const top = UP(hips, 0.03)
+      const g = loft(pts, top, UP(hips, -0.03 - skirtLen * 0.85), {
+        t0: 0,
+        t1: 1,
+        rings: 5,
+        sectors: 28,
+        pad: 0.02,
+        rMax: 0.24,
+        flare: 0.38,
+      })
+      jag(g, 28, 5, 0.55)
+      attach('hips', part(shell(g, 0.008), FUR_PAINT, 1.3, furTex()), top)
+      // 细皮腰绳 + 阵营色宽腰布
+      const sash = loft(pts, UP(hips, -0.01), UP(hips, 0.06), {
+        t0: 0,
+        t1: 1,
+        rings: 2,
+        pad: 0.026,
+        rMax: 0.22,
+      })
+      attach(
+        'hips',
+        part(shell(sash, 0.006), TEAM, 1, clothTex(TEAM.shade, 3, TEAM.base)),
+        UP(hips, -0.01),
+      )
+    } else if (gear === 'pugil') {
+      // 宽阵营色腰布带 + 前后两片短布
+      const sash = loft(pts, UP(hips, -0.03), UP(hips, 0.09), {
+        t0: 0,
+        t1: 1,
+        rings: 3,
+        pad: 0.02,
+        rMax: 0.22,
+      })
+      attach(
+        'hips',
+        part(shell(sash, 0.008), TEAM, 1.1, clothTex(TEAM.shade, 3, TEAM.base)),
+        UP(hips, -0.03),
+      )
+      for (const fz of [1, -1]) {
+        const L = skirtLen * 0.75
+        const f = new THREE.PlaneGeometry(0.16, L, 1, 3)
+        if (fz < 0) f.rotateY(Math.PI)
+        const p0 = surf(hips.y - 0.04 - L / 2, fz > 0 ? 0 : Math.PI, 0.015)
+        attach('hips', part(shell(f, 0.004), LINEN, 0.9, clothTex(TEAM.base, 1)), p0)
+      }
+    } else {
+      // 投枪兵 / 弓斗士：阵营色短衣下摆到大腿上部 + 一根皮腰绳
+      const top = UP(hips, 0.07)
+      const g = loft(pts, top, UP(hips, -0.03 - skirtLen * 0.7), {
+        t0: 0,
+        t1: 1,
+        rings: 6,
+        sectors: 28,
+        pad: 0.016,
+        rMax: 0.24,
+        flare: 0.3,
+      })
+      attach('hips', part(shell(g, 0.005), TEAM, 1, clothTex('#F2E6C8', 3, TEAM.base)), top)
+      const rope = loft(pts, UP(hips, 0.02), UP(hips, 0.04), {
+        t0: 0,
+        t1: 1,
+        rings: 1,
+        pad: 0.024,
+        rMax: 0.22,
+      })
+      attach('hips', part(shell(rope, 0.006), LEATHER, 0.9), UP(hips, 0.02))
+    }
+  }
+
   // ── 腰：宽铜腰带 + 亚麻短裤（盖住底模内衣）+ 亚麻短裙到大腿中部 + 一圈皮条垂片（pteruges）+ 阵营色前片 ──
   {
+    const armored = has('murmillo', 'thraex', 'hoplo')
     const a = UP(hips, -0.035)
-    const belt = loft(pts, a, UP(hips, 0.075), { t0: 0, t1: 1, rings: 3, pad: 0.026, rMax: 0.22 })
-    attach('hips', part(shell(belt, 0.01), BRONZE, 1.1, plateTex('band', 3)), a)
+    if (armored) {
+      const belt = loft(pts, a, UP(hips, 0.075), { t0: 0, t1: 1, rings: 3, pad: 0.026, rMax: 0.22 })
+      attach('hips', part(shell(belt, 0.01), BRONZE, 1.1, plateTex('band', 3)), a)
+    }
     const e = measure(
       meshes,
       (p) => Math.abs(p.y - (hips.y + 0.03)) < 0.02 && Math.abs(p.x) < 0.2,
@@ -963,63 +1058,67 @@ export function buildVrmKit(
     // 短裙
     const thigh = at('leftLowerLeg').y
     const skirtLen = hips.y - (hips.y + thigh) / 2 - 0.02 // 到大腿中部
-    const skirt = loft(pts, UP(hips, -0.03), UP(hips, -0.03 - skirtLen), {
-      t0: 0,
-      t1: 1,
-      rings: 5,
-      pad: 0.022,
-      rMax: 0.24,
-      flare: 0.32,
-    })
-    attach('hips', part(shell(skirt, 0.005), LINEN, 1, clothTex(TEAM.base, 3)), UP(hips, -0.03))
-    // 垂片：沿腰带一圈均匀排开、彼此略叠，盖住裙子的每一处接缝；都挂在胯上，腿怎么摆也不开缝
-    const n = 20
-    const yTop = hips.y - 0.02
-    const len = skirtLen * 0.95
-    const girth = Math.PI * ((e.maxX - e.minX) / 2 + rz + 0.04) // 腰一圈的近似周长
-    const sw = (girth / n) * 1.4
-    for (let i = 0; i < n; i++) {
-      const ang = -Math.PI + ((i + 0.5) / n) * Math.PI * 2
-      if (Math.abs(ang) < 0.46) continue // 正前方留给阵营色前片
-      const p0 = surf(yTop, ang, 0.034, 0.02, 0.25)
-      const strip = new THREE.Group()
-      const leather = part(new THREE.BoxGeometry(sw, len, 0.006), LEATHER, 0.9)
-      leather.position.y = -len / 2
-      strip.add(leather)
-      const tip = part(
-        new THREE.BoxGeometry(sw * 1.05, 0.03, 0.009),
-        BRONZE,
-        0.9,
-        plateTex('plate'),
+    if (!armored) {
+      lowerBody(skirtLen)
+    } else {
+      const skirt = loft(pts, UP(hips, -0.03), UP(hips, -0.03 - skirtLen), {
+        t0: 0,
+        t1: 1,
+        rings: 5,
+        pad: 0.022,
+        rMax: 0.24,
+        flare: 0.32,
+      })
+      attach('hips', part(shell(skirt, 0.005), LINEN, 1, clothTex(TEAM.base, 3)), UP(hips, -0.03))
+      // 垂片：沿腰带一圈均匀排开、彼此略叠，盖住裙子的每一处接缝；都挂在胯上，腿怎么摆也不开缝
+      const n = 20
+      const yTop = hips.y - 0.02
+      const len = skirtLen * 0.95
+      const girth = Math.PI * ((e.maxX - e.minX) / 2 + rz + 0.04) // 腰一圈的近似周长
+      const sw = (girth / n) * 1.4
+      for (let i = 0; i < n; i++) {
+        const ang = -Math.PI + ((i + 0.5) / n) * Math.PI * 2
+        if (Math.abs(ang) < 0.46) continue // 正前方留给阵营色前片
+        const p0 = surf(yTop, ang, 0.034, 0.02, 0.25)
+        const strip = new THREE.Group()
+        const leather = part(new THREE.BoxGeometry(sw, len, 0.006), LEATHER, 0.9)
+        leather.position.y = -len / 2
+        strip.add(leather)
+        const tip = part(
+          new THREE.BoxGeometry(sw * 1.05, 0.03, 0.009),
+          BRONZE,
+          0.9,
+          plateTex('plate'),
+        )
+        tip.position.y = -len + 0.012
+        strip.add(tip)
+        strip.rotation.order = 'YXZ'
+        strip.rotation.y = ang
+        strip.rotation.x = -(0.36 + 0.06 * Math.abs(Math.sin(ang))) // 下摆往外张（−x 是往外），顺着短裙盖在裙面外
+        attach('hips', strip, p0)
+      }
+      // 前片：阵营色，从腰带垂到垂片下沿，下端略收，金色滚边
+      const flapL = len + 0.03
+      const flap = new THREE.PlaneGeometry(0.18, flapL, 1, 4)
+      const fp = flap.getAttribute('position')
+      for (let i = 0; i < fp.count; i++) {
+        const y = fp.getY(i)
+        fp.setX(i, fp.getX(i) * (0.8 + (y / flapL + 0.5) * 0.4))
+        fp.setZ(i, -((y / flapL - 0.5) ** 2) * 0.05)
+      }
+      const fuv = flap.getAttribute('uv')
+      for (let i = 0; i < fuv.count; i++) fuv.setY(i, 1 - fuv.getY(i))
+      attach(
+        'hips',
+        part(
+          shell(flap, 0.005),
+          { base: '#ffffff', shade: TEAM.shade },
+          1,
+          clothTex('#D9B060', 1, TEAM.base),
+        ),
+        new THREE.Vector3(0, yTop - flapL / 2 + 0.01, cz + rz + 0.012),
       )
-      tip.position.y = -len + 0.012
-      strip.add(tip)
-      strip.rotation.order = 'YXZ'
-      strip.rotation.y = ang
-      strip.rotation.x = -(0.36 + 0.06 * Math.abs(Math.sin(ang))) // 下摆往外张（−x 是往外），顺着短裙盖在裙面外
-      attach('hips', strip, p0)
     }
-    // 前片：阵营色，从腰带垂到垂片下沿，下端略收，金色滚边
-    const flapL = len + 0.03
-    const flap = new THREE.PlaneGeometry(0.18, flapL, 1, 4)
-    const fp = flap.getAttribute('position')
-    for (let i = 0; i < fp.count; i++) {
-      const y = fp.getY(i)
-      fp.setX(i, fp.getX(i) * (0.8 + (y / flapL + 0.5) * 0.4))
-      fp.setZ(i, -((y / flapL - 0.5) ** 2) * 0.05)
-    }
-    const fuv = flap.getAttribute('uv')
-    for (let i = 0; i < fuv.count; i++) fuv.setY(i, 1 - fuv.getY(i))
-    attach(
-      'hips',
-      part(
-        shell(flap, 0.005),
-        { base: '#ffffff', shade: TEAM.shade },
-        1,
-        clothTex('#D9B060', 1, TEAM.base),
-      ),
-      new THREE.Vector3(0, yTop - flapL / 2 + 0.01, cz + rz + 0.012),
-    )
   }
 
   // ── 右臂：分节护臂（manica）：上臂 3 片 + 前臂 3 片弧形钢片，像瓦片一样往肘部方向叠
@@ -1124,7 +1223,19 @@ export function buildVrmKit(
         })
         attach(`${side}UpperLeg`, part(shell(q, 0.006), LINEN, 1, quiltTex()), hip)
       }
-    } else {
+    } else if (gear === 'barbarian') {
+      // 毛皮裹腿：从小腿中段裹到脚踝，上沿参差
+      const w = loft(pts, foot, knee, {
+        t0: 0.08,
+        t1: 0.6,
+        rings: 3,
+        sectors: 20,
+        pad: 0.012,
+        rMax: 0.09,
+      })
+      jag(w, 20, 3, 0.5)
+      attach(`${side}LowerLeg`, part(shell(w, 0.006), FUR_PAINT, 1.2, furTex()), foot)
+    } else if (gear !== 'pugil') {
       for (const t of [0.55, 0.7, 0.85]) {
         const w = loft(pts, knee, foot, {
           t0: t,
@@ -1485,31 +1596,47 @@ export function buildVrmKit(
       }
     }
     if (gear === 'barbarian') {
-      // 毛皮披肩：两块盖在肩头的兽皮（右肩更大）+ 脖子根一圈毛领，都用代码画的毛皮贴图
-      const fur: Paint = { base: '#ffffff', shade: '#7A6A80' }
-      // 只披在右肩（不对称；左臂横在身前时左肩那块会被看成一面盾）
-      for (const side of ['right'] as const) {
-        const sh = at(`${side}UpperArm`)
-        const big = 1.25
-        const pelt = new THREE.SphereGeometry(0.1 * big, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2.1)
-        pelt.scale(1.25, 0.7, 1.15)
-        attach(`${side}UpperArm`, part(shell(pelt, 0.01), fur, 1.3, furTex()), UP(sh, 0.025))
+      // 兽皮：一整张从左肩披到背后，下沿锯齿（剪影上是「一张皮」，不是一圈）
+      const a = UP(chest, 0.16)
+      const pelt = loft(pts, a, UP(chest, -0.2), {
+        t0: 0,
+        t1: 1,
+        rings: 5,
+        sectors: 16,
+        pad: 0.03,
+        rMax: 0.2,
+        flare: 0.3,
+        arc: Math.PI * 1.1,
+        front: new THREE.Vector3(0.8, 0, -0.6),
+      })
+      jag(pelt, 16, 5, 0.6, true)
+      attach('upperChest', part(shell(pelt, 0.01), FUR_PAINT, 1.4, furTex()), a)
+      const lsh = at('leftUpperArm')
+      const cap2 = new THREE.SphereGeometry(0.1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.1)
+      cap2.scale(1.2, 0.65, 1.1)
+      jag(cap2, 16, 8, 0.5, true)
+      attach('leftUpperArm', part(shell(cap2, 0.01), FUR_PAINT, 1.3, furTex()), UP(lsh, 0.03))
+      // 脸上的阵营色战纹：两颊各两道斜杠
+      const faceZ = (x: number, y: number) => {
+        let z = -1
+        for (let k = 0; k < pts.length; k += 3)
+          if (Math.abs(pts[k] - x) < 0.006 && Math.abs(pts[k + 1] - y) < 0.006)
+            z = Math.max(z, pts[k + 2])
+        return z
       }
-      const collar = new THREE.TorusGeometry(0.095, 0.04, 8, 24)
-      collar.rotateX(Math.PI / 2)
-      collar.scale(1.15, 1, 1)
-      attach(
-        'upperChest',
-        part(collar, fur, 1.3, furTex()),
-        new THREE.Vector3(0, chest.y + 0.12, chest.z - 0.01),
-      )
-      // 胸前一根皮绳 + 骨扣
-      const clasp = new THREE.TorusGeometry(0.02, 0.006, 6, 12)
-      attach(
-        'upperChest',
-        part(clasp, { base: '#E8DCC0', shade: '#9A8C78' }, 1),
-        surf(chest.y + 0.08, 0, 0.03),
-      )
+      for (const sx of [-1, 1])
+        for (const dy of [0, -0.014]) {
+          const line: THREE.Vector3[] = []
+          for (let i = 0; i <= 4; i++) {
+            const t = i / 4
+            const x = sx * (0.028 + t * 0.03)
+            const y = head.y + 0.045 + dy - t * 0.012
+            line.push(new THREE.Vector3(x, y, faceZ(x, y) + 0.0025))
+          }
+          if (line.some((v) => v.z < head.z)) continue
+          const tg = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(line), 8, 0.003, 4)
+          attach('head', part(tg, TEAM, 0), new THREE.Vector3())
+        }
     }
   }
 
@@ -1637,10 +1764,10 @@ export function buildVrmKit(
       obj: sword(0.95, 1.7, 0.22),
       hand: 'rightHand',
       mode: 'pole',
-      hint: [-0.35, 0.75, -0.55],
+      hint: [-0.7, 0.55, -0.45],
     })
   if (gear === 'hoplo')
-    held.push({ obj: spear(1.9), hand: 'rightHand', mode: 'pole', hint: [0.06, 1, 0.12] })
+    held.push({ obj: spear(1.9), hand: 'rightHand', mode: 'pole', hint: [0.12, -0.45, 1] })
   if (gear === 'veles')
     held.push({ obj: javelin(1.25), hand: 'rightHand', mode: 'pole', hint: [0.15, 0.3, 1] })
   if (gear === 'archer') {

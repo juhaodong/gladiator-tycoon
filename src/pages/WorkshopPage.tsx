@@ -156,6 +156,10 @@ const VRM_FACE_Y = 1.13
 /** 底模文件：单字母 = AvatarSample_X，其余是文件名 */
 /** 七人排：男底模穿这四个流派，其余女底模 */
 const LINEUP_MALE: VrmGear[] = ['murmillo', 'barbarian', 'hoplo', 'pugil']
+/** ?only=thraex,hoplo 只排这几个（手机横滑一屏 2~3 人的截图用） */
+const LINEUP_GEARS: VrmGear[] =
+  (new URLSearchParams(location.search).get('only')?.split(',') as VrmGear[] | undefined) ??
+  VRM_GEARS
 const vrmUrl = (b: string) =>
   `${import.meta.env.BASE_URL}models/${b.length === 1 ? `AvatarSample_${b}` : b}.vrm`
 /** 截图取景：?vcam=x,y,z&vt=目标高度 */
@@ -365,19 +369,13 @@ export default function WorkshopPage() {
           {mode === 'single' && VRM_VIEW(view) ? (
             param('lineup') === '1' ? (
               <>
-                {VRM_GEARS.map((g, i) => (
+                {LINEUP_GEARS.map((g, i) => (
                   <VrmFighter
                     key={g}
                     gear={g}
                     url={vrmUrl(LINEUP_MALE.includes(g) ? 'HairSample_Male' : 'E')}
                     team={i % 2 ? '#E8343A' : '#2F6BFF'}
-                    position={
-                      param('rows') === '2'
-                        ? i < 4
-                          ? [(i - 1.5) * 0.85, 0, 0.5]
-                          : [(i - 5) * 0.85, 0, -0.6]
-                        : [(i - 3) * 0.95, 0, 0]
-                    }
+                    position={[(i - (LINEUP_GEARS.length - 1) / 2) * 0.95, 0, 0]}
                   />
                 ))}
               </>

@@ -64,6 +64,67 @@ function loadVrm(url: string, instance = ''): Promise<VRM> {
 const SKIN_TONE = {
   wheat: new THREE.Color(0.95, 0.8, 0.66),
   fair: new THREE.Color(1.0, 0.92, 0.85),
+  deep: new THREE.Color(0.74, 0.55, 0.42),
+}
+
+/** 各流派的长相：肤色三档 + 发色（四个男的、三个女的不再像同一个人） */
+const LOOK: Record<VrmGear, { skin: keyof typeof SKIN_TONE; hair?: string }> = {
+  murmillo: { skin: 'wheat' },
+  thraex: { skin: 'fair' },
+  barbarian: { skin: 'fair', hair: '#B5532E' },
+  hoplo: { skin: 'deep', hair: '#4A3224' },
+  veles: { skin: 'deep', hair: '#20202A' },
+  archer: { skin: 'wheat', hair: '#E8D6A8' },
+  pugil: { skin: 'wheat', hair: '#D9B46A' },
+}
+
+/** 染发：按原贴图亮度重新上色（保留发丝明暗），阴影色跟着换 */
+function dyeHair(vrm: VRM, hex: string) {
+  const c = new THREE.Color(hex)
+  vrm.scene.traverse((o) => {
+    const m = o as THREE.Mesh
+    if (!m.isMesh) return
+    for (const mat of ([] as THREE.Material[]).concat(m.material)) {
+      if (!mat.name.includes('HAIR') || mat.userData.dyed) continue
+      const mt = mat as THREE.Material & {
+        map?: THREE.Texture | null
+        color?: THREE.Color
+        shadeColorFactor?: THREE.Color
+        shadeMultiplyTexture?: THREE.Texture | null
+      }
+      const img = mt.map?.image as CanvasImageSource & { width: number; height: number }
+      if (img?.width) {
+        const cv = document.createElement('canvas')
+        cv.width = img.width
+        cv.height = img.height
+        const g = cv.getContext('2d')!
+        g.drawImage(img, 0, 0)
+        const d = g.getImageData(0, 0, cv.width, cv.height)
+        let mx = 1
+        for (let i = 0; i < d.data.length; i += 4)
+          mx = Math.max(mx, d.data[i] * 0.3 + d.data[i + 1] * 0.59 + d.data[i + 2] * 0.11)
+        for (let i = 0; i < d.data.length; i += 4) {
+          const l = (d.data[i] * 0.3 + d.data[i + 1] * 0.59 + d.data[i + 2] * 0.11) / mx
+          const k = 0.45 + 0.75 * l
+          d.data[i] = Math.min(255, c.r * 255 * k)
+          d.data[i + 1] = Math.min(255, c.g * 255 * k)
+          d.data[i + 2] = Math.min(255, c.b * 255 * k)
+        }
+        g.putImageData(d, 0, 0)
+        const t = new THREE.CanvasTexture(cv)
+        t.colorSpace = mt.map!.colorSpace
+        t.flipY = mt.map!.flipY
+        t.wrapS = mt.map!.wrapS
+        t.wrapT = mt.map!.wrapT
+        mt.map = t
+        if (mt.shadeMultiplyTexture) mt.shadeMultiplyTexture = t
+      }
+      mt.color?.setRGB(1, 1, 1)
+      mt.shadeColorFactor?.setRGB(0.55, 0.45, 0.55)
+      mat.needsUpdate = true
+      mat.userData.dyed = true
+    }
+  })
 }
 function tintSkin(vrm: VRM, tone: THREE.Color) {
   vrm.scene.traverse((o) => {
@@ -136,7 +197,8 @@ export function VrmFighter({
     let live = true
     loadVrm(url, gear).then((v) => {
       if (!live) return
-      tintSkin(v, url.includes('Male') ? SKIN_TONE.wheat : SKIN_TONE.fair)
+      tintSkin(v, SKIN_TONE[LOOK[gear].skin])
+      if (LOOK[gear].hair) dyeHair(v, LOOK[gear].hair!)
       addFclParts(v)
       // 眼睛看镜头
       if (v.lookAt) v.lookAt.target = camera
