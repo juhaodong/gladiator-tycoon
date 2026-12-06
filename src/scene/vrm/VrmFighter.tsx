@@ -16,15 +16,16 @@ import {
   type VRMHumanBoneName,
 } from '@pixiv/three-vrm'
 
-import { buildMurmilloKit } from './kit'
-import { applyVrmPose, MURMILLO_HERO } from './pose'
+import { buildVrmKit } from './kit'
+import { applyVrmPose, VRM_HERO, type VrmGear } from './pose'
 
 /** 藏掉的现代服装（材质名里带这些字的网格） */
 const HIDE = ['Tops_', 'Bottoms_', 'Shoes_', 'Onepice_', 'Accessory_']
 
 const cache = new Map<string, Promise<VRM>>()
-function loadVrm(url: string): Promise<VRM> {
-  let p = cache.get(url)
+/** instance：同一个底模要同时站好几个人时，各自加载一份（场景图不能共用） */
+function loadVrm(url: string, instance = ''): Promise<VRM> {
+  let p = cache.get(url + '#' + instance)
   if (!p) {
     const loader = new GLTFLoader()
     loader.register((parser) => new VRMLoaderPlugin(parser))
@@ -54,7 +55,7 @@ function loadVrm(url: string): Promise<VRM> {
       })
       return vrm
     })
-    cache.set(url, p)
+    cache.set(url + '#' + instance, p)
   }
   return p
 }
@@ -112,6 +113,7 @@ export interface VrmFighterProps {
   position?: [number, number, number]
   rotationY?: number
   expression?: Partial<Record<string, number>>
+  gear?: VrmGear
 }
 
 export function VrmFighter({
@@ -120,6 +122,7 @@ export function VrmFighter({
   position,
   rotationY = 0,
   expression,
+  gear = 'murmillo',
 }: VrmFighterProps) {
   const [vrm, setVrm] = useState<VRM | null>(null)
   // 冷峻：女 angry 0.3 + 眯眼；男只压眉、眯眼、闭嘴、嘴角略下压（整脸 angry 会咧嘴）
@@ -131,7 +134,7 @@ export function VrmFighter({
   const camera = useThree((st) => st.camera)
   useEffect(() => {
     let live = true
-    loadVrm(url).then((v) => {
+    loadVrm(url, gear).then((v) => {
       if (!live) return
       tintSkin(v, url.includes('Male') ? SKIN_TONE.wheat : SKIN_TONE.fair)
       addFclParts(v)
@@ -139,7 +142,7 @@ export function VrmFighter({
       if (v.lookAt) v.lookAt.target = camera
       // 装备只挂一次
       if (!v.scene.userData.kit && !new URLSearchParams(location.search).has('nokit')) {
-        buildMurmilloKit(v, team, MURMILLO_HERO, { female: !url.includes('Male') })
+        buildVrmKit(v, team, gear, VRM_HERO[gear], { female: !url.includes('Male') })
         v.scene.userData.kit = true
       }
       ;(window as unknown as { __vrm?: VRM }).__vrm = v
@@ -148,10 +151,10 @@ export function VrmFighter({
     return () => {
       live = false
     }
-  }, [url, team, camera])
+  }, [url, team, camera, gear])
   useFrame((_, dt) => {
     if (!vrm) return
-    applyVrmPose(vrm, MURMILLO_HERO)
+    applyVrmPose(vrm, VRM_HERO[gear])
     const em = vrm.expressionManager
     if (em) for (const [k, v] of Object.entries(face)) em.setValue(k, v ?? 0)
     vrm.update(dt)

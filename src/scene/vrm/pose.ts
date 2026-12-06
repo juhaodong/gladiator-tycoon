@@ -231,3 +231,63 @@ export const MURMILLO_HERO: VrmPose = {
   leftGrip: 1,
   rightGrip: 1,
 }
+
+/** 七个流派（对应武器类型，见 scene/fighter/kit.ts 顶部的表） */
+export type VrmGear = 'murmillo' | 'thraex' | 'barbarian' | 'hoplo' | 'veles' | 'archer' | 'pugil'
+export const VRM_GEARS: VrmGear[] = [
+  'murmillo',
+  'thraex',
+  'barbarian',
+  'hoplo',
+  'veles',
+  'archer',
+  'pugil',
+]
+
+const withHands = (
+  base: VrmPose,
+  leftHand: Limb,
+  rightHand: Limb,
+  extra: Partial<VrmPose> = {},
+): VrmPose => ({ ...base, leftHand, rightHand, ...extra })
+
+/**
+ * 各流派的亮相：身体（低重心大弓步、上身前压）沿用鱼盔那套，只换两只手：
+ *   色雷斯：小方盾护胸，弯刀压低往前探；蛮族：双手把大剑扛在右肩后；
+ *   重装枪：盾同鱼盔，右手握长枪竖在身侧；投枪：左手前指瞄准，右手把投枪举过肩；
+ *   弓斗士：左臂前伸持弓，右手拉弦到下巴；拳斗士：双拳护在脸前。
+ */
+export const VRM_HERO: Record<VrmGear, VrmPose> = {
+  murmillo: MURMILLO_HERO,
+  thraex: withHands(
+    MURMILLO_HERO,
+    { to: [0.14, 0.98, 0.32], pole: [1.0, -0.25, 0.05] },
+    { to: [-0.3, 0.92, 0.36], pole: [-1.0, -0.3, -0.2] },
+  ),
+  barbarian: withHands(
+    MURMILLO_HERO,
+    { to: [-0.12, 0.96, 0.22], pole: [0.6, -0.8, 0.3] },
+    { to: [-0.24, 1.02, 0.12], pole: [-1.0, -0.4, 0.0] },
+  ),
+  hoplo: withHands(
+    MURMILLO_HERO,
+    { to: [0.12, 0.92, 0.34], pole: [1.0, -0.25, 0.05] },
+    { to: [-0.34, 0.98, 0.16], pole: [-1.0, -0.6, -0.2] },
+  ),
+  veles: withHands(
+    MURMILLO_HERO,
+    { to: [0.32, 1.08, 0.36], pole: [1.0, -0.4, -0.3] },
+    { to: [-0.3, 1.28, -0.14], pole: [-1.0, 0.3, -0.2] },
+  ),
+  archer: withHands(
+    MURMILLO_HERO,
+    { to: [0.42, 1.04, 0.3], pole: [1.0, -0.6, -0.3] },
+    { to: [-0.04, 1.08, 0.08], pole: [-1.0, 0.2, -0.6] },
+    { rightGrip: 0.6 },
+  ),
+  pugil: withHands(
+    MURMILLO_HERO,
+    { to: [0.1, 1.08, 0.32], pole: [1.0, -0.8, 0.0] },
+    { to: [-0.12, 1.02, 0.22], pole: [-1.0, -0.8, 0.0] },
+  ),
+}

@@ -12,7 +12,7 @@ import type { VRM, VRMHumanBoneName } from '@pixiv/three-vrm'
 
 import { MToonMaterial } from '@pixiv/three-vrm'
 import { outlineMat } from '../anime/head'
-import { applyVrmPose, type VrmPose } from './pose'
+import { applyVrmPose, type VrmGear, type VrmPose } from './pose'
 
 // 描边：和底模 MToon 的描边同色系（深褐，不是纯黑），细
 const INK = '#2E211C'
@@ -582,8 +582,247 @@ function shieldFace(team: string): THREE.Texture {
   return t
 }
 
-export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { female: boolean }) {
-  const held: { obj: THREE.Object3D; kind: 'shield' | 'sword' }[] = []
+/** 绗缝护垫：亚麻底 + 横向缝线 */
+let QUILT: THREE.Texture | null = null
+function quiltTex(): THREE.Texture {
+  if (QUILT) return QUILT
+  const [c, g] = canvas(128, 128)
+  g.fillStyle = '#ffffff'
+  g.fillRect(0, 0, 128, 128)
+  g.fillStyle = 'rgba(90,70,60,0.45)'
+  for (let y = 10; y < 128; y += 22) g.fillRect(0, y, 128, 2)
+  g.fillStyle = 'rgba(0,0,0,0.08)'
+  for (let y = 0; y < 128; y += 22) g.fillRect(0, y + 12, 128, 8)
+  QUILT = tex(c, 3)
+  return QUILT
+}
+
+/** 毛皮：棕灰底、顺毛的短笔触、下沿一圈深色 */
+let FUR: THREE.Texture | null = null
+function furTex(): THREE.Texture {
+  if (FUR) return FUR
+  const [c, g] = canvas(256, 128)
+  g.fillStyle = '#8A6A4C'
+  g.fillRect(0, 0, 256, 128)
+  for (let i = 0; i < 600; i++) {
+    const x = (i * 97) % 256
+    const y = (i * 53) % 128
+    g.strokeStyle = i % 3 ? 'rgba(60,40,28,0.5)' : 'rgba(200,170,130,0.5)'
+    g.lineWidth = 1.5
+    g.beginPath()
+    g.moveTo(x, y)
+    g.lineTo(x + 2, y + 9)
+    g.stroke()
+  }
+  const grd = g.createLinearGradient(0, 0, 0, 30)
+  grd.addColorStop(0, 'rgba(40,26,18,0.8)')
+  grd.addColorStop(1, 'rgba(40,26,18,0)')
+  g.fillStyle = grd
+  g.fillRect(0, 0, 256, 30)
+  FUR = tex(c, 3)
+  return FUR
+}
+
+/** 直剑：原点在护手，剑刃沿 +Y。bladeL 刃长、w 宽度倍数、gripL 握柄长（大剑双手握） */
+function sword(bladeL: number, w: number, gripL: number): THREE.Group {
+  const sw = new THREE.Group()
+  const hw = 0.025 * w
+  const blade = new THREE.Shape()
+  blade.moveTo(-hw, 0)
+  blade.lineTo(-hw * 1.05, bladeL * 0.75)
+  blade.lineTo(0, bladeL)
+  blade.lineTo(hw * 1.05, bladeL * 0.75)
+  blade.lineTo(hw, 0)
+  blade.lineTo(-hw, 0)
+  const bg = new THREE.ExtrudeGeometry(blade, {
+    depth: 0.004,
+    bevelEnabled: true,
+    bevelThickness: 0.004,
+    bevelSize: 0.006,
+    bevelSegments: 1,
+  })
+  bg.translate(0, 0, -0.002)
+  sw.add(part(bg, BLADE, 1))
+  // 血槽：两面各一道深色细槽；一侧刃口一道硬高光
+  for (const z of [0.0062, -0.0062]) {
+    const f = part(
+      new THREE.BoxGeometry(0.008 * w, bladeL * 0.62, 0.0015),
+      { base: '#56606E', shade: '#353C48' },
+      0,
+    )
+    f.position.set(0, bladeL * 0.36, z)
+    sw.add(f)
+  }
+  const edge = part(
+    new THREE.BoxGeometry(0.0035, bladeL * 0.58, 0.012),
+    { base: '#FFFFFF', shade: '#C9D4DE' },
+    0,
+  )
+  edge.position.set(hw * 1.04, bladeL * 0.3, 0)
+  sw.add(edge)
+  sw.add(part(new THREE.BoxGeometry(0.08 * w, 0.022, 0.03), BRONZE, 1.2))
+  const grip = part(new THREE.CylinderGeometry(0.014, 0.016, gripL, 8), LEATHER, 1.2)
+  grip.position.y = -gripL / 2 - 0.01
+  sw.add(grip)
+  const pommel = part(new THREE.SphereGeometry(0.024, 10, 8), BRONZE, 1.2)
+  pommel.position.y = -gripL - 0.02
+  sw.add(pommel)
+  return sw
+}
+
+/** 色雷斯弯刀（sica）：刃往前弯成一道钩，原点在护手 */
+function sica(): THREE.Group {
+  const g = new THREE.Group()
+  const L = 0.44
+  const sh = new THREE.Shape()
+  sh.moveTo(-0.02, 0)
+  sh.quadraticCurveTo(-0.03, L * 0.6, 0.06, L)
+  sh.quadraticCurveTo(0.03, L * 0.55, 0.022, 0)
+  sh.lineTo(-0.02, 0)
+  const bg = new THREE.ExtrudeGeometry(sh, {
+    depth: 0.004,
+    bevelEnabled: true,
+    bevelThickness: 0.003,
+    bevelSize: 0.004,
+    bevelSegments: 1,
+  })
+  bg.translate(0, 0, -0.002)
+  g.add(part(bg, BLADE, 1))
+  g.add(part(new THREE.BoxGeometry(0.07, 0.02, 0.03), BRONZE, 1.2))
+  const grip = part(new THREE.CylinderGeometry(0.014, 0.016, 0.1, 8), LEATHER, 1.2)
+  grip.position.y = -0.06
+  g.add(grip)
+  return g
+}
+
+/** 长枪：原点在握点（离枪尾 40%），枪尖沿 +Y */
+function spear(L: number): THREE.Group {
+  const g = new THREE.Group()
+  const shaft = part(
+    new THREE.CylinderGeometry(0.013, 0.015, L, 8),
+    { base: '#9A6E40', shade: '#5A3A20' },
+    1,
+  )
+  shaft.position.y = L * 0.1
+  g.add(shaft)
+  const head = new THREE.Shape()
+  head.moveTo(-0.025, 0)
+  head.quadraticCurveTo(-0.035, 0.1, 0, 0.2)
+  head.quadraticCurveTo(0.035, 0.1, 0.025, 0)
+  head.lineTo(-0.025, 0)
+  const hg = new THREE.ExtrudeGeometry(head, {
+    depth: 0.006,
+    bevelEnabled: true,
+    bevelSize: 0.003,
+    bevelThickness: 0.003,
+    bevelSegments: 1,
+  })
+  hg.translate(0, 0, -0.003)
+  const hm = part(hg, BLADE, 1)
+  hm.position.y = L * 0.6
+  g.add(hm)
+  const ferrule = part(new THREE.CylinderGeometry(0.018, 0.016, 0.05, 8), BRONZE, 1)
+  ferrule.position.y = L * 0.6 - 0.02
+  g.add(ferrule)
+  return g
+}
+
+/** 投枪（或箭）：原点在中间偏后，尖沿 +Y */
+function javelin(L: number, arrow = false): THREE.Group {
+  const g = new THREE.Group()
+  const r = arrow ? 0.005 : 0.009
+  const shaft = part(
+    new THREE.CylinderGeometry(r, r, L, 6),
+    { base: '#C9A36A', shade: '#7A5A30' },
+    arrow ? 0.6 : 0.9,
+  )
+  shaft.position.y = L * 0.15
+  g.add(shaft)
+  const tip = part(new THREE.ConeGeometry(arrow ? 0.012 : 0.02, arrow ? 0.05 : 0.12, 6), BLADE, 0.8)
+  tip.position.y = L * 0.65 + (arrow ? 0.02 : 0.05)
+  g.add(tip)
+  if (arrow) {
+    const fl = part(
+      new THREE.BoxGeometry(0.03, 0.07, 0.002),
+      { base: '#E8343A', shade: '#8A1A20' },
+      0.6,
+    )
+    fl.position.y = -L * 0.3
+    g.add(fl)
+  } else {
+    // 投掷用的皮绳圈（amentum）
+    const loop = part(new THREE.TorusGeometry(0.02, 0.004, 4, 10), LEATHER, 0.6)
+    g.add(loop)
+  }
+  return g
+}
+
+/** 反曲弓：弓臂在 YZ 平面里往 +Z（前）鼓、两头反翘，弦在后面；原点在握把 */
+function bow(): THREE.Group {
+  const g = new THREE.Group()
+  const pts: THREE.Vector3[] = []
+  const L = 0.42
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16 - 0.5 // -0.5..0.5
+    const y = t * L * 2
+    const z = 0.09 * Math.cos(t * Math.PI) - 0.07 * Math.pow(Math.abs(t * 2), 6)
+    pts.push(new THREE.Vector3(0, y, z))
+  }
+  g.add(
+    part(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.012, 6),
+      { base: '#6E4326', shade: '#3A2114' },
+      1.1,
+    ),
+  )
+  const grip = part(new THREE.CylinderGeometry(0.018, 0.018, 0.1, 8), LEATHER, 1)
+  grip.position.z = 0.09
+  g.add(grip)
+  const string = new THREE.TubeGeometry(new THREE.LineCurve3(pts[0], pts[16]), 1, 0.002, 3)
+  g.add(part(string, { base: '#EFE9DC', shade: '#A49CA6' }, 0))
+  return g
+}
+
+/** 拳套（caestus）：比拳头大一圈的皮套 + 几道绑带 + 阵营色袖口，原点在拳心、前臂方向 +Y */
+function glove(team: Paint): THREE.Group {
+  const g = new THREE.Group()
+  const fist = new THREE.SphereGeometry(0.075, 16, 12)
+  fist.scale(1, 1.15, 0.95)
+  const f = part(fist, LEATHER, 1.4)
+  f.position.y = 0.02
+  g.add(f)
+  for (const y of [-0.03, 0.0, 0.04]) {
+    const b = new THREE.TorusGeometry(0.073, 0.008, 6, 20)
+    b.rotateX(Math.PI / 2)
+    const bm = part(b, { base: '#E8DCC0', shade: '#9A8C78' }, 0.6)
+    bm.position.y = y
+    g.add(bm)
+  }
+  const cuff = part(new THREE.CylinderGeometry(0.05, 0.045, 0.1, 14), team, 1.1)
+  cuff.position.y = -0.1
+  g.add(cuff)
+  return g
+}
+
+type HeldMode = 'shield' | 'blade' | 'pole' | 'bow' | 'glove'
+interface Held {
+  obj: THREE.Object3D
+  hand: 'leftHand' | 'rightHand'
+  mode: HeldMode
+  /** 规范方向的提示（剑尖 / 枪尖 / 弓臂上端朝哪） */
+  hint?: [number, number, number]
+}
+
+/** 七个流派的装备（鱼盔那一套是底子：腰带裙甲、凉鞋人人都有；头、手、腿按流派换） */
+export function buildVrmKit(
+  vrm: VRM,
+  team: string,
+  gear: VrmGear,
+  pose: VrmPose,
+  opts: { female: boolean },
+) {
+  const held: Held[] = []
+  const has = (...g: VrmGear[]) => g.includes(gear)
   const h = vrm.humanoid
   vrm.humanoid.resetNormalizedPose()
   vrm.scene.updateMatrixWorld(true)
@@ -617,8 +856,6 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
   const hips = at('hips')
   const chest = at('upperChest') ?? at('chest')
   const head = at('head')
-  const lKnee = at('leftLowerLeg')
-  const lFoot = at('leftFoot')
   const rArm = at('rightUpperArm')
   const rElbow = at('rightLowerArm')
   const rHand = at('rightHand')
@@ -721,7 +958,8 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
       pad: 0.007,
       rMax: 0.2,
     })
-    attach('hips', part(shell(briefs, 0.004), LINEN, 0.8, clothTex('#B9AE98', 3)), UP(hips, 0.01))
+    // 深色缠腰布（不再是白色，免得从裙甲缝里看着像内衣）
+    attach('hips', part(shell(briefs, 0.004), LEATHER, 0.8), UP(hips, 0.01))
     // 短裙
     const thigh = at('leftLowerLeg').y
     const skirtLen = hips.y - (hips.y + thigh) / 2 - 0.02 // 到大腿中部
@@ -786,7 +1024,7 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
 
   // ── 右臂：分节护臂（manica）：上臂 3 片 + 前臂 3 片弧形钢片，像瓦片一样往肘部方向叠
   //    （靠肘的那片压在上面），片与片之间有阴影线；前臂最后一片收窄停在腕上，拳头露出来 ──
-  {
+  if (has('murmillo', 'thraex', 'hoplo')) {
     const fwd = new THREE.Vector3(0, 1, 0) // T-pose 手臂的「前方」取手背（+Y）
     const plates: [
       VRMHumanBoneName,
@@ -841,40 +1079,63 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
     }
   }
 
-  // ── 左腿：铜护胫（ocrea）前半圈贴着小腿 + 护膝；右腿：皮绑腿 ──
-  {
-    const g = loft(pts, lKnee, lFoot, {
-      t0: -0.06, // 上端包住膝盖
-      t1: 0.88,
-      rings: 8,
-      sectors: 14,
-      pad: 0.014,
-      rMax: 0.08,
-      arc: Math.PI * 0.85,
-      ellipse: true,
-    })
-    attach('leftLowerLeg', part(shell(g, 0.008), BRONZE, 1.1, plateTex('plate')), lKnee)
-    const knee = new THREE.SphereGeometry(0.036, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)
-    knee.rotateX(Math.PI / 2)
-    knee.scale(1.15, 1.25, 0.6)
-    const ke = measure(meshes, (p) => Math.abs(p.y - lKnee.y) < 0.02 && p.x > 0.02 && p.x < 0.16, S)
-    attach(
-      'leftLowerLeg',
-      part(shell(knee, 0.006), BRONZE, 1.1, plateTex('dome')),
-      new THREE.Vector3(lKnee.x, lKnee.y + 0.01, ke.maxZ + 0.022),
-    )
-    const rKnee = at('rightLowerLeg')
-    const rFoot = at('rightFoot')
-    for (const t of [0.55, 0.7, 0.85]) {
-      const w = loft(pts, rKnee, rFoot, {
-        t0: t,
-        t1: t + 0.09,
-        rings: 1,
-        sectors: 20,
-        pad: 0.004,
+  // ── 腿：铜护胫（ocrea，贴小腿、盖住膝盖、带护膝鼓包）或皮绑腿。
+  //    鱼盔只护左腿（前腿）；色雷斯、重装枪两条腿都护，色雷斯再加绗缝大腿护垫；其余流派两腿绑皮条 ──
+  for (const side of ['left', 'right'] as const) {
+    const knee = at(`${side}LowerLeg`)
+    const foot = at(`${side}Foot`)
+    const greave = has('thraex', 'hoplo') || (gear === 'murmillo' && side === 'left')
+    if (greave) {
+      const g = loft(pts, knee, foot, {
+        t0: -0.06, // 上端包住膝盖
+        t1: 0.88,
+        rings: 8,
+        sectors: 14,
+        pad: 0.014,
         rMax: 0.08,
+        arc: Math.PI * 0.85,
+        ellipse: true,
       })
-      attach('rightLowerLeg', part(shell(w, 0.004), LEATHER, 0.9), rKnee)
+      attach(`${side}LowerLeg`, part(shell(g, 0.008), BRONZE, 1.1, plateTex('plate')), knee)
+      const kn = new THREE.SphereGeometry(0.036, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)
+      kn.rotateX(Math.PI / 2)
+      kn.scale(1.15, 1.25, 0.6)
+      const ke = measure(
+        meshes,
+        (p) => Math.abs(p.y - knee.y) < 0.02 && Math.abs(p.x - knee.x) < 0.07,
+        S,
+      )
+      attach(
+        `${side}LowerLeg`,
+        part(shell(kn, 0.006), BRONZE, 1.1, plateTex('dome')),
+        new THREE.Vector3(knee.x, knee.y + 0.01, ke.maxZ + 0.022),
+      )
+      if (gear === 'thraex') {
+        // 绗缝大腿护垫（亚麻，横向几道缝线）
+        const hip = at(`${side}UpperLeg`)
+        const q = loft(pts, hip, knee, {
+          t0: 0.35,
+          t1: 0.98,
+          rings: 4,
+          sectors: 20,
+          pad: 0.01,
+          rMax: 0.12,
+          ellipse: true,
+        })
+        attach(`${side}UpperLeg`, part(shell(q, 0.006), LINEN, 1, quiltTex()), hip)
+      }
+    } else {
+      for (const t of [0.55, 0.7, 0.85]) {
+        const w = loft(pts, knee, foot, {
+          t0: t,
+          t1: t + 0.09,
+          rings: 1,
+          sectors: 20,
+          pad: 0.004,
+          rMax: 0.08,
+        })
+        attach(`${side}LowerLeg`, part(shell(w, 0.004), LEATHER, 0.9), knee)
+      }
     }
   }
 
@@ -923,8 +1184,8 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
     }
   }
 
-  // ── 头盔：开面圆盔（脸整个露出来）+ 前窄后宽往后下斜的檐 + 两侧护颊 + 阵营色马鬃高冠 ──
-  {
+  // ── 头盔：开面圆盔（脸整个露出来）+ 前窄后宽往后下斜的檐 + 两侧护颊；盔冠按流派换 ──
+  if (has('murmillo', 'thraex', 'hoplo')) {
     const top0 = measure(hair, () => true, S).maxY
     const baseY = head.y + (top0 - head.y) * 0.52 // 眉毛上沿
     const e = measure(hair, (p) => p.y > baseY, S)
@@ -999,94 +1260,153 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
         }
       }
     }
-    // 马鬃冠：一整块连续的毛团（像二次元头发的一束）。沿盔顶从额前到脑后一条弧；每一站的截面是
-    // 一个闭合的「水滴」：根部宽、往梢部收成软尖，梢部往后弯；顶边起伏成 6 个圆钝的尖。
-    // 着色走 MToon：根深海军蓝 → 梢亮钴蓝，手挑阴影色，鬃线 + 一道天使环高光。
-    const headH = top0 - head.y + 0.05
-    const crestH = headH * 0.45
-    const maneW = rx * 0.45 // 根部半宽
-    const mane = (() => {
-      const N = 40 // 沿弧
-      const M = 20 // 截面一圈
-      const pos: number[] = []
-      const uv: number[] = []
-      const idx: number[] = []
-      const teeth = 6
-      for (let i = 0; i <= N; i++) {
-        const t = i / N
-        const th = THREE.MathUtils.lerp(0.4, Math.PI * 0.95, t)
-        const by = ry * Math.sin(th) * 0.97
-        const bz = rz * Math.cos(th) * 0.97
-        // 前低后高：从额前一点点起，往后越来越高，到尾端收一下（往后飘）
-        const env = (0.3 + 0.7 * Math.pow(t, 0.85)) * (t < 0.88 ? 1 : 1 - ((t - 0.88) / 0.12) * 0.7)
-        const bump = 1 - 0.1 * (1 - Math.cos(2 * Math.PI * t * teeth)) * 0.5
-        const hh = crestH * env * bump + 0.004
-        const ww = maneW * (0.3 + 0.7 * Math.sqrt(env))
-        for (let j = 0; j < M; j++) {
-          const sAng = (j / M) * Math.PI * 2
-          const v = (1 - Math.cos(sAng)) / 2 // 0 根 → 1 梢
-          // 截面：越往梢越窄（软尖），根部略收进盔里
-          const x = Math.sin(sAng) * ww * (0.3 + 0.7 * Math.pow(1 - v, 0.6))
-          const y = by - 0.008 + hh * v
-          const z = bz - hh * 0.95 * v * v - hh * 0.1 * v
-          pos.push(x, y, z)
-          uv.push(t, v)
+    if (gear === 'murmillo') {
+      // 马鬃冠：一整块连续的毛团（像二次元头发的一束）。沿盔顶从额前到脑后一条弧；每一站的截面是
+      // 一个闭合的「水滴」：根部宽、往梢部收成软尖，梢部往后弯；顶边起伏成 6 个圆钝的尖。
+      // 着色走 MToon：根深海军蓝 → 梢亮钴蓝，手挑阴影色，鬃线 + 一道天使环高光。
+      const headH = top0 - head.y + 0.05
+      const crestH = headH * 0.45
+      const maneW = rx * 0.45 // 根部半宽
+      const mane = (() => {
+        const N = 40 // 沿弧
+        const M = 20 // 截面一圈
+        const pos: number[] = []
+        const uv: number[] = []
+        const idx: number[] = []
+        const teeth = 6
+        for (let i = 0; i <= N; i++) {
+          const t = i / N
+          const th = THREE.MathUtils.lerp(0.4, Math.PI * 0.95, t)
+          const by = ry * Math.sin(th) * 0.97
+          const bz = rz * Math.cos(th) * 0.97
+          // 前低后高：从额前一点点起，往后越来越高，到尾端收一下（往后飘）
+          const env =
+            (0.3 + 0.7 * Math.pow(t, 0.85)) * (t < 0.88 ? 1 : 1 - ((t - 0.88) / 0.12) * 0.7)
+          const bump = 1 - 0.1 * (1 - Math.cos(2 * Math.PI * t * teeth)) * 0.5
+          const hh = crestH * env * bump + 0.004
+          const ww = maneW * (0.3 + 0.7 * Math.sqrt(env))
+          for (let j = 0; j < M; j++) {
+            const sAng = (j / M) * Math.PI * 2
+            const v = (1 - Math.cos(sAng)) / 2 // 0 根 → 1 梢
+            // 截面：越往梢越窄（软尖），根部略收进盔里
+            const x = Math.sin(sAng) * ww * (0.3 + 0.7 * Math.pow(1 - v, 0.6))
+            const y = by - 0.008 + hh * v
+            const z = bz - hh * 0.95 * v * v - hh * 0.1 * v
+            pos.push(x, y, z)
+            uv.push(t, v)
+          }
         }
-      }
-      for (let i = 0; i < N; i++)
-        for (let j = 0; j < M; j++) {
-          const a = i * M + j
-          const b = i * M + ((j + 1) % M)
-          const c = a + M
-          const d = b + M
-          idx.push(a, c, b, b, c, d)
+        for (let i = 0; i < N; i++)
+          for (let j = 0; j < M; j++) {
+            const a = i * M + j
+            const b = i * M + ((j + 1) % M)
+            const c = a + M
+            const d = b + M
+            idx.push(a, c, b, b, c, d)
+          }
+        const g = new THREE.BufferGeometry()
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+        g.setIndex(idx)
+        g.computeVertexNormals()
+        return g
+      })()
+      const maneTex = (() => {
+        const [c, g] = canvas(256, 256)
+        const tc = new THREE.Color(TEAM.base)
+        const root = tc.clone().multiplyScalar(0.28).lerp(new THREE.Color('#10162e'), 0.4)
+        const tip = tc.clone().lerp(new THREE.Color('#ffffff'), 0.1)
+        // 哑光：大块平涂的明暗，根（贴图下方）深 → 梢（上方）亮，全身图里也看得出
+        const grd = g.createLinearGradient(0, 256, 0, 0)
+        grd.addColorStop(0, root.getStyle())
+        grd.addColorStop(0.35, root.clone().lerp(tc, 0.5).getStyle())
+        grd.addColorStop(0.7, tc.getStyle())
+        grd.addColorStop(1, tip.getStyle())
+        g.fillStyle = grd
+        g.fillRect(0, 0, 256, 256)
+        // 鬃线：顺着根 → 梢的细深线
+        g.strokeStyle = root.getStyle()
+        g.globalAlpha = 0.35
+        g.lineWidth = 1.5
+        for (let i = 0; i < 14; i++) {
+          const x = 9 + i * 18
+          g.beginPath()
+          g.moveTo(x, 256)
+          g.quadraticCurveTo(x + 4, 150, x + 10, 30 + (i % 3) * 12)
+          g.stroke()
         }
-      const g = new THREE.BufferGeometry()
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
-      g.setIndex(idx)
-      g.computeVertexNormals()
-      return g
-    })()
-    const maneTex = (() => {
-      const [c, g] = canvas(256, 256)
-      const tc = new THREE.Color(TEAM.base)
-      const root = tc.clone().multiplyScalar(0.28).lerp(new THREE.Color('#10162e'), 0.4)
-      const tip = tc.clone().lerp(new THREE.Color('#ffffff'), 0.1)
-      // 哑光：大块平涂的明暗，根（贴图下方）深 → 梢（上方）亮，全身图里也看得出
-      const grd = g.createLinearGradient(0, 256, 0, 0)
-      grd.addColorStop(0, root.getStyle())
-      grd.addColorStop(0.35, root.clone().lerp(tc, 0.5).getStyle())
-      grd.addColorStop(0.7, tc.getStyle())
-      grd.addColorStop(1, tip.getStyle())
-      g.fillStyle = grd
-      g.fillRect(0, 0, 256, 256)
-      // 鬃线：顺着根 → 梢的细深线
-      g.strokeStyle = root.getStyle()
-      g.globalAlpha = 0.35
-      g.lineWidth = 1.5
-      for (let i = 0; i < 14; i++) {
-        const x = 9 + i * 18
+        // 天使环：扇面上三分之一处一段短而干净的亮带（两端圆头）
+        g.globalAlpha = 0.5
+        g.strokeStyle = '#ffffff'
+        g.lineWidth = 12
+        g.lineCap = 'round'
         g.beginPath()
-        g.moveTo(x, 256)
-        g.quadraticCurveTo(x + 4, 150, x + 10, 30 + (i % 3) * 12)
+        g.moveTo(104, 76)
+        g.lineTo(160, 76)
         g.stroke()
+        g.globalAlpha = 1
+        return tex(c)
+      })()
+      // 颜色全在贴图里；阴影色手挑（偏紫的深色），乘在贴图上
+      const manePaint: Paint = { base: '#ffffff', shade: '#55508A' }
+      attach('head', part(mane, manePaint, 1, maneTex), C)
+    }
+    if (gear === 'thraex') {
+      // 色雷斯的鹰首冠：从脑后沿盔顶隆起、在额前往前下方勾出去的一道弯钩（剪影标志）
+      const hook = new THREE.Shape()
+      const L = rz * 2.1
+      const Hh = ry * 1.25
+      hook.moveTo(-L * 0.5, 0)
+      hook.quadraticCurveTo(-L * 0.45, Hh * 0.9, L * 0.1, Hh)
+      hook.quadraticCurveTo(L * 0.55, Hh * 1.02, L * 0.62, Hh * 0.55)
+      hook.lineTo(L * 0.5, Hh * 0.62)
+      hook.quadraticCurveTo(L * 0.4, Hh * 0.78, L * 0.1, Hh * 0.7)
+      hook.quadraticCurveTo(-L * 0.25, Hh * 0.6, -L * 0.3, 0)
+      hook.lineTo(-L * 0.5, 0)
+      const hg = new THREE.ExtrudeGeometry(hook, {
+        depth: 0.018,
+        bevelEnabled: true,
+        bevelSize: 0.004,
+        bevelThickness: 0.004,
+        bevelSegments: 1,
+      })
+      hg.translate(0, 0, -0.009)
+      hg.rotateY(-Math.PI / 2) // Shape 的 x（前后）→ 规范 +Z 朝前
+      attach(
+        'head',
+        part(hg, BRONZE, 1.2, plateTex('plate')),
+        new THREE.Vector3(0, baseY + ry * 0.55, cz),
+      )
+      // 鹰首下挂一小撮阵营色马鬃
+      const tuft = new THREE.ConeGeometry(0.03, 0.12, 8)
+      tuft.rotateX(Math.PI)
+      attach(
+        'head',
+        part(tuft, TEAM, 1),
+        new THREE.Vector3(0, baseY + ry * 0.55 + Hh * 0.45, cz + L * 0.6),
+      )
+    }
+    if (gear === 'hoplo') {
+      // 重装枪斗士：盔两侧各一根高高竖起的长羽（阵营色，白尖），剪影像一对角
+      for (const sx of [-1, 1]) {
+        const f = new THREE.Shape()
+        f.moveTo(-0.02, 0)
+        f.quadraticCurveTo(-0.075, 0.16, -0.01, 0.34)
+        f.quadraticCurveTo(0.06, 0.2, 0.02, 0)
+        f.lineTo(-0.02, 0)
+        const fg = new THREE.ExtrudeGeometry(f, { depth: 0.006, bevelEnabled: false })
+        fg.translate(0, 0, -0.003)
+        fg.rotateZ(-sx * 0.28)
+        attach('head', part(fg, TEAM, 1), new THREE.Vector3(sx * rx * 0.92, baseY + ry * 0.3, cz))
+        const sock = new THREE.CylinderGeometry(0.012, 0.014, 0.05, 8)
+        sock.rotateZ(-sx * 0.28)
+        attach(
+          'head',
+          part(sock, BRONZE, 1),
+          new THREE.Vector3(sx * rx * 0.95, baseY + ry * 0.3, cz),
+        )
       }
-      // 天使环：扇面上三分之一处一段短而干净的亮带（两端圆头）
-      g.globalAlpha = 0.5
-      g.strokeStyle = '#ffffff'
-      g.lineWidth = 12
-      g.lineCap = 'round'
-      g.beginPath()
-      g.moveTo(104, 76)
-      g.lineTo(160, 76)
-      g.stroke()
-      g.globalAlpha = 1
-      return tex(c)
-    })()
-    // 颜色全在贴图里；阴影色手挑（偏紫的深色），乘在贴图上
-    const manePaint: Paint = { base: '#ffffff', shade: '#55508A' }
-    attach('head', part(mane, manePaint, 1, maneTex), C)
+    }
     // 冠座：一条铜脊沿着盔顶
     const ridge = new THREE.TorusGeometry(1, 0.012 / ry, 6, 24, Math.PI)
     ridge.rotateY(Math.PI / 2)
@@ -1094,13 +1414,144 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
     attach('head', part(ridge, BRONZE, 1), C)
   }
 
-  // ── 盾：鱼盔的大弧形长方盾（scutum），绑在左前臂；阵营色面 + 铜边 + 中心凸 ──
+  // ── 不戴开面盔的流派：弓斗士尖顶盔；投枪兵飘带头巾；拳斗士发带；蛮族光头发 + 肩上毛皮披肩 ──
   {
+    const top0 = measure(hair, () => true, S).maxY
+    const browY = head.y + (top0 - head.y) * 0.5
+    const e = measure(hair, (p) => p.y > browY, S)
+    const cz = (e.maxZ + e.minZ) / 2
+    const rx = (e.maxX - e.minX) / 2 + 0.008
+    const rz = (e.maxZ - e.minZ) / 2 + 0.01
+    if (gear === 'archer') {
+      // 尖顶盔：圆盔身 + 往上收成尖的锥顶（剪影一眼是「尖」），下沿一圈钢箍
+      const ry = top0 - browY + 0.02
+      const g = new THREE.LatheGeometry(
+        [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1].map(
+          (t) =>
+            new THREE.Vector2(
+              Math.max(0.001, Math.cos(t * Math.PI * 0.5) ** 0.7),
+              t * (1 + 0.9 * t * t),
+            ),
+        ),
+        32,
+      )
+      g.scale(rx, ry, rz)
+      attach(
+        'head',
+        part(shell(g, 0.006), BRONZE, 1.2, plateTex('dome', 3)),
+        new THREE.Vector3(0, browY, cz),
+      )
+      const band2 = new THREE.TorusGeometry(1, 0.008 / rx, 6, 40)
+      band2.rotateX(Math.PI / 2)
+      band2.scale(rx * 1.02, rx, rz * 1.02)
+      attach('head', part(band2, STEEL, 0.9), new THREE.Vector3(0, browY + 0.006, cz))
+      // 后颈一片锁子护颈（钢）
+      const nk = loft(pts, UP(head, -0.02), UP(head, -0.1), {
+        t0: 0,
+        t1: 1,
+        rings: 2,
+        sectors: 16,
+        pad: 0.03,
+        rMax: 0.15,
+        arc: Math.PI,
+        front: new THREE.Vector3(0, 0, -1),
+        ellipse: true,
+      })
+      attach('head', part(shell(nk, 0.004), STEEL, 1, mailTex()), UP(head, -0.02))
+    }
+    if (has('veles', 'pugil')) {
+      // 发带：额头一圈阵营色布；投枪兵在脑后系结、两条飘带往后飘
+      const hb = new THREE.TorusGeometry(1, 0.009 / rx, 6, 40)
+      hb.rotateX(Math.PI / 2)
+      hb.scale(rx * 0.98, rx * 1.4, rz * 0.98)
+      attach('head', part(hb, TEAM, 0.9), new THREE.Vector3(0, browY - 0.005, cz))
+      if (gear === 'veles') {
+        for (const sx of [-1, 1]) {
+          const rp: THREE.Vector3[] = []
+          for (let i = 0; i <= 8; i++) {
+            const t = i / 8
+            rp.push(
+              new THREE.Vector3(
+                sx * (0.015 + t * 0.06),
+                browY - t * 0.16 + Math.sin(t * 6) * 0.012,
+                cz - rz - t * 0.22,
+              ),
+            )
+          }
+          const rg = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rp), 24, 0.011, 4)
+          rg.scale(1, 1, 1)
+          attach('head', part(rg, TEAM, 0.8), new THREE.Vector3())
+        }
+      }
+    }
+    if (gear === 'barbarian') {
+      // 毛皮披肩：两块盖在肩头的兽皮（右肩更大）+ 脖子根一圈毛领，都用代码画的毛皮贴图
+      const fur: Paint = { base: '#ffffff', shade: '#7A6A80' }
+      // 只披在右肩（不对称；左臂横在身前时左肩那块会被看成一面盾）
+      for (const side of ['right'] as const) {
+        const sh = at(`${side}UpperArm`)
+        const big = 1.25
+        const pelt = new THREE.SphereGeometry(0.1 * big, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2.1)
+        pelt.scale(1.25, 0.7, 1.15)
+        attach(`${side}UpperArm`, part(shell(pelt, 0.01), fur, 1.3, furTex()), UP(sh, 0.025))
+      }
+      const collar = new THREE.TorusGeometry(0.095, 0.04, 8, 24)
+      collar.rotateX(Math.PI / 2)
+      collar.scale(1.15, 1, 1)
+      attach(
+        'upperChest',
+        part(collar, fur, 1.3, furTex()),
+        new THREE.Vector3(0, chest.y + 0.12, chest.z - 0.01),
+      )
+      // 胸前一根皮绳 + 骨扣
+      const clasp = new THREE.TorusGeometry(0.02, 0.006, 6, 12)
+      attach(
+        'upperChest',
+        part(clasp, { base: '#E8DCC0', shade: '#9A8C78' }, 1),
+        surf(chest.y + 0.08, 0, 0.03),
+      )
+    }
+  }
+
+  // ── 背上的东西：投枪兵一捆两支备用投枪；弓斗士箭囊 ──
+  if (has('veles', 'archer')) {
+    const back = surf(chest.y, Math.PI, 0.05)
+    const g = new THREE.Group()
+    if (gear === 'veles') {
+      for (const dx of [-0.02, 0.02]) {
+        const jv = javelin(1.1)
+        jv.position.x = dx
+        g.add(jv)
+      }
+      g.rotation.z = 0.5
+    } else {
+      const q = new THREE.CylinderGeometry(0.05, 0.04, 0.5, 12, 1, true)
+      g.add(part(shell(q, 0.004), LEATHER, 1.1))
+      for (let i = 0; i < 5; i++) {
+        const sh = part(
+          new THREE.CylinderGeometry(0.004, 0.004, 0.2, 4),
+          { base: '#C9A36A', shade: '#7A5A30' },
+          0.6,
+        )
+        sh.position.set(((i % 3) - 1) * 0.02, 0.32, ((i % 2) - 0.5) * 0.02)
+        g.add(sh)
+        const fl = part(new THREE.BoxGeometry(0.03, 0.06, 0.002), TEAM, 0.6)
+        fl.position.set(((i % 3) - 1) * 0.02, 0.4, ((i % 2) - 0.5) * 0.02)
+        g.add(fl)
+      }
+      g.rotation.z = -0.4
+    }
+    attach('upperChest', g, back)
+  }
+
+  // ── 盾：鱼盔的大弧形长方盾（scutum）；色雷斯小方盾（parmula）；重装枪小圆盾。阵营色面 + 铜边 + 中心凸 ──
+  if (has('murmillo', 'thraex', 'hoplo')) {
     // 按持盾者身高定尺寸：盾高 = 下巴到大腿中段（静止姿势量），宽 = 高 × 0.6
     const chin = head.y - 0.03
     const midThigh = (hips.y + at('leftLowerLeg').y) / 2
-    const H = THREE.MathUtils.clamp(chin - midThigh, 0.4, 0.75)
-    const W = H * 0.6
+    const H0 = THREE.MathUtils.clamp(chin - midThigh, 0.4, 0.75)
+    const H = gear === 'thraex' ? H0 * 0.55 : H0
+    const W = gear === 'thraex' ? H * 0.92 : H * 0.6
     const Rc = 0.42 // 弧面半径
     // T-pose 左前臂沿 +X，手背朝 +Y：盾面法线 +Y，高沿 Z，宽沿 X
     // 弧面：平面 (x, z) → 绕 Z 轴的圆弧，中间鼓向 +Y
@@ -1113,83 +1564,93 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
       fp.setXYZ(i, x, y, fp.getZ(i))
     }
     const sh = new THREE.Group()
-    sh.add(
-      part(shell(face, 0.012), { base: '#ffffff', shade: '#8A8FA8' }, 2, shieldFace(TEAM.base)),
-    )
+    if (gear === 'hoplo') {
+      // 小圆盾：面朝 +Y 的圆片（阵营色面 + 铜边）
+      const R = H0 * 0.36
+      const disc = new THREE.CylinderGeometry(R, R, 0.016, 40)
+      sh.add(part(disc, { base: '#ffffff', shade: '#8A8FA8' }, 2, shieldFace(TEAM.base)))
+      const rim = new THREE.TorusGeometry(R, 0.014, 6, 48)
+      rim.rotateX(Math.PI / 2)
+      sh.add(part(rim, BRONZE, 1.2))
+    } else
+      sh.add(
+        part(shell(face, 0.012), { base: '#ffffff', shade: '#8A8FA8' }, 2, shieldFace(TEAM.base)),
+      )
+    // 盾背的横把手（铁色，两颗铆点）：拳头正好握在这里
+    {
+      const bar = part(
+        new THREE.CylinderGeometry(0.011, 0.011, 0.13, 8).rotateZ(Math.PI / 2),
+        STEEL,
+        1,
+      )
+      bar.position.set(0, -0.06, 0)
+      sh.add(bar)
+      for (const x of [-0.065, 0.065]) {
+        const post = part(new THREE.BoxGeometry(0.014, 0.06, 0.02), STEEL, 1)
+        post.position.set(x, -0.03, 0)
+        sh.add(post)
+        const rv = part(new THREE.SphereGeometry(0.008, 8, 6), STEEL, 0.6)
+        rv.position.set(x, 0.012, 0)
+        sh.add(rv)
+      }
+    }
     // 中心凸（umbo）
     const boss = new THREE.SphereGeometry(H * 0.115, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2)
     boss.scale(1, 0.6, 1)
     sh.add(part(boss, BRONZE, 1.6))
     // 铜包边：上下两道沿弧、左右两道直条；中间一道竖脊
-    for (const z of [H / 2, -H / 2]) {
-      const pts: THREE.Vector3[] = []
-      for (let i = 0; i <= 16; i++) {
-        const [x, y] = curve(-W / 2 + (W * i) / 16)
-        pts.push(new THREE.Vector3(x, y + 0.004, z))
+    if (gear !== 'hoplo')
+      for (const z of [H / 2, -H / 2]) {
+        const pts: THREE.Vector3[] = []
+        for (let i = 0; i <= 16; i++) {
+          const [x, y] = curve(-W / 2 + (W * i) / 16)
+          pts.push(new THREE.Vector3(x, y + 0.004, z))
+        }
+        sh.add(
+          part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.014, 6), BRONZE, 1.2),
+        )
       }
-      sh.add(
-        part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.014, 6), BRONZE, 1.2),
-      )
-    }
-    for (const x0 of [-W / 2, W / 2]) {
-      const [x, y] = curve(x0)
-      const bar = part(new THREE.BoxGeometry(0.026, 0.02, H), BRONZE, 1.2)
-      bar.position.set(x, y + 0.006, 0)
-      bar.rotation.z = -x0 / Rc
-      sh.add(bar)
-    }
+    if (gear !== 'hoplo')
+      for (const x0 of [-W / 2, W / 2]) {
+        const [x, y] = curve(x0)
+        const bar = part(new THREE.BoxGeometry(0.026, 0.02, H), BRONZE, 1.2)
+        bar.position.set(x, y + 0.006, 0)
+        bar.rotation.z = -x0 / Rc
+        sh.add(bar)
+      }
     sh.userData.shield = true
-    held.push({ obj: sh, kind: 'shield' })
+    held.push({ obj: sh, hand: 'leftHand', mode: 'shield' })
   }
 
-  // ── 剑：钢短剑（gladius），握在右手；T-pose 右手沿 −X，掌心朝 −Y，剑刃朝 +Z ──
-  {
-    const sw = new THREE.Group()
-    const bladeL = 0.46
-    const blade = new THREE.Shape()
-    blade.moveTo(-0.024, 0)
-    blade.lineTo(-0.026, bladeL * 0.72)
-    blade.lineTo(0, bladeL)
-    blade.lineTo(0.026, bladeL * 0.72)
-    blade.lineTo(0.024, 0)
-    blade.lineTo(-0.024, 0)
-    const bg = new THREE.ExtrudeGeometry(blade, {
-      depth: 0.004,
-      bevelEnabled: true,
-      bevelThickness: 0.004,
-      bevelSize: 0.006,
-      bevelSegments: 1,
+  // ── 右手（和弓斗士的左手）拿的东西 ──
+  if (gear === 'murmillo')
+    held.push({
+      obj: sword(0.46, 1, 0.1),
+      hand: 'rightHand',
+      mode: 'blade',
+      hint: [-0.7, -0.35, -0.6],
     })
-    bg.translate(0, 0, -0.002)
-    sw.add(part(bg, BLADE, 1))
-    // 血槽：两面各一道深色细槽；一侧刃口一道硬高光
-    for (const z of [0.0062, -0.0062]) {
-      const f = part(
-        new THREE.BoxGeometry(0.008, bladeL * 0.62, 0.0015),
-        { base: '#56606E', shade: '#353C48' },
-        0,
-      )
-      f.position.set(0, bladeL * 0.36, z)
-      sw.add(f)
-    }
-    const edge = part(
-      new THREE.BoxGeometry(0.0035, bladeL * 0.58, 0.012),
-      { base: '#FFFFFF', shade: '#C9D4DE' },
-      0,
-    )
-    edge.position.set(0.026, bladeL * 0.3, 0)
-    sw.add(edge)
-    const guard = part(new THREE.BoxGeometry(0.08, 0.022, 0.03), BRONZE, 1.2)
-    sw.add(guard)
-    const grip = part(new THREE.CylinderGeometry(0.014, 0.016, 0.1, 8), LEATHER, 1.2)
-    grip.position.y = -0.06
-    sw.add(grip)
-    const pommel = part(new THREE.SphereGeometry(0.024, 10, 8), BRONZE, 1.2)
-    pommel.position.y = -0.12
-    sw.add(pommel)
-    // 剑轴 Y → 手的 +Z
-    sw.userData.sword = true
-    held.push({ obj: sw, kind: 'sword' })
+  if (gear === 'thraex')
+    held.push({ obj: sica(), hand: 'rightHand', mode: 'blade', hint: [-0.1, 0.45, 1] })
+  if (gear === 'barbarian')
+    held.push({
+      obj: sword(0.95, 1.7, 0.22),
+      hand: 'rightHand',
+      mode: 'pole',
+      hint: [-0.35, 0.75, -0.55],
+    })
+  if (gear === 'hoplo')
+    held.push({ obj: spear(1.9), hand: 'rightHand', mode: 'pole', hint: [0.06, 1, 0.12] })
+  if (gear === 'veles')
+    held.push({ obj: javelin(1.25), hand: 'rightHand', mode: 'pole', hint: [0.15, 0.3, 1] })
+  if (gear === 'archer') {
+    held.push({ obj: bow(), hand: 'leftHand', mode: 'bow', hint: [0.05, 1, 0.05] })
+    const arrow = javelin(0.62, true)
+    held.push({ obj: arrow, hand: 'rightHand', mode: 'pole', hint: [0.75, 0, 0.66] })
+  }
+  if (gear === 'pugil') {
+    held.push({ obj: glove(TEAM), hand: 'leftHand', mode: 'glove' })
+    held.push({ obj: glove(TEAM), hand: 'rightHand', mode: 'glove' })
   }
 
   // ── 手持物：摆好亮相姿势，在世界里按想要的朝向放好，再挂到手上（保持世界变换） ──
@@ -1202,20 +1663,18 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
     new THREE.Vector3(x, y, z).normalize().applyQuaternion(sceneQ)
   const bone = (n: VRMHumanBoneName) => h.getNormalizedBoneNode(n)!
   const wp = (n: VRMHumanBoneName) => bone(n).getWorldPosition(new THREE.Vector3())
-  for (const { obj, kind } of held) {
-    const hand: VRMHumanBoneName = kind === 'shield' ? 'leftHand' : 'rightHand'
-    const knuckle: VRMHumanBoneName =
-      kind === 'shield' ? 'leftMiddleProximal' : 'rightMiddleProximal'
+  for (const { obj, hand, mode, hint } of held) {
+    const left = hand === 'leftHand'
+    const knuckle: VRMHumanBoneName = left ? 'leftMiddleProximal' : 'rightMiddleProximal'
     const wrist = wp(hand)
     const fist = wrist.clone().lerp(wp(knuckle), 0.8)
-    if (kind === 'shield') {
-      // 盾面朝前（介于身体和镜头之间），立着；手握在盾背中心
-      // 亮相：盾面往持盾一侧转 40°，躯干和脸露出来；再把法线投到和前臂垂直的平面上，
-      // 让整条前臂贴在盾背后（任何角度看都是握着的，不会露出伸向盾的手臂）
-      const elbowW = wp('leftLowerArm')
-      const fore = fist.clone().sub(elbowW).normalize()
+    const fore = fist
+      .clone()
+      .sub(wp(left ? 'leftLowerArm' : 'rightLowerArm'))
+      .normalize()
+    if (mode === 'shield') {
+      // 亮相：盾面往持盾一侧转，躯干和脸露出来；法线去掉沿前臂的大部分，前臂贴在盾背后
       const n = dirW(0.64, 0, 0.77)
-      // 只去掉法线里沿前臂的那一小部分（前臂贴盾背），盾仍保持竖直、朝前外侧
       n.sub(fore.clone().multiplyScalar(n.dot(fore) * 0.6)).normalize()
       n.y = 0
       n.normalize()
@@ -1225,15 +1684,31 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
       const want = new THREE.Vector3(0, 1, 0).sub(n.clone().multiplyScalar(n.y)).normalize()
       const tw = new THREE.Quaternion().setFromUnitVectors(up, want)
       obj.quaternion.copy(tw.multiply(q))
-      // 拳头握在盾心后面的把手上，前臂贴在盾背后
+      // 拳头正好握在盾背的横把手上（把手在盾面后 6cm）
       obj.position.copy(fist).add(n.multiplyScalar(0.06))
-    } else {
-      // 蓄力要劈：手腕往后扣，剑身和前臂成 90°，剑尖朝后下方
-      const foreR = fist.clone().sub(wp('rightLowerArm')).normalize()
-      const d = dirW(-0.7, -0.35, -0.6)
-      d.sub(foreR.clone().multiplyScalar(d.dot(foreR))).normalize()
+    } else if (mode === 'blade') {
+      // 剑身和前臂成 90°（手腕扣着），方向按提示
+      const d = dirW(...hint!)
+      d.sub(fore.clone().multiplyScalar(d.dot(fore))).normalize()
       obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d)
       obj.position.copy(fist).add(d.multiplyScalar(0.06))
+    } else if (mode === 'pole') {
+      // 长柄：原点就是握点，轴朝提示方向
+      obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirW(...hint!))
+      obj.position.copy(fist)
+    } else if (mode === 'bow') {
+      // 弓：弓臂竖着，弓背（局部 +Z）朝前
+      const d = dirW(...hint!)
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d)
+      const z = new THREE.Vector3(0, 0, 1).applyQuaternion(q)
+      const f = dirW(0.3, 0, 1)
+      f.sub(d.clone().multiplyScalar(f.dot(d))).normalize()
+      obj.quaternion.copy(new THREE.Quaternion().setFromUnitVectors(z, f).multiply(q))
+      obj.position.copy(fist)
+    } else {
+      // 拳套：顺着前臂套在拳头上
+      obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), fore)
+      obj.position.copy(fist)
     }
     obj.updateMatrix()
     obj.matrixWorld.copy(obj.matrix)

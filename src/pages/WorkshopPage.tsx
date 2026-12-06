@@ -11,6 +11,7 @@ import { WEAPONS, type WeaponType } from '../data/weapons'
 import { useI18n } from '../hooks/useI18n'
 import { AnimeHead } from '../scene/anime/AnimeHead'
 import { VrmFighter } from '../scene/vrm/VrmFighter'
+import { VRM_GEARS, type VrmGear } from '../scene/vrm/pose'
 import { VRM_POSE_OVERRIDE } from '../scene/vrm/pose'
 import { AutoFrame } from '../scene/AutoFrame'
 import { FighterModel } from '../scene/FighterModel'
@@ -153,6 +154,8 @@ const SINGLE_CAM: Record<View, [number, number, number]> = {
 const VRM_VIEW = (v: View) => v === 'vrm' || v === 'vrmface' || v === 'vrmface34'
 const VRM_FACE_Y = 1.13
 /** 底模文件：单字母 = AvatarSample_X，其余是文件名 */
+/** 七人排：男底模穿这四个流派，其余女底模 */
+const LINEUP_MALE: VrmGear[] = ['murmillo', 'barbarian', 'hoplo', 'pugil']
 const vrmUrl = (b: string) =>
   `${import.meta.env.BASE_URL}models/${b.length === 1 ? `AvatarSample_${b}` : b}.vrm`
 /** 截图取景：?vcam=x,y,z&vt=目标高度 */
@@ -360,7 +363,25 @@ export default function WorkshopPage() {
             }
           />
           {mode === 'single' && VRM_VIEW(view) ? (
-            param('duo') === '1' ? (
+            param('lineup') === '1' ? (
+              <>
+                {VRM_GEARS.map((g, i) => (
+                  <VrmFighter
+                    key={g}
+                    gear={g}
+                    url={vrmUrl(LINEUP_MALE.includes(g) ? 'HairSample_Male' : 'E')}
+                    team={i % 2 ? '#E8343A' : '#2F6BFF'}
+                    position={
+                      param('rows') === '2'
+                        ? i < 4
+                          ? [(i - 1.5) * 0.85, 0, 0.5]
+                          : [(i - 5) * 0.85, 0, -0.6]
+                        : [(i - 3) * 0.95, 0, 0]
+                    }
+                  />
+                ))}
+              </>
+            ) : param('duo') === '1' ? (
               <>
                 <VrmFighter url={vrmUrl('E')} team="#2F6BFF" position={[-0.55, 0, 0]} />
                 <VrmFighter
@@ -373,6 +394,7 @@ export default function WorkshopPage() {
               <VrmFighter
                 url={vrmUrl(param('base') ?? 'E')}
                 team={team === 'red' ? '#E8343A' : '#2F6BFF'}
+                gear={(param('gear') as VrmGear | null) ?? 'murmillo'}
               />
             )
           ) : mode === 'single' && ANIME_VIEW(view) ? (
