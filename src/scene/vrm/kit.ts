@@ -126,6 +126,25 @@ function plateTex(kind: 'band' | 'plate' | 'dome', repeatX = 1): THREE.Texture {
   return t
 }
 
+/** 护臂钢片：上沿一道亮边、下沿（被下一片压住的地方）一道阴影线，中间一条细刻线 */
+let MAIL: THREE.Texture | null = null
+function mailTex(): THREE.Texture {
+  if (MAIL) return MAIL
+  const [c, g] = canvas(256, 128)
+  g.fillStyle = '#ffffff'
+  g.fillRect(0, 0, 256, 128)
+  g.fillStyle = 'rgba(40,46,60,0.55)'
+  g.fillRect(0, 0, 256, 10)
+  g.fillStyle = 'rgba(40,46,60,0.25)'
+  g.fillRect(0, 10, 256, 8)
+  g.fillStyle = 'rgba(255,255,255,1)'
+  g.fillRect(0, 124, 256, 4)
+  g.fillStyle = 'rgba(40,46,60,0.35)'
+  g.fillRect(0, 64, 256, 1.5)
+  MAIL = tex(c, 2)
+  return MAIL
+}
+
 /** 护颊：一道干净的竖直高光带（金）+ 边缘亮线，不走 matcap */
 let GUARD: THREE.Texture | null = null
 function guardTex(): THREE.Texture {
@@ -755,33 +774,40 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
     )
   }
 
-  // ── 右臂：分节护臂（manica），从肩到腕一圈圈叠起来，每圈贴着臂形 ──
+  // ── 右臂：分节护臂（manica）：上臂 3 片 + 前臂 3 片弧形钢片，像瓦片一样往肘部方向叠
+  //    （靠肘的那片压在上面），片与片之间有阴影线；前臂最后一片收窄停在腕上，拳头露出来 ──
   {
-    const segs = 8
     const fwd = new THREE.Vector3(0, 1, 0) // T-pose 手臂的「前方」取手背（+Y）
-    for (let i = 0; i < segs; i++) {
-      const lower = i >= segs / 2
-      const a = lower ? rElbow : rArm
-      const b = lower ? rHand : rElbow
-      const k = lower ? i - segs / 2 : i
-      const t0 = k / (segs / 2) - 0.02
-      const t1 = (k + 1) / (segs / 2) + 0.05
+    const plates: [
+      VRMHumanBoneName,
+      THREE.Vector3,
+      THREE.Vector3,
+      number,
+      number,
+      number,
+      number,
+    ][] = [
+      // 骨, 起点, 终点, t0, t1, 外扩, 收口
+      ['rightUpperArm', rArm, rElbow, 0.18, 0.46, 0.014, 0.04],
+      ['rightUpperArm', rArm, rElbow, 0.4, 0.7, 0.017, 0.04],
+      ['rightUpperArm', rArm, rElbow, 0.64, 0.96, 0.02, 0.05],
+      ['rightLowerArm', rElbow, rHand, 0.0, 0.32, 0.02, 0.0],
+      ['rightLowerArm', rElbow, rHand, 0.27, 0.58, 0.017, -0.04],
+      ['rightLowerArm', rElbow, rHand, 0.53, 0.82, 0.013, -0.1],
+    ]
+    for (const [bn, a, b, t0, t1, pad, flare] of plates) {
       const g = loft(pts, a, b, {
         t0,
         t1,
-        rings: 1,
-        sectors: 16,
-        pad: 0.016 + k * 0.001,
+        rings: 2,
+        sectors: 28,
+        pad,
         rMax: 0.075,
-        flare: 0.08,
+        flare,
         front: fwd,
         ellipse: true,
       })
-      attach(
-        lower ? 'rightLowerArm' : 'rightUpperArm',
-        part(shell(g, 0.006), i % 2 ? BRONZE : STEEL, 1, plateTex('plate', 2)),
-        a,
-      )
+      attach(bn, part(shell(g, 0.005), STEEL, 1, mailTex()), a)
     }
     // 护肩：三片层叠的弧形甲片，从肩头往下一片压一片，每片一样厚、带描边
     for (let i = 0; i < 3; i++) {
@@ -967,7 +993,7 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
     // 一个闭合的「水滴」：根部宽、往梢部收成软尖，梢部往后弯；顶边起伏成 6 个圆钝的尖。
     // 着色走 MToon：根深海军蓝 → 梢亮钴蓝，手挑阴影色，鬃线 + 一道天使环高光。
     const headH = top0 - head.y + 0.05
-    const crestH = headH * 0.5
+    const crestH = headH * 0.45
     const maneW = rx * 0.45 // 根部半宽
     const mane = (() => {
       const N = 40 // 沿弧
@@ -981,17 +1007,18 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
         const th = THREE.MathUtils.lerp(0.4, Math.PI * 0.95, t)
         const by = ry * Math.sin(th) * 0.97
         const bz = rz * Math.cos(th) * 0.97
-        const env = Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.08)), 0.6)
-        const bump = 1 - 0.16 * (1 - Math.cos(2 * Math.PI * t * teeth)) * 0.5
+        // 前低后高：从额前一点点起，往后越来越高，到尾端收一下（往后飘）
+        const env = (0.3 + 0.7 * Math.pow(t, 0.85)) * (t < 0.88 ? 1 : 1 - ((t - 0.88) / 0.12) * 0.7)
+        const bump = 1 - 0.1 * (1 - Math.cos(2 * Math.PI * t * teeth)) * 0.5
         const hh = crestH * env * bump + 0.004
-        const ww = maneW * (0.25 + 0.75 * Math.sqrt(env))
+        const ww = maneW * (0.3 + 0.7 * Math.sqrt(env))
         for (let j = 0; j < M; j++) {
           const sAng = (j / M) * Math.PI * 2
           const v = (1 - Math.cos(sAng)) / 2 // 0 根 → 1 梢
           // 截面：越往梢越窄（软尖），根部略收进盔里
           const x = Math.sin(sAng) * ww * (0.3 + 0.7 * Math.pow(1 - v, 0.6))
           const y = by - 0.008 + hh * v
-          const z = bz - hh * 0.7 * v * v - hh * 0.12 * v
+          const z = bz - hh * 0.95 * v * v - hh * 0.1 * v
           pos.push(x, y, z)
           uv.push(t, v)
         }
@@ -1014,41 +1041,41 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
     const maneTex = (() => {
       const [c, g] = canvas(256, 256)
       const tc = new THREE.Color(TEAM.base)
-      const root = tc.clone().multiplyScalar(0.32).lerp(new THREE.Color('#141a3a'), 0.35)
-      const tip = tc.clone().lerp(new THREE.Color('#ffffff'), 0.28)
-      // 贴图 v=0 在下：根（下）深 → 梢（上）亮
+      const root = tc.clone().multiplyScalar(0.28).lerp(new THREE.Color('#10162e'), 0.4)
+      const tip = tc.clone().lerp(new THREE.Color('#ffffff'), 0.1)
+      // 哑光：大块平涂的明暗，根（贴图下方）深 → 梢（上方）亮，全身图里也看得出
       const grd = g.createLinearGradient(0, 256, 0, 0)
       grd.addColorStop(0, root.getStyle())
-      grd.addColorStop(0.3, root.getStyle())
-      grd.addColorStop(0.75, tc.getStyle())
+      grd.addColorStop(0.35, root.clone().lerp(tc, 0.5).getStyle())
+      grd.addColorStop(0.7, tc.getStyle())
       grd.addColorStop(1, tip.getStyle())
       g.fillStyle = grd
       g.fillRect(0, 0, 256, 256)
-      // 天使环：梢部下方一道亮带，下缘波浪
-      g.fillStyle = 'rgba(255,255,255,0.55)'
-      g.beginPath()
-      g.moveTo(0, 70)
-      for (let x = 0; x <= 256; x += 16) g.lineTo(x, 84 + Math.sin(x * 0.2) * 5)
-      g.lineTo(256, 70)
-      for (let x = 256; x >= 0; x -= 16) g.lineTo(x, 72 + Math.sin(x * 0.2 + 1) * 3)
-      g.closePath()
-      g.fill()
-      // 鬃线：顺着根→梢的深色细线
-      g.strokeStyle = root.clone().multiplyScalar(0.8).getStyle()
-      g.globalAlpha = 0.55
-      g.lineWidth = 2
+      // 鬃线：顺着根 → 梢的细深线
+      g.strokeStyle = root.getStyle()
+      g.globalAlpha = 0.35
+      g.lineWidth = 1.5
       for (let i = 0; i < 14; i++) {
         const x = 9 + i * 18
         g.beginPath()
         g.moveTo(x, 256)
-        g.quadraticCurveTo(x + 4, 150, x + 10, 40 + (i % 3) * 14)
+        g.quadraticCurveTo(x + 4, 150, x + 10, 30 + (i % 3) * 12)
         g.stroke()
       }
+      // 天使环：扇面上三分之一处一段短而干净的亮带（两端圆头）
+      g.globalAlpha = 0.5
+      g.strokeStyle = '#ffffff'
+      g.lineWidth = 12
+      g.lineCap = 'round'
+      g.beginPath()
+      g.moveTo(104, 76)
+      g.lineTo(160, 76)
+      g.stroke()
       g.globalAlpha = 1
       return tex(c)
     })()
     // 颜色全在贴图里；阴影色手挑（偏紫的深色），乘在贴图上
-    const manePaint: Paint = { base: '#ffffff', shade: '#6A62A0' }
+    const manePaint: Paint = { base: '#ffffff', shade: '#55508A' }
     attach('head', part(mane, manePaint, 1, maneTex), C)
     // 冠座：一条铜脊沿着盔顶
     const ridge = new THREE.TorusGeometry(1, 0.012 / ry, 6, 24, Math.PI)
@@ -1059,8 +1086,11 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
 
   // ── 盾：鱼盔的大弧形长方盾（scutum），绑在左前臂；阵营色面 + 铜边 + 中心凸 ──
   {
-    const H = 0.6
-    const W = 0.36
+    // 按持盾者身高定尺寸：盾高 = 下巴到大腿中段（静止姿势量），宽 = 高 × 0.6
+    const chin = head.y - 0.03
+    const midThigh = (hips.y + at('leftLowerLeg').y) / 2
+    const H = THREE.MathUtils.clamp(chin - midThigh, 0.4, 0.75)
+    const W = H * 0.6
     const Rc = 0.42 // 弧面半径
     // T-pose 左前臂沿 +X，手背朝 +Y：盾面法线 +Y，高沿 Z，宽沿 X
     // 弧面：平面 (x, z) → 绕 Z 轴的圆弧，中间鼓向 +Y
@@ -1077,7 +1107,7 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
       part(shell(face, 0.012), { base: '#ffffff', shade: '#8A8FA8' }, 2, shieldFace(TEAM.base)),
     )
     // 中心凸（umbo）
-    const boss = new THREE.SphereGeometry(0.07, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2)
+    const boss = new THREE.SphereGeometry(H * 0.115, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2)
     boss.scale(1, 0.6, 1)
     sh.add(part(boss, BRONZE, 1.6))
     // 铜包边：上下两道沿弧、左右两道直条；中间一道竖脊
@@ -1170,7 +1200,12 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
     const fist = wrist.clone().lerp(wp(knuckle), 0.8)
     if (kind === 'shield') {
       // 盾面朝前（介于身体和镜头之间），立着；手握在盾背中心
-      const n = dirW(0.42, 0, 0.9) // 盾面朝前，往持盾一侧转 25°
+      // 亮相：盾面往持盾一侧转 40°，躯干和脸露出来；再把法线投到和前臂垂直的平面上，
+      // 让整条前臂贴在盾背后（任何角度看都是握着的，不会露出伸向盾的手臂）
+      const elbowW = wp('leftLowerArm')
+      const fore = fist.clone().sub(elbowW).normalize()
+      const n = dirW(0.64, 0, 0.77)
+      n.sub(fore.clone().multiplyScalar(n.dot(fore))).normalize()
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n)
       // 让盾的「高」（局部 Z）尽量朝上
       const up = new THREE.Vector3(0, 0, 1).applyQuaternion(q)
@@ -1178,7 +1213,11 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
       const tw = new THREE.Quaternion().setFromUnitVectors(up, want)
       obj.quaternion.copy(tw.multiply(q))
       // 手握在盾背把手上（把手略高于盾心，盾往下多垂一点，好护住躯干又不挡脸）
-      obj.position.copy(fist).add(n.multiplyScalar(0.06)).addScaledVector(want, -0.1)
+      obj.position
+        .copy(fist)
+        .lerp(elbowW, 0.35)
+        .add(n.multiplyScalar(0.09))
+        .addScaledVector(want, -0.04)
     } else {
       // 剑举在右肩后待发：剑尖朝后上方
       const d = dirW(-0.4, 0.62, -0.68)
