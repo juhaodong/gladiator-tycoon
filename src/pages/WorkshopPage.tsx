@@ -9,6 +9,7 @@ import { CULTURES } from '../data/cultures'
 import { RARES, type RareType } from '../data/rares'
 import { WEAPONS, type WeaponType } from '../data/weapons'
 import { useI18n } from '../hooks/useI18n'
+import { AnimeHead } from '../scene/anime/AnimeHead'
 import { AutoFrame } from '../scene/AutoFrame'
 import { FighterModel } from '../scene/FighterModel'
 import { HERO_OVERRIDE } from '../scene/fighter/hero'
@@ -108,7 +109,7 @@ try {
   HERO_OVERRIDE.value = {}
 }
 
-type View = 'q' | 'front' | 'side' | 'face' | 'face34' | 'hero'
+type View = 'q' | 'front' | 'side' | 'face' | 'face34' | 'hero' | 'anime' | 'anime34' | 'animeside'
 const VIEWS = ['q', 'front', 'side'] as const
 /** 单人：低机位（镜头在腰高）、FOV 30 的仰拍 —— 人显得高大 */
 const SINGLE_CAM: Record<View, [number, number, number]> = {
@@ -120,8 +121,13 @@ const SINGLE_CAM: Record<View, [number, number, number]> = {
   face34: [0.95, 1.72, 1.25],
   // 主视觉：低机位仰拍（镜头在膝盖高度）
   hero: [1.7, 0.55, 4.6],
+  // 二次元头部原型（F1）
+  anime: [0, 1.72, 1.55],
+  anime34: [0.95, 1.72, 1.25],
+  animeside: [1.55, 1.72, 0.05],
 }
-const FACE_VIEW = (v: View) => v === 'face' || v === 'face34'
+const ANIME_VIEW = (v: View) => v === 'anime' || v === 'anime34' || v === 'animeside'
+const FACE_VIEW = (v: View) => v === 'face' || v === 'face34' || ANIME_VIEW(v)
 const URL_VIEW = (v: View) => FACE_VIEW(v) || v === 'hero'
 /** 列队：选人界面式的半圆；battle = 战斗距离的 45° 俯视 */
 const ROW = param('row') === '1'
@@ -308,7 +314,9 @@ export default function WorkshopPage() {
                 : battleCam || anim === 'attack'
             }
           />
-          {mode === 'single' ? (
+          {mode === 'single' && ANIME_VIEW(view) ? (
+            <AnimeHead y={1.72 * single.height} />
+          ) : mode === 'single' ? (
             <FighterModel
               look={single}
               weapon={weapon}
