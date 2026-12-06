@@ -37,8 +37,8 @@ function OutlineSync() {
   return null
 }
 
-const SKY = '#2a2530'
-const FOG = '#3a3340'
+const SKY = '#1E1611'
+const FOG = '#1E1611'
 
 export function SceneCanvas({
   quality,
@@ -69,13 +69,13 @@ export function SceneCanvas({
     >
       <OutlineSync />
       <color attach="background" args={[silhouette ? '#ffffff' : SKY]} />
-      {!silhouette && <fog attach="fog" args={[FOG, 16, 50]} />}
+      {!silhouette && <fog attach="fog" args={[FOG, 18, 55]} />}
       {/* 冷蓝天光：阴影里是冷紫，不是黑褐 */}
-      <hemisphereLight args={['#9FC4FF', '#6B4F55', 2]} />
-      {/* 低角度暖太阳（仰角约 35°），影子拉长 */}
+      <hemisphereLight args={['#9FC4FF', '#6B4F55', 2.2]} />
+      {/* 低角度暖太阳：仰角约 35°、方位角约 60°（偏侧面），人身上明暗各占一块，影子拉长 */}
       <directionalLight
-        position={[6, 5.5, 4.5]}
-        intensity={5}
+        position={[7.1, 5.7, 4.1]}
+        intensity={5.5}
         color="#ffd9a0"
         castShadow
         shadow-mapSize-width={high ? 2048 : 1024}

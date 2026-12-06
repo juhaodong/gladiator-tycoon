@@ -122,12 +122,13 @@ const STYLE: Record<WeaponType, Style> = {
   // 拳手：踮着脚弹，双拳护在下巴前，肩膀一耸一耸
   BareHand: {
     base: {
-      shL: [-0.75, 0.1, 0.42],
-      shR: [-0.6, -0.1, -0.42],
-      elL: -2.1,
-      elR: -2.2,
+      // 拳在胸前、不挡脸；下巴内收、肩耸
+      shL: [-0.6, 0.15, 0.32],
+      shR: [-0.42, -0.1, -0.32],
+      elL: -1.55,
+      elR: -1.7,
       spineX: 0.2,
-      headX: 0.12,
+      headX: -0.02,
       drop: 0.09,
       footL: 0.18,
       footR: -0.14,
@@ -159,11 +160,12 @@ const STYLE: Record<WeaponType, Style> = {
   // 双手剑：剑高举过肩（上段），重，喘气大，脚下扎实
   Double: {
     base: {
-      shR: [-1.7, 0.2, -0.45],
-      elR: -1.25,
-      wrR: -0.2,
-      shL: [-1.6, -0.1, 0.75],
-      elL: -1.35,
+      // 大剑扛在右肩上：手在胸前，剑身斜靠肩后
+      shR: [-0.7, 0.2, -0.1],
+      elR: -2.0,
+      wrR: -0.4,
+      shL: [-0.25, 0, 0.22],
+      elL: -0.6,
       spineX: 0.08,
       spineY: -0.3,
       drop: 0.12,
@@ -199,12 +201,14 @@ const STYLE: Record<WeaponType, Style> = {
   // 长枪：低而宽的弓步，枪尖平指，时不时虚点一下
   Long: {
     base: {
-      shR: [-0.2, 0, -0.25],
-      elR: -1.3,
-      shL: [-0.95, 0, 0.45],
-      elL: -0.45,
-      spineX: 0.18,
-      spineY: -0.35,
+      // 哨兵：枪竖在身侧，比头高出一截
+      shR: [-0.15, 0, -0.25],
+      elR: -1.45,
+      wrR: -1.4,
+      shL: [-0.25, 0, 0.25],
+      elL: -0.4,
+      spineX: 0.08,
+      spineY: -0.2,
       drop: 0.15,
       footL: 0.28,
       footR: -0.24,
@@ -218,11 +222,12 @@ const STYLE: Record<WeaponType, Style> = {
   // 投枪：枪举在耳边，左手指着目标瞄，重心在后脚
   Spire: {
     base: {
-      shR: [-2.45, 0.1, -0.45],
-      elR: -2.0,
-      wrR: -0.3,
-      shL: [-1.1, -0.2, 0.25],
-      elL: -0.35,
+      // 投枪垂在身侧、枪尖朝前上：不举在耳边挡脸
+      shR: [-0.2, 0, -0.25],
+      elR: -0.5,
+      wrR: 1.5,
+      shL: [-0.5, -0.2, 0.3],
+      elL: -0.8,
       spineX: 0.02,
       spineY: -0.3,
       drop: 0.08,

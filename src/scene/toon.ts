@@ -24,11 +24,16 @@ export const RIM_COLOR = new THREE.Color('#9FC4FF')
 
 let ramp: THREE.DataTexture | null = null
 
-/** 三段光照：暗 / 中 / 亮。只有三个像素，最近邻采样 = 硬分界 */
+/**
+ * 三段光照：暗 / 中 / 亮，最近邻采样 = 硬分界。
+ * three 按 dotNL*0.5+0.5 取样，8 格里前 4 格（背光到正好侧光）都是暗段 ——
+ * 这样人身上大约 35~40% 落在暗段里，明暗交界清楚。
+ */
 export function toonRamp(): THREE.DataTexture {
   if (ramp) return ramp
-  const data = new Uint8Array([60, 60, 60, 255, 150, 150, 150, 255, 255, 255, 255, 255])
-  ramp = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat)
+  const v = [40, 40, 40, 40, 150, 150, 255, 255]
+  const data = new Uint8Array(v.flatMap((x) => [x, x, x, 255]))
+  ramp = new THREE.DataTexture(data, v.length, 1, THREE.RGBAFormat)
   ramp.minFilter = THREE.NearestFilter
   ramp.magFilter = THREE.NearestFilter
   ramp.generateMipmaps = false
@@ -83,6 +88,8 @@ export function fighterMaterials(): FighterMaterials {
 }
 
 // outgoingLight 已经是三段光照的结果；这里按它相对本色的亮度重新上色
+// outgoingLight 已经是分段光照的结果；这里按它相对本色的亮度重新上色。
+// 三档的整体亮度故意压低（中间档 ≈ 本色 × 0.5，线性空间）：人物的中间调要比沙地暗 25% 以上，灰度图里才不融进地面
 const TOON_FRAGMENT = /* glsl */ `
 {
   vec3 N = normalize(normal);
@@ -90,29 +97,33 @@ const TOON_FRAGMENT = /* glsl */ `
   vec3 base = diffuseColor.rgb;
   float baseLum = max(dot(base, vec3(0.299, 0.587, 0.114)), 1e-3);
   float k = dot(outgoingLight, vec3(0.299, 0.587, 0.114)) / baseLum;
-  // 两段之间的过渡（ramp 已经是硬的，这里只决定冷暖）
-  // k 的几档大约是：投影里 ~0.4、暗段 ~0.75、中段 ~1.3、亮段 ~2（取决于灯的强度，见 SceneCanvas）
-  float litT = smoothstep(0.9, 1.05, k);
-  vec3 dark = base * vec3(0.50, 0.46, 0.66);
-  vec3 lit = base * vec3(1.06, 0.99, 0.86);
+  // k 的几档（实测，太阳 5.5 / 天光 2.2）：投影里 ~0.3、暗段 ~0.4、中段 ~0.82、亮段 ~1.18
+  float litT = smoothstep(0.56, 0.68, k);
+  vec3 dark = base * vec3(0.27, 0.24, 0.38);
+  vec3 lit = base * vec3(0.53, 0.47, 0.4);
   vec3 col = mix(dark, lit, litT);
-  // 交界带：一圈偏红的暖色
-  float term = smoothstep(0.62, 0.8, k) * (1.0 - smoothstep(0.95, 1.15, k));
-  col += base * vec3(0.22, 0.03, 0.0) * term;
-  // 最亮一段再提一档
-  col *= 1.0 + 0.14 * smoothstep(1.6, 1.7, k);
+  col *= 1.0 + 0.2 * smoothstep(1.0, 1.08, k);
+  float dl = 0.0;
+  #if NUM_DIR_LIGHTS > 0
+    dl = dot(N, directionalLights[0].direction);
+    // 明暗交界：一条偏红的暖带（假的次表面散射）
+    float term = smoothstep(-0.12, 0.0, dl) * (1.0 - smoothstep(0.0, 0.16, dl)) * litT;
+    col += base * vec3(0.28, 0.05, 0.0) * term;
+  #endif
   if (vMetal > 0.5) {
     // 代码画的 matcap：法线朝上亮、朝下暗
     float env = smoothstep(-0.35, 0.55, N.y);
-    col *= mix(0.55, 1.3, env);
+    col *= mix(0.6, 1.35, env);
     #if NUM_DIR_LIGHTS > 0
       vec3 H = normalize(directionalLights[0].direction + V);
       float sp = step(0.9, dot(N, H));
       col += sp * mix(base * 2.0, vec3(1.0, 0.94, 0.8), 0.6);
     #endif
   }
-  float fr = 1.0 - clamp(dot(N, V), 0.0, 1.0);
-  col = mix(col, col + uRim * 0.6, 0.35 * smoothstep(0.62, 0.78, fr));
+  // 边缘光：只在背光一侧和上缘，冷色
+  float fr = smoothstep(0.6, 0.74, 1.0 - clamp(dot(N, V), 0.0, 1.0));
+  float side = max(1.0 - smoothstep(-0.15, 0.25, dl), smoothstep(0.35, 0.75, N.y));
+  col += uRim * 0.7 * fr * side;
   outgoingLight = mix(col, vec3(0.0), uSil);
 }
 `

@@ -87,7 +87,11 @@ export interface Rig {
   outline?: THREE.SkinnedMesh
 }
 
-type Kind = 'matte' | 'metal' | 'cloth' | 'skin'
+/**
+ * 种类决定法线和高光：皮肤、布、头发、木头 = 平滑（圆润的卡通体积）；
+ * 金属、皮革护具 = 分面（硬朗）；polished = 抛光金属（平滑 + 金属高光，肌肉胸甲用）
+ */
+type Kind = 'matte' | 'metal' | 'cloth' | 'skin' | 'leather' | 'polished'
 
 /**
  * 「材质」在这里只是颜色 + 种类的记号：烘焙时颜色写进顶点色，种类决定法线
@@ -139,7 +143,7 @@ function joint(parent: THREE.Object3D, name: string, p: [number, number, number]
 }
 
 /** 低多边形圆柱：上下半径不同，默认 6 棱 */
-const cyl = (rt: number, rb: number, h: number, seg = 6) =>
+const cyl = (rt: number, rb: number, h: number, seg = 10) =>
   new THREE.CylinderGeometry(rt, rb, h, seg, 1)
 
 /** 半球帽：发型、头盔共用 */
@@ -151,7 +155,7 @@ const cap = (r: number, cover = 0.5, seg = 8) =>
  * 原点在关节，向 -Y 长 len；over 是往关节上方多伸出去的一截（插进上一节里，盖住接缝）。
  * profile 给 [沿长度的位置 0~1, 半径] 若干点。
  */
-function limb(len: number, profile: [number, number][], over = 0, tail = 0, seg = 9) {
+function limb(len: number, profile: [number, number][], over = 0, tail = 0, seg = 10) {
   const sorted = [...profile].sort((a, b) => b[0] - a[0])
   const first = sorted[sorted.length - 1][1]
   const last = sorted[0][1]
@@ -184,6 +188,9 @@ function mix(a: string, b: string, t: number): string {
   return '#' + new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString()
 }
 
+/** 肌肉胸甲那一档的抛光青铜（肩头三角肌包铜时也用） */
+const polished3 = (mats: Mats) => mats.get('#B57A2E', 'polished')
+
 /** 阵营色：我方蓝、敌方红。没有阵营时用文化布色 */
 export const TEAM_COLOR = { blue: '#2F5FA8', red: '#A3242A' } as const
 
@@ -197,8 +204,8 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
   const teamHex = look.team ? TEAM_COLOR[look.team] : look.cloth
   const cloth = mats.get(teamHex, 'cloth')
   const trim = mats.get(look.cloth, 'cloth')
-  const leather = mats.get('#4A2C1A')
-  const leatherLight = mats.get(PALETTE.leatherLight)
+  const leather = mats.get('#4A2C1A', 'leather')
+  const leatherLight = mats.get(PALETTE.leatherLight, 'leather')
   const bronze = mats.get('#B57A2E', 'metal')
   const iron = mats.get('#6E7884', 'metal')
   const accent = look.team ? cloth : mats.get(look.accent)
@@ -213,8 +220,8 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
   const body = joint(root, 'body', [0, 0, 0])
 
   // ── 比例：5.5 头身，腿占 42% ─────────────────
-  const thighLen = 0.38
-  const shinLen = 0.38
+  const thighLen = 0.37
+  const shinLen = 0.37
   const footH = 0.07
   const hipOffset = -0.05
   const legLength = thighLen + shinLen + footH
@@ -308,10 +315,27 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
       })
     }
     const foot = joint(knee, side < 0 ? 'footL' : 'footR', [0, -shinLen, 0])
-    // 大脚 + 凉鞋：脚掌 1.4 倍
-    part(foot, new THREE.BoxGeometry(0.14, footH, 0.3), leather, { p: [0, -footH / 2, 0.07] })
-    part(foot, new THREE.BoxGeometry(0.12, 0.05, 0.22), skin, { p: [0, 0.0, 0.08] })
-    part(foot, cyl(0.065, 0.07, 0.07, 8), leatherLight, { p: [0, 0.04, 0] })
+    // 大脚（1.4 倍）：楔形脚背 + 圆圆的一排脚趾前缘 + 凉鞋底
+    part(
+      foot,
+      hull(
+        mirrorPts([
+          [0.055, 0.06, -0.07],
+          [0.06, -footH + 0.01, -0.08],
+          [0.05, 0.07, 0.03],
+          [0.07, -footH + 0.01, 0.17],
+          [0.065, -0.02, 0.17],
+        ]),
+      ),
+      skin,
+    )
+    part(foot, new THREE.CylinderGeometry(0.03, 0.03, 0.13, 10), skin, {
+      p: [0, -footH + 0.035, 0.185],
+      r: [0, 0, Math.PI / 2],
+      s: [1, 1, 1.2],
+    })
+    part(foot, new THREE.BoxGeometry(0.15, 0.022, 0.31), leather, { p: [0, -footH + 0.006, 0.06] })
+    part(foot, cyl(0.068, 0.072, 0.05), leatherLight, { p: [0, 0.035, -0.01] })
     return { root: hip, mid: knee, end: foot }
   })
 
@@ -332,16 +356,16 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
         [sx * 0.62, 0.32, 0.2 * B],
         [0, 0.31, 0.19 * B],
         // 腋下：背阔肌撑开
-        [sx * 0.92, 0.38, 0.12 * B],
-        [sx * 0.95, 0.38, -0.14 * B],
-        // 胸上沿
-        [sx * 0.75, 0.5, 0.15 * B],
-        [sx * 0.85, 0.5, -0.12 * B],
+        [sx * 0.86, 0.36, 0.11 * B],
+        [sx * 0.9, 0.36, -0.14 * B],
+        // 胸上沿：肩头留给三角肌去撑，躯干在这里收圆
+        [sx * 0.7, 0.47, 0.14 * B],
+        [sx * 0.74, 0.47, -0.12 * B],
         // 斜方肌收到脖子
-        [sx * 0.55, 0.6, 0.06],
-        [sx * 0.55, 0.6, -0.1],
-        [0.1, 0.66, 0.04],
-        [0.1, 0.66, -0.08],
+        [sx * 0.45, 0.57, 0.05],
+        [sx * 0.45, 0.57, -0.09],
+        [0.1, 0.63, 0.04],
+        [0.1, 0.63, -0.08],
       ]),
     ),
     F ? cloth : skin,
@@ -361,25 +385,34 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
     })
   }
   if (look.armor >= 3) {
-    // 整副胸甲：贴着躯干的块面青铜壳
+    // 肌肉胸甲：腰部收窄的抛光青铜壳 + 两块弧面胸大肌 + 外翻的下摆
+    const polished = polished3(mats)
+    // 车出来的壳：下摆外翻 → 腰收窄 → 胸廓 → 收到领口，前后压扁
+    const shell: [number, number][] = [
+      [waistX * 1.42, 0.0],
+      [waistX * 1.1, 0.06],
+      [waistX * 1.06, 0.18],
+      [sx * 0.84, 0.34],
+      [sx * 0.8, 0.46],
+      [sx * 0.55, 0.56],
+      [0.13, 0.62],
+    ]
     part(
       spine,
-      hull(
-        mirrorPts([
-          [waistX * 1.08, 0.12, 0.18 * B],
-          [waistX * 1.08, 0.12, -0.15 * B],
-          [sx * 0.68, 0.32, 0.23 * B],
-          [0, 0.31, 0.22 * B],
-          [sx * 0.97, 0.4, 0.13 * B],
-          [sx * 0.98, 0.4, -0.16 * B],
-          [sx * 0.8, 0.53, 0.17 * B],
-          [sx * 0.88, 0.53, -0.14 * B],
-          [0.14, 0.6, 0.08],
-          [0.14, 0.6, -0.1],
-        ]),
+      new THREE.LatheGeometry(
+        shell.map(([r, y]) => new THREE.Vector2(r, y)),
+        16,
       ),
-      bronze,
+      polished,
+      { s: [1, 1, 0.66] },
     )
+    for (const px of [-1, 1]) {
+      part(spine, new THREE.SphereGeometry(0.15 * B, 12, 8), polished, {
+        p: [px * 0.1 * B, 0.37, 0.12 * B],
+        s: [1.0, 0.7, 0.45],
+        r: [0, 0, px * 0.12],
+      })
+    }
     // 披风：有厚度的一块布，挂在肩后
     const cape = joint(spine, 'cape', [0, 0.55, -0.16 * B])
     part(cape, new THREE.BoxGeometry(sx * 2.05, 1.0, 0.025, 1, 3, 1), cloth, {
@@ -390,10 +423,11 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
   }
 
   // ── 脖子（粗）和头：头放大，靠头盔、发型、胡子认人 ──
-  part(spine, cyl(0.085 * B, 0.1 * B, 0.2, 9), skin, { p: [0, 0.68, -0.01] })
-  const head = joint(spine, 'head', [0, 0.74, 0])
+  part(spine, cyl(0.088 * B, 0.105 * B, 0.2), skin, { p: [0, 0.66, -0.01] })
+  const head = joint(spine, 'head', [0, 0.71, 0])
   const skull = joint(head, 'skull', [0, 0, 0])
-  skull.scale.setScalar(1.32)
+  // 头放大（约是 round3 的 1.2 倍）：远景里靠头盔、发型认人
+  skull.scale.setScalar(1.42)
   buildHead(skull, look, mats, {
     skin,
     skinWarm,
@@ -410,7 +444,12 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
   const upperLen = 0.3
   const foreLen = 0.28
   const arms = ([-1, 1] as const).map((side) => {
-    const sh = joint(spine, side < 0 ? 'shoulderL' : 'shoulderR', [side * sx, 0.5, -0.01])
+    const sh = joint(spine, side < 0 ? 'shoulderL' : 'shoulderR', [side * sx, 0.47, -0.01])
+    // 三角肌：圆圆地包住肩头，跟着手臂转 —— 不再是方肩
+    part(sh, new THREE.SphereGeometry(0.1 * B, 12, 9), look.armor >= 3 ? polished3(mats) : skin, {
+      p: [-side * 0.012, -0.045, 0],
+      s: [0.95, 1.3, 0.92],
+    })
     // 三角肌并进上臂：整条胳膊是一体的轮廓，肩头圆而饱满
     part(
       sh,
@@ -456,12 +495,14 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
       part(el, cyl(0.082 * B, 0.074 * B, 0.12, 8), leather, { p: [0, -foreLen * 0.78, 0] })
     }
     const hand = joint(el, side < 0 ? 'handL' : 'handR', [0, -foreLen, 0])
-    // 拳头 1.4 倍：掌 + 一排指节 + 大拇指
-    part(hand, new THREE.BoxGeometry(0.105, 0.12, 0.1), skin, { p: [0, -0.06, 0] })
-    part(hand, new THREE.BoxGeometry(0.11, 0.05, 0.105), skinWarm, { p: [0, -0.115, 0.005] })
-    part(hand, new THREE.BoxGeometry(0.04, 0.07, 0.042), skin, {
-      p: [-side * 0.052, -0.065, 0.03],
-      r: [0, 0, -side * 0.4],
+    // 连指手套形的大手（1.4 倍）：一整块圆滑的掌 + 单独一块拇指
+    part(hand, new THREE.SphereGeometry(0.062, 12, 9), skin, {
+      p: [0, -0.07, 0.005],
+      s: [0.88, 1.18, 0.78],
+    })
+    part(hand, new THREE.CapsuleGeometry(0.022, 0.045, 4, 8), skin, {
+      p: [-side * 0.045, -0.06, 0.03],
+      r: [0.3, 0, -side * 0.5],
     })
     return { root: sh, mid: el, end: hand }
   })
@@ -536,14 +577,23 @@ function bake(rig: Rig): void {
   for (const mesh of meshes) {
     const mat = mesh.material as THREE.MeshBasicMaterial
     const kind = mat.userData.kind as Kind
-    const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()
-    for (const name of Object.keys(g.attributes)) {
-      if (name !== 'position' && name !== 'normal') g.deleteAttribute(name)
+    const src = mesh.geometry.clone()
+    for (const name of Object.keys(src.attributes)) {
+      if (name !== 'position') src.deleteAttribute(name)
     }
-    if (kind !== 'skin') {
-      g.deleteAttribute('normal')
+    let g: THREE.BufferGeometry
+    if (kind === 'metal' || kind === 'leather') {
+      // 分面：每个三角形自己的法线
+      g = src.index ? src.toNonIndexed() : src
       g.computeVertexNormals()
+    } else {
+      // 平滑：同位置的点合并后求平均法线，再拆回独立三角形以便合并
+      const welded = mergeVertices(src, 1e-5)
+      welded.computeVertexNormals()
+      g = welded.toNonIndexed()
+      welded.dispose()
     }
+    if (g !== src) src.dispose()
     // 顶点渐变按零件自己的高度算
     g.computeBoundingBox()
     const bb = g.boundingBox!
@@ -561,7 +611,7 @@ function bake(rig: Rig): void {
       color[i * 3] = mat.color.r * f
       color[i * 3 + 1] = mat.color.g * f
       color[i * 3 + 2] = mat.color.b * f
-      metal[i] = kind === 'metal' ? 1 : 0
+      metal[i] = kind === 'metal' || kind === 'polished' ? 1 : 0
       skinIdx[i * 4] = bi
       skinW[i * 4] = 1
     }
@@ -635,19 +685,20 @@ function buildFace(
     r: [-0.25, 0, 0],
   })
   const glint = mats.get('#fff4dc')
+  const eyeShade = mats.get(mix(look.skin, '#1a0c06', 0.62), 'skin')
+  // 眼睛 = 眉骨下的一道暗影（深肤色，不是黑色贴片）+ 一个小高光点：远看是「眼神」
   for (const sx of [-1, 1]) {
-    // 眼睛 = 眉骨下一道深色阴影 + 一个小亮点：远看是「眼神」，近看不呆
-    part(head, new THREE.SphereGeometry(0.03, 8, 6), m.dark, {
-      p: [sx * 0.042, cy + 0.016, z - 0.022],
-      s: [1.2, 0.62, 0.5],
+    part(head, new THREE.SphereGeometry(0.026, 10, 6), eyeShade, {
+      p: [sx * 0.04, cy + 0.017, z - 0.014],
+      s: [1.15, 0.5, 0.5],
     })
-    part(head, new THREE.BoxGeometry(0.007, 0.007, 0.004), glint, {
-      p: [sx * 0.038, cy + 0.02, z - 0.008],
+    part(head, new THREE.SphereGeometry(0.0035, 6, 4), glint, {
+      p: [sx * 0.038, cy + 0.018, z - 0.004],
     })
-    // 眉毛：内低外高，皱着
-    part(head, new THREE.BoxGeometry(0.05, 0.012, 0.014), m.hair, {
-      p: [sx * 0.044, cy + 0.048, z + 0.004],
-      r: [0, 0, sx * 0.22],
+    // 眉毛：嵌在眉骨上，内低外高，皱着
+    part(head, new THREE.BoxGeometry(0.056, 0.016, 0.02), m.hair, {
+      p: [sx * 0.044, cy + 0.045, z - 0.006],
+      r: [-0.25, 0, sx * 0.2],
     })
     // 颧骨
     part(head, new THREE.SphereGeometry(0.022, 7, 5), m.skin, {
@@ -672,8 +723,9 @@ function buildFace(
   })
   // 唇上胡：大胡子、山羊胡都配一撇
   if (look.beard === 'full' || look.beard === 'goatee') {
-    part(head, new THREE.BoxGeometry(0.075, 0.018, 0.022), m.hair, {
-      p: [0, cy - 0.045, z - 0.004],
+    // 唇上胡嵌进脸里，和下面的胡子连成一块
+    part(head, new THREE.BoxGeometry(0.08, 0.02, 0.03), m.hair, {
+      p: [0, cy - 0.044, z - 0.018],
       r: [0.2, 0, 0],
     })
   }
@@ -696,9 +748,9 @@ function buildHead(head: THREE.Group, look: FighterLook, mats: Mats, m: HeadMats
     })
   }
   if (look.scar) {
-    part(head, new THREE.BoxGeometry(0.008, 0.07, 0.008), mats.get('#7a2a20'), {
-      p: [0.052, cy + 0.01, R * 0.9],
-      r: [0, 0, 0.35],
+    part(head, new THREE.BoxGeometry(0.005, 0.05, 0.006), m.skinShade, {
+      p: [0.05, cy - 0.045, R * 0.86],
+      r: [0, 0.5, 0.35],
     })
   }
 
