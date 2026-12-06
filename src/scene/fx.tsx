@@ -529,11 +529,14 @@ function Onomatopoeia({
     const sx = rand(Math.floor(seed * 100)) < 0.5 ? -1 : 1
     const fly = 1 - Math.pow(1 - Math.min(1, a / WORD_LIFE), 2)
     g.position.copy(h.at)
-    g.position.x += sx * 0.5 * fly
-    g.position.y += 0.2 + 0.3 * fly
+    const lift = Math.max(1, camera.position.distanceTo(h.at) / 5)
+    g.position.x += sx * 0.5 * fly * lift
+    g.position.y += (0.2 + 0.3 * fly) * lift
     // 弹出：0.06 秒内放大到 1.35 倍再回到 1
     const pop = a < 0.06 ? (a / 0.06) * 1.35 : 1.35 - Math.min(1, (a - 0.06) / 0.08) * 0.35
-    const size = 0.55 * pop
+    // 远景（战斗俯视、手机）里字不能跟着人一起缩成芝麻：超过 5 米按距离放大，屏幕上大小不变
+    const far = Math.max(1, camera.position.distanceTo(g.position) / 5)
+    const size = 0.55 * pop * far
     g.scale.setScalar(size)
     // 面向镜头，再斜一个角
     g.quaternion.copy(camera.quaternion)
