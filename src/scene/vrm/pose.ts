@@ -645,3 +645,38 @@ export const VRM_ATTACK: Record<VrmGear, VrmAttack> = {
     0.7,
   ),
 }
+
+// ── 挨打：命中后 0.06 秒内后仰到底，停一下，再慢慢回到架势 ──
+
+const add3 = (a: V3 | undefined, b: V3): V3 => {
+  const x = a ?? [0, 0, 0]
+  return [x[0] + b[0], x[1] + b[1], x[2] + b[2]]
+}
+const shiftLimb = (l: Limb | undefined, d: V3): Limb | undefined =>
+  l ? { to: add3(l.to, d), pole: l.pole } : l
+
+function recoilOf(gear: VrmGear): VrmPose {
+  const p = VRM_HERO[gear]
+  const fk = p.fk ?? {}
+  return {
+    ...p,
+    hipsOffset: add3(p.hipsOffset, [0, -0.03, -0.12]),
+    fk: {
+      ...fk,
+      hips: add3(fk.hips, [-0.08, 0.1, 0]),
+      spine: add3(fk.spine, [-0.32, 0.05, 0]),
+      chest: add3(fk.chest, [-0.22, 0.05, 0]),
+      upperChest: add3(fk.upperChest, [-0.12, 0, 0]),
+      neck: add3(fk.neck, [-0.2, 0, 0]),
+      head: add3(fk.head, [-0.35, 0.15, 0.12]),
+    },
+    leftHand: shiftLimb(p.leftHand, [0.06, 0.08, -0.22]),
+    rightHand: shiftLimb(p.rightHand, [-0.06, 0.08, -0.22]),
+  }
+}
+
+/** 命中后 a 秒的受击姿势（a ≥ 0.75 就回到架势了） */
+export function vrmHurtPose(gear: VrmGear, a: number): VrmPose {
+  const w = a < 0.06 ? a / 0.06 : a < 0.24 ? 1 : Math.max(0, 1 - (a - 0.24) / 0.5)
+  return lerpPose(VRM_HERO[gear], recoilOf(gear), smooth(w))
+}

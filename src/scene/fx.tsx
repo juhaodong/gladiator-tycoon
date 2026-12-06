@@ -621,10 +621,13 @@ export function Onomatopoeia({
           faces.push(w.c)
           faces.push(new THREE.Vector2(w.half * 0.95, 0))
         }
-      const edge = half * 1.35 // 弹到 120% 时也不出画
+      // 不出画：字形（含描边、投影）约 1.13 个半高，弹到 120%、斜 13° 后约 1.5 个；
+      // 再留 5% 画面边距、漂移 0.06 和推镜 6% 的余量
+      const edgeX = half * 1.5 + 0.06 + aspect * 0.16
+      const edgeY = half * 1.5 + 0.06 + 0.16
       const clampC = (v: THREE.Vector2) => {
-        v.x = THREE.MathUtils.clamp(v.x, -aspect + edge, aspect - edge)
-        v.y = THREE.MathUtils.clamp(v.y, -1 + edge, 1 - edge)
+        v.x = THREE.MathUtils.clamp(v.x, -aspect + edgeX, aspect - edgeX)
+        v.y = THREE.MathUtils.clamp(v.y, -1 + edgeY, 1 - edgeY)
         return v
       }
       const overlap = (v: THREE.Vector2) => {
@@ -669,12 +672,19 @@ export function Onomatopoeia({
     const dist = world.distanceTo(cam.position)
     const worldH = (2 * dist * Math.tan((cam.fov * Math.PI) / 360)) / cam.zoom
     // 弹出：0.08 秒放大到 120%，再 0.06 秒回到 100%
-    const pop = a < 0.08 ? 0.3 + 0.9 * (a / 0.08) : a < 0.14 ? 1.2 - 0.2 * ((a - 0.08) / 0.06) : 1
+    // 弹出：0.08 秒放大到 120%，0.04 秒回到 100%；之后 0.08 秒缩到 80%、淡到一半（收招时看得出在消失）
+    const settle = THREE.MathUtils.clamp((a - 0.12) / 0.08, 0, 1)
+    const pop =
+      a < 0.08
+        ? 0.3 + 0.9 * (a / 0.08)
+        : a < 0.12
+          ? 1.2 - 0.2 * ((a - 0.08) / 0.04)
+          : 1 - 0.2 * settle
     m.scale.setScalar(((worldH * WORD_SCREEN) / WORD_FILL) * pop)
     m.quaternion.copy(cam.quaternion)
     m.rotateZ(-0.23) // 往右斜约 13°
     ;(m.material as THREE.MeshBasicMaterial).opacity =
-      a < WORD_LIFE ? 1 : Math.max(0, 1 - (a - WORD_LIFE) / WORD_OUT)
+      a < WORD_LIFE ? 1 - 0.5 * settle : Math.max(0, 0.5 * (1 - (a - WORD_LIFE) / WORD_OUT))
   })
   return <mesh ref={ref} geometry={geo} material={mat} frustumCulled={false} renderOrder={20} />
 }

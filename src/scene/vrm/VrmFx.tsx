@@ -17,15 +17,20 @@ import type { VRM } from '@pixiv/three-vrm'
 import { CameraPush, Onomatopoeia, SparksAt, type WordHandle } from '../fx'
 import type { VrmKit } from './kit'
 import type { VrmAttack, VrmGear } from './pose'
+import { IMPACT_ON } from '../stage'
 
-const ONOMATOPOEIA: Record<VrmGear, string> = {
-  murmillo: '锵',
-  thraex: '锵',
+/**
+ * 命中的拟声字按招式分：劈砍「斩」（蛮族大剑「轰」）、直刺「刺」/「噗」、拳「砰」/「咚」、
+ * 箭和投枪射中「噗」；飞出去的那一下另有一个「嗖」。「锵」只留给挡住（兵器相撞）。
+ */
+const HIT_WORD: Record<VrmGear, string> = {
+  murmillo: '刺',
+  thraex: '斩',
   barbarian: '轰',
-  hoplo: '锵',
-  veles: '嗖',
-  archer: '嗖',
-  pugil: '咚',
+  hoplo: '噗',
+  veles: '噗',
+  archer: '噗',
+  pugil: '砰',
 }
 const METAL: VrmGear[] = ['murmillo', 'thraex', 'barbarian', 'hoplo']
 
@@ -34,8 +39,10 @@ const SMOOTH = 28
 /** 最后一个采样之后多久收掉刀光（约 3~4 帧） */
 const RIBBON_FADE = 0.06
 const SPEED_N = 12
+/** 刀光每个截面的点数：外缘阵营色带 + 白芯带 + 内缘阵营色带，各两点 */
+const RV = 6
 /** 飞行物：脱手到命中飞多远（米） */
-const FLIGHT = 1.1
+const FLIGHT = 1.2
 
 /** 显隐（写成模块函数：React 的 lint 不让在组件里直接改 props / memo 出来的对象） */
 function show(o: THREE.Object3D, v: boolean) {
@@ -59,6 +66,7 @@ const COL_FRAG = /* glsl */ `
 varying vec4 vCol;
 void main() {
   gl_FragColor = vCol;
+  #include <colorspace_fragment>
 }
 `
 function colMaterial(): THREE.ShaderMaterial {
@@ -91,6 +99,8 @@ export interface VrmFxProps {
   /** 冲击帧和推镜（同屏好几个人时只让一个人管） */
   impact?: boolean
   push?: boolean
+  /** 远程招式命中时镜头会切到目标 */
+  cut?: boolean
 }
 
 export function VrmAttackFx({
@@ -103,25 +113,32 @@ export function VrmAttackFx({
   team,
   impact,
   push = impact,
+  cut,
 }: VrmFxProps) {
   const teamCol = useMemo(() => new THREE.Color(team), [team])
   const ribbon = useMemo(() => {
     const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SMOOTH * 4 * 3), 3))
-    g.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(SMOOTH * 4 * 4), 4))
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SMOOTH * RV * 3), 3))
+    g.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(SMOOTH * RV * 4), 4))
     const idx: number[] = []
+    // 每个截面 RV 个点，两两成带；相邻带在同一位置换色 = 硬边
     for (let i = 0; i < SMOOTH - 1; i++)
-      for (let j = 0; j < 3; j++) {
-        const a = i * 4 + j
-        idx.push(a, a + 1, a + 4, a + 1, a + 5, a + 4)
+      for (let j = 0; j < RV - 1; j += 2) {
+        const a = i * RV + j
+        idx.push(a, a + 1, a + RV, a + 1, a + RV + 1, a + RV)
       }
     g.setIndex(idx)
     return g
   }, [])
   const speed = useMemo(() => {
     const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPEED_N * 3 * 3), 3))
-    g.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(SPEED_N * 3 * 4), 4))
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPEED_N * 4 * 3), 3))
+    g.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(SPEED_N * 4 * 4), 4))
+    // 每根线是个菱形：尾尖 → 中间两侧 → 头尖
+    const idx: number[] = []
+    for (let i = 0; i < SPEED_N; i++)
+      idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2)
+    g.setIndex(idx)
     return g
   }, [])
   const ribbonMat = useMemo(() => colMaterial(), [])
@@ -146,6 +163,11 @@ export function VrmAttackFx({
   const sparkAge = useRef<number | null>(null)
   const sparkAt = useRef<[number, number, number]>([0, 0, 0])
   const word = useRef<WordHandle>({ age: null, at: new THREE.Vector3(), from: new THREE.Vector3() })
+  const relWord = useRef<WordHandle>({
+    age: null,
+    at: new THREE.Vector3(),
+    from: new THREE.Vector3(),
+  })
   const H = useMemo(() => {
     const hips = vrm.humanoid.getNormalizedBoneNode('hips')!
     return Math.max(1.4, (hips.position.y || 0.9) * 1.95)
@@ -231,7 +253,7 @@ export function VrmAttackFx({
     // 出手过程中刀光一直在；带过头之后 RIBBON_FADE 秒收掉
     const since = frozen || at! < spec.strikeTo ? 0 : tSec - lastT
     const alive = !ranged && h.length >= 2 && since < RIBBON_FADE
-    rm.visible = alive
+    rm.visible = alive && !IMPACT_ON.value
     if (alive) {
       const fade = 1 - since / RIBBON_FADE
       const curve = new THREE.CatmullRomCurve3(h.map((e) => e.tip))
@@ -261,38 +283,32 @@ export function VrmAttackFx({
         }
         // 月牙：两头尖、偏新的一头最宽
         const w = W * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.75)), 0.9)
-        const pts = slash
-          ? [
-              p.clone().addScaledVector(d, 0.04),
-              p.clone().addScaledVector(d, -w * 0.22),
-              p.clone().addScaledVector(d, -w * 0.62),
-              p.clone().addScaledVector(d, -w),
-            ]
-          : [
-              p.clone().addScaledVector(d, w / 2),
-              p.clone().addScaledVector(d, w * 0.18),
-              p.clone().addScaledVector(d, -w * 0.18),
-              p.clone().addScaledVector(d, -w / 2),
-            ]
-        for (let j = 0; j < 4; j++) pos.setXYZ(i * 4 + j, pts[j].x, pts[j].y, pts[j].z)
-        const a = fade * (u < 0.08 ? u / 0.08 : 1)
-        col.setXYZW(i * 4, teamCol.r, teamCol.g, teamCol.b, a)
-        col.setXYZW(i * 4 + 1, 1, 1, 1, a)
-        col.setXYZW(i * 4 + 2, 1, 1, 1, a)
-        col.setXYZW(i * 4 + 3, teamCol.r, teamCol.g, teamCol.b, a * 0.9)
+        // 截面上的位置（沿 d，从外缘到内缘）：劈砍外缘贴着刃尖往回铺，直刺 / 拳左右对称
+        const off = slash
+          ? [0.04, -w * 0.3, -w * 0.3, -w * 0.78, -w * 0.78, -w]
+          : [w / 2, w * 0.22, w * 0.22, -w * 0.22, -w * 0.22, -w / 2]
+        // 外缘实心阵营色、内芯纯白、内缘阵营色；不透明 0.95，只在收掉时整体淡出
+        const a = 0.95 * fade
+        for (let j = 0; j < RV; j++) {
+          const q = p.clone().addScaledVector(d, off[j])
+          pos.setXYZ(i * RV + j, q.x, q.y, q.z)
+          const white = j === 2 || j === 3
+          if (white) col.setXYZW(i * RV + j, 1, 1, 1, a)
+          else col.setXYZW(i * RV + j, teamCol.r, teamCol.g, teamCol.b, a)
+        }
       }
       pos.needsUpdate = true
       col.needsUpdate = true
     }
 
-    // ── 速度线：出手到顿帧结束（飞行物：整个飞行过程），刃尖身后 12 道墨色尖刺 ──
+    // ── 速度线：出手到顿帧结束（飞行物：整个飞行过程），12 道浅色细线铺在人物后面 ──
     const fast =
       acting &&
       h.length >= 2 &&
       (ranged
         ? flyAge !== null && flyAge < flyDur
         : at! >= spec.strikeFrom && at! < spec.hitstopEnd)
-    sm.visible = fast
+    sm.visible = fast && !IMPACT_ON.value
     if (fast) {
       const last = h[h.length - 1]
       const prev = h[Math.max(0, h.length - 4)]
@@ -306,26 +322,30 @@ export function VrmAttackFx({
         const pos = sm.geometry.attributes.position as THREE.BufferAttribute
         const col = sm.geometry.attributes.aCol as THREE.BufferAttribute
         const spread = ranged ? 0.3 : 0.55
+        // 铺在人物后面：整组往离镜头远的方向推半米（有深度测试，人会挡住它）
+        const back = view.clone().multiplyScalar(-0.5)
         for (let i = 0; i < SPEED_N; i++) {
           const o = side
             .clone()
             .multiplyScalar((rand(i + 3) - 0.5) * H * spread)
             .addScaledVector(up, (rand(i + 17) - 0.5) * H * 0.2)
+            .add(back)
           const head = last.tip
             .clone()
             .add(o)
             .addScaledVector(dir, -0.08 - rand(i + 5) * 0.25)
-          const tail = head.clone().addScaledVector(dir, -(0.6 + rand(i + 9) * 0.7) * H * 0.5)
-          // 加粗：头宽 1.4%~2.8% 人高
-          const w = H * (0.014 + rand(i + 21) * 0.014)
-          const a = head.clone().addScaledVector(side, w)
-          const b = head.clone().addScaledVector(side, -w)
-          pos.setXYZ(i * 3, a.x, a.y, a.z)
-          pos.setXYZ(i * 3 + 1, b.x, b.y, b.z)
-          pos.setXYZ(i * 3 + 2, tail.x, tail.y, tail.z)
-          col.setXYZW(i * 3, INK.r, INK.g, INK.b, 0.92)
-          col.setXYZW(i * 3 + 1, INK.r, INK.g, INK.b, 0.92)
-          col.setXYZW(i * 3 + 2, INK.r, INK.g, INK.b, 0.0)
+          const len = (0.6 + rand(i + 9) * 0.7) * H * 0.5
+          const tail = head.clone().addScaledVector(dir, -len)
+          const mid = head.clone().addScaledVector(dir, -len * 0.4)
+          // 两头尖、中间粗（0.5%~0.9% 人高），浅色半透明
+          const w = H * (0.005 + rand(i + 21) * 0.004)
+          const l = mid.clone().addScaledVector(side, w)
+          const r = mid.clone().addScaledVector(side, -w)
+          for (const [k, v] of [tail, l, r, head].entries()) pos.setXYZ(i * 4 + k, v.x, v.y, v.z)
+          col.setXYZW(i * 4, 1, 1, 1, 0)
+          col.setXYZW(i * 4 + 1, 1, 0.98, 0.92, 0.6)
+          col.setXYZW(i * 4 + 2, 1, 0.98, 0.92, 0.6)
+          col.setXYZW(i * 4 + 3, 1, 1, 1, 0.15)
         }
         pos.needsUpdate = true
         col.needsUpdate = true
@@ -336,8 +356,14 @@ export function VrmAttackFx({
     const hitAge = acting && at! >= spec.hit ? tSec - spec.hit * spec.dur : null
     sparkAge.current = METAL.includes(gear) ? hitAge : null
     sparkAt.current = hitPos.current.toArray() as [number, number, number]
-    word.current.age = hitAge
+    // 镜头切回出手的人之后（命中 0.25 秒后），目标那边的字就不留了（不然会挂在出手的人脸上）
+    word.current.age = cut && ranged && hitAge !== null && hitAge > 0.25 ? null : hitAge
     word.current.at.copy(hitPos.current)
+    // 飞出去的那一下：「嗖」放在出手点
+    const relAge = ranged && launch.current && flyAge !== null ? flyAge : null
+    relWord.current.age = relAge !== null && relAge < flyDur ? relAge : null
+    if (launch.current) relWord.current.at.copy(launch.current.p)
+    vrm.humanoid.getNormalizedBoneNode('chest')?.getWorldPosition(relWord.current.from)
     vrm.humanoid.getNormalizedBoneNode('chest')?.getWorldPosition(word.current.from)
   })
 
@@ -355,11 +381,14 @@ export function VrmAttackFx({
         geometry={speed}
         material={speedMat}
         frustumCulled={false}
-        renderOrder={6}
+        renderOrder={3}
       />
       {flying && <primitive object={flying} visible={false} />}
       <SparksAt age={() => sparkAge.current} at={() => sparkAt.current} />
-      <Onomatopoeia handle={word} text={ONOMATOPOEIA[gear]} team={team} />
+      <Onomatopoeia handle={word} text={HIT_WORD[gear]} team={team} />
+      {(spec.kind === 'throw' || spec.kind === 'shoot') && (
+        <Onomatopoeia handle={relWord} text="嗖" team={team} />
+      )}
       {impact && <VrmImpactFrame age={() => word.current.age} />}
       {push && <CameraPush age={() => word.current.age} />}
     </>
@@ -420,6 +449,7 @@ function VrmImpactFrame({ age }: { age: () => number | null }) {
       scene.fog = saved.current.fog
       scene.overrideMaterial = null
       saved.current = null
+      IMPACT_ON.value = false
     }
     const a = age()
     // 命中后真正画出来的前两帧；钉帧截图（逐帧拍 GIF）时按「命中后 2/60 秒内」算
@@ -432,6 +462,7 @@ function VrmImpactFrame({ age }: { age: () => number | null }) {
     const on = a !== null && a >= 0 && (a < win || frames.current < IMPACT_FRAMES)
     if (a !== null && a >= 0) frames.current++
     if (!on) return
+    IMPACT_ON.value = true
     // 除了斗士，场上别的都藏起来；斗士统一画成墨色
     const walk = (o: THREE.Object3D) => {
       if (o.userData.fighter) return

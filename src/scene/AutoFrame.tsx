@@ -8,7 +8,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useRef } from 'react'
 import * as THREE from 'three'
 
-import { LIVE_BOXES, LIVE_RIGS } from './stage'
+import { FRAME_FOCUS, LIVE_BOXES, LIVE_RIGS } from './stage'
 
 const MARGIN = 0.1
 const v = new THREE.Vector3()
@@ -23,6 +23,7 @@ export function AutoFrame({ enabled = true }: { enabled?: boolean }) {
   const base = useRef<{ dist: number; target: THREE.Vector3 } | null>(null)
   const env = useRef<Env | null>(null)
   const last = useRef(0)
+  const gen = useRef(FRAME_FOCUS.gen)
   useFrame(({ clock }) => {
     if (!enabled || LIVE_RIGS.size + LIVE_BOXES.size === 0) return
     const { camera, controls, size } = get()
@@ -57,6 +58,11 @@ export function AutoFrame({ enabled = true }: { enabled?: boolean }) {
     // 长得快、缩得慢
     const dt = Math.min(0.1, Math.max(0, clock.elapsedTime - last.current))
     last.current = clock.elapsedTime
+    // 硬切：焦点换了就直接用这一帧的包围盒
+    if (gen.current !== FRAME_FOCUS.gen) {
+      gen.current = FRAME_FOCUS.gen
+      env.current = null
+    }
     if (!env.current) env.current = { min: box.min.clone(), max: box.max.clone() }
     const e = env.current
     const k = 1 - Math.exp(-dt / 0.6)

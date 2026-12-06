@@ -16,9 +16,16 @@ import {
   type VRMHumanBoneName,
 } from '@pixiv/three-vrm'
 
-import { EXTRA_HEADS, LIVE_BOXES } from '../stage'
+import { EXTRA_HEADS, FRAME_FOCUS, LIVE_BOXES } from '../stage'
 import { buildVrmKit, type VrmKit } from './kit'
-import { applyVrmPose, vrmAttackPose, VRM_ATTACK, VRM_HERO, type VrmGear } from './pose'
+import {
+  applyVrmPose,
+  vrmAttackPose,
+  vrmHurtPose,
+  VRM_ATTACK,
+  VRM_HERO,
+  type VrmGear,
+} from './pose'
 import { VrmAttackFx } from './VrmFx'
 
 /** 藏掉的现代服装（材质名里带这些字的网格） */
@@ -187,8 +194,12 @@ export interface VrmFighterProps {
     impact?: boolean
     /** 推镜（同屏只能一个人管） */
     push?: boolean
+    /** 远程招式：出手前镜头框住自己，命中时硬切到目标（工坊攻击条用） */
+    cut?: boolean
     time: (clock: number) => number
   }
+  /** 挨打：每 cycle 秒、在 at 秒（循环内）被打中一次，后仰再回架势 */
+  hurt?: { cycle: number; at: number; time: (clock: number) => number }
 }
 
 export function VrmFighter({
@@ -199,6 +210,7 @@ export function VrmFighter({
   expression,
   gear = 'murmillo',
   attack,
+  hurt,
 }: VrmFighterProps) {
   const [vrm, setVrm] = useState<VRM | null>(null)
   const [kit, setKit] = useState<VrmKit | null>(null)
@@ -235,15 +247,14 @@ export function VrmFighter({
   }, [url, team, camera, gear])
   // 出招时：拟声字躲这个人的脸；自动取景框住整招的包围盒（整招采样一遍，镜头不跟着晃）
   useEffect(() => {
-    if (!vrm || !kit || !attack) return
+    if (!vrm || !kit || (!attack && !hurt)) return
     const head = vrm.humanoid.getNormalizedBoneNode('head')!
     EXTRA_HEADS.add(head)
     const local = new THREE.Box3()
     const h = vrm.humanoid
     const pts: THREE.Vector3[] = []
-    const spec = VRM_ATTACK[gear]
     for (let i = 0; i <= 25; i++) {
-      const pose = vrmAttackPose(gear, i / 25)
+      const pose = attack ? vrmAttackPose(gear, i / 25) : vrmHurtPose(gear, (i / 25) * 0.3)
       applyVrmPose(vrm, pose)
       kit.update(pose)
       vrm.scene.updateMatrixWorld(true)
@@ -256,12 +267,13 @@ export function VrmFighter({
         pts.push(b.min, b.max)
       }
     }
-    // 头顶（盔缨）往上 0.3m、脚底；飞行物飞到的命中点
+    // 头顶（盔缨）往上 0.3m、脚底
     for (const p of pts) local.expandByPoint(vrm.scene.worldToLocal(p.clone()))
     local.max.y += 0.3
     local.min.y = Math.max(0, local.min.y)
-    if (spec.kind === 'throw' || spec.kind === 'shoot') local.max.z += 1.5
+    const role = attack ? 'attacker' : 'target'
     const fit = (box: THREE.Box3) => {
+      if (FRAME_FOCUS.value !== 'all' && FRAME_FOCUS.value !== role) return
       vrm.scene.updateMatrixWorld(true)
       box.union(local.clone().applyMatrix4(vrm.scene.matrixWorld))
     }
@@ -270,7 +282,7 @@ export function VrmFighter({
       EXTRA_HEADS.delete(head)
       LIVE_BOXES.delete(fit)
     }
-  }, [vrm, kit, attack, gear])
+  }, [vrm, kit, attack, hurt, gear])
   useFrame(({ clock }, dt) => {
     if (!vrm) return
     let pose = VRM_HERO[gear]
@@ -284,6 +296,20 @@ export function VrmFighter({
         tRef.current = t
         pose = vrmAttackPose(gear, t)
       }
+      if (attack.cut && (spec.kind === 'throw' || spec.kind === 'shoot')) {
+        // 命中到命中后 0.25 秒：镜头切到目标；其余时间框住自己
+        const onTarget = t >= spec.hit && t <= spec.hit + 0.25 / spec.dur
+        const want = onTarget ? 'target' : 'attacker'
+        if (FRAME_FOCUS.value !== want) {
+          FRAME_FOCUS.value = want
+          FRAME_FOCUS.gen++
+        }
+      }
+    }
+    if (hurt && tRef.current === null) {
+      const time = hurt.time(clock.elapsedTime) - hurt.at
+      const a = ((time % hurt.cycle) + hurt.cycle) % hurt.cycle
+      if (a < 0.75) pose = vrmHurtPose(gear, a)
     }
     applyVrmPose(vrm, pose)
     if (attack) kit?.update(pose)
@@ -313,6 +339,7 @@ export function VrmFighter({
           team={team}
           impact={attack.impact}
           push={attack.push ?? attack.impact}
+          cut={attack.cut}
         />
       )}
     </>

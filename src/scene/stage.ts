@@ -8,3 +8,10 @@ export const LIVE_RIGS = new Set<Rig>()
 // VRM 斗士（不是旧骨架）：拟声字躲开这些头骨（头顶往上 0.13m）；自动取景把这些包围盒也框进去
 export const EXTRA_HEADS = new Set<import('three').Object3D>()
 export const LIVE_BOXES = new Set<(box: import('three').Box3) => void>()
+
+// 这一帧是不是冲击帧（只剩集中线和墨色剪影：刀光、速度线都藏掉）
+export const IMPACT_ON = { value: false }
+
+// 自动取景的焦点（工坊里远程出招时用）：出手前框住出手的人，命中时切到目标那边。
+// gen 变了 = 硬切，自动取景不做「慢慢缩回来」
+export const FRAME_FOCUS = { value: 'all' as 'all' | 'attacker' | 'target', gen: 0 }

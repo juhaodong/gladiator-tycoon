@@ -11,7 +11,7 @@ import { WEAPONS, type WeaponType } from '../data/weapons'
 import { useI18n } from '../hooks/useI18n'
 import { AnimeHead } from '../scene/anime/AnimeHead'
 import { VrmFighter } from '../scene/vrm/VrmFighter'
-import { VRM_GEARS, type VrmGear } from '../scene/vrm/pose'
+import { VRM_ATTACK, VRM_GEARS, type VrmGear } from '../scene/vrm/pose'
 import { VRM_POSE_OVERRIDE } from '../scene/vrm/pose'
 import { AutoFrame } from '../scene/AutoFrame'
 import { FighterModel } from '../scene/FighterModel'
@@ -155,6 +155,29 @@ const VRM_VIEW = (v: View) => v === 'vrm' || v === 'vrmface' || v === 'vrmface34
 const VRM_FACE_Y = 1.13
 /** VRM 循环出招（?attack=1）：每招之间留一段架势 */
 const VRM_ATTACK_ON = param('attack') === '1'
+/** 单人出招时在命中点放一个挨打的对手（?foe=1），离出手的人多远（米） */
+const FOE = param('foe') === '1'
+const FOE_Z: Record<VrmGear, number> = {
+  murmillo: 1.35,
+  thraex: 1.3,
+  barbarian: 1.45,
+  hoplo: 1.7,
+  veles: 2.1,
+  archer: 2.1,
+  pugil: 1.25,
+}
+const SINGLE_GEAR = (param('gear') as VrmGear | null) ?? 'murmillo'
+/** 对打的两人整体绕竖轴转多少（?vsa=，弧度）：竖屏时把两人沿纵深摆开，人能拍大一点 */
+const VS_ANGLE = Number(param('vsa') ?? 0)
+function vsSpot(i: number): [number, number, number] {
+  const x = i ? 0.7 : -0.7
+  const z = i ? -0.1 : 0.1
+  const c = Math.cos(VS_ANGLE)
+  const s = Math.sin(VS_ANGLE)
+  return [x * c + z * s, 0, -x * s + z * c]
+}
+/** 干净画面（?clean=1）：不显示标题和操作面板，交付截图用 */
+const CLEAN = param('clean') === '1'
 const VRM_CYCLE = 2.0
 /** 列队出招时整排转向（弧度，?ry=）：侧过身往右出手，脸还看得到 */
 const VRM_RY = Number(param('ry') ?? (VRM_ATTACK_ON ? 0.8 : 0))
@@ -409,13 +432,21 @@ export default function WorkshopPage() {
                     gear={g}
                     url={vrmUrl(LINEUP_MALE.includes(g) ? 'HairSample_Male' : 'E')}
                     team={i ? '#E8343A' : '#2F6BFF'}
-                    position={[i ? 0.7 : -0.7, 0, i ? -0.1 : 0.1]}
-                    rotationY={i ? -Math.PI / 2 + 0.35 : Math.PI / 2 - 0.35}
+                    position={vsSpot(i)}
+                    rotationY={(i ? -Math.PI / 2 + 0.35 : Math.PI / 2 - 0.35) + VS_ANGLE}
                     attack={{
                       cycle: VRM_CYCLE,
                       offset: -i * (VRM_CYCLE / 2),
                       impact: true,
                       push: i === 0,
+                      time: vrmTime,
+                    }}
+                    hurt={{
+                      cycle: VRM_CYCLE,
+                      // 对面那个人的命中时刻（它的时间轴错开了 offset）
+                      at:
+                        VRM_ATTACK[LINEUP_GEARS[1 - i]].hit * VRM_ATTACK[LINEUP_GEARS[1 - i]].dur +
+                        (1 - i) * (VRM_CYCLE / 2),
                       time: vrmTime,
                     }}
                   />
@@ -431,15 +462,34 @@ export default function WorkshopPage() {
                 />
               </>
             ) : (
-              <VrmFighter
-                url={vrmUrl(param('base') ?? 'E')}
-                team={team === 'red' ? '#E8343A' : '#2F6BFF'}
-                gear={(param('gear') as VrmGear | null) ?? 'murmillo'}
-                rotationY={Number(param('ry') ?? 0)}
-                attack={
-                  VRM_ATTACK_ON ? { cycle: VRM_CYCLE, impact: true, time: vrmTime } : undefined
-                }
-              />
+              <>
+                <VrmFighter
+                  url={vrmUrl(param('base') ?? 'E')}
+                  team={team === 'red' ? '#E8343A' : '#2F6BFF'}
+                  gear={SINGLE_GEAR}
+                  rotationY={Number(param('ry') ?? 0)}
+                  attack={
+                    VRM_ATTACK_ON
+                      ? { cycle: VRM_CYCLE, impact: true, cut: FOE, time: vrmTime }
+                      : undefined
+                  }
+                />
+                {VRM_ATTACK_ON && FOE && (
+                  // 挨打的对手：另一队颜色，站在命中点那里，面朝出手的人
+                  <VrmFighter
+                    url={vrmUrl('HairSample_Male')}
+                    team={team === 'red' ? '#2F6BFF' : '#E8343A'}
+                    gear={SINGLE_GEAR === 'pugil' ? 'murmillo' : 'pugil'}
+                    position={[0, 0, FOE_Z[SINGLE_GEAR]]}
+                    rotationY={Math.PI}
+                    hurt={{
+                      cycle: VRM_CYCLE,
+                      at: VRM_ATTACK[SINGLE_GEAR].hit * VRM_ATTACK[SINGLE_GEAR].dur,
+                      time: vrmTime,
+                    }}
+                  />
+                )}
+              </>
             )
           ) : mode === 'single' && ANIME_VIEW(view) ? (
             <AnimeHead y={1.72 * single.height} />
@@ -469,13 +519,18 @@ export default function WorkshopPage() {
             ))
           )}
         </SceneCanvas>
-        <div className="pointer-events-none absolute inset-x-0 top-0 p-3">
-          <h1 className="font-serif text-lg text-parchment-50">{t('workshop.title')}</h1>
-          <p className="hidden text-xs text-ink-300 sm:block">{t('workshop.subtitle')}</p>
-        </div>
+        {!CLEAN && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 p-3">
+            <h1 className="font-serif text-lg text-parchment-50">{t('workshop.title')}</h1>
+            <p className="hidden text-xs text-ink-300 sm:block">{t('workshop.subtitle')}</p>
+          </div>
+        )}
       </div>
 
-      <aside className="max-h-[44dvh] overflow-y-auto border-t border-sand-700 bg-sand-900/95 p-3 lg:max-h-none lg:w-96 lg:border-t-0 lg:border-l">
+      <aside
+        hidden={CLEAN}
+        className="max-h-[44dvh] overflow-y-auto border-t border-sand-700 bg-sand-900/95 p-3 lg:max-h-none lg:w-96 lg:border-t-0 lg:border-l"
+      >
         <Row label="">
           <Chip active={mode === 'single'} onClick={() => setMode('single')}>
             {t('workshop.single')}
