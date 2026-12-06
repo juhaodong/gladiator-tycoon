@@ -11,6 +11,7 @@ import { WEAPONS, type WeaponType } from '../data/weapons'
 import { useI18n } from '../hooks/useI18n'
 import { FighterModel } from '../scene/FighterModel'
 import { HERO_OVERRIDE } from '../scene/fighter/hero'
+import type { FighterLook } from '../scene/fighter/look'
 import { IDLE_POSE, type ActionKind, type PoseState } from '../scene/fighter/pose'
 import { sampleLook } from '../scene/samples'
 import { SceneCanvas } from '../scene/SceneCanvas'
@@ -107,6 +108,11 @@ const FACE_VIEW = (v: View) => v === 'face' || v === 'face34'
 const URL_VIEW = (v: View) => FACE_VIEW(v) || v === 'hero'
 /** 列队：选人界面式的半圆；battle = 战斗距离的 45° 俯视 */
 const ROW = param('row') === '1'
+/** 截图验收用：?hair=long|short|bun|braids|bald|mohawk、?beard=none|stubble|goatee|full 覆盖样本的发型胡子 */
+const LOOK_OVERRIDE: Partial<FighterLook> = {
+  ...(param('hair') ? { hairStyle: param('hair') as FighterLook['hairStyle'] } : {}),
+  ...(param('beard') ? { beard: param('beard') as FighterLook['beard'] } : {}),
+}
 
 function lineupCam(battle: boolean): [number, number, number] {
   // 竖屏装不下半圆，镜头退远一点
@@ -217,7 +223,7 @@ export default function WorkshopPage() {
   const battleCam = param('cam') === 'battle'
 
   const single = useMemo(
-    () => ({ ...sampleLook({ seed, culture, rare, female }), team }),
+    () => ({ ...sampleLook({ seed, culture, rare, female }), team, ...LOOK_OVERRIDE }),
     [seed, culture, rare, female, team],
   )
   const lineup = useMemo(

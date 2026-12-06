@@ -28,6 +28,7 @@ import {
   FACE_Y0,
   FACE_YS,
   faceShapeOf,
+  beardTexture,
   faceTexture,
   jawOf,
   TORSO_HT,
@@ -128,6 +129,11 @@ export const INK = '#1A1420'
 
 /** 躯干高度（腰到脖子根，脊柱坐标） */
 export const TORSO_H = 0.54
+/**
+ * 躯干整体拉长 10%：脊柱节点在 Y 上放大，躯干、衣甲跟着变长；
+ * 肩、头前面各垫一层反缩放的节点，手臂和头不会被拉变形（kit.ts 的高度常数照旧按脊柱坐标写）
+ */
+export const TORSO_STRETCH = 1.1
 
 /**
  * 躯干：分层截面 → 竖向、环向都用 Catmull-Rom 插成光滑曲面（平滑法线，没有硬折边）。
@@ -141,8 +147,8 @@ const TORSO_LAYERS: [number, (sx: number, wx: number) => number, number, number]
   [0.24, (s) => s * 0.74, 0.14, -0.115],
   [0.33, (s) => s * 0.86, 0.155, -0.12],
   [0.41, (s) => s * 0.84, 0.125, -0.115],
-  [0.49, (s) => s * 0.5, 0.06, -0.08],
-  [0.54, () => 0.07, 0.04, -0.055],
+  [0.49, (s) => s * 0.6, 0.07, -0.09],
+  [0.54, () => 0.085, 0.045, -0.06],
 ]
 
 /** 一层的截面：12 个点按角度绕一圈（前中 → 右 → 后中 → 左） */
@@ -251,7 +257,7 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
   const hips = joint(body, 'hips', [0, hipsY, 0])
 
   // 肩宽 = 2.6 个头宽（头宽约 0.21），细腰
-  const shoulderX = (F ? 0.172 : 0.2) * B
+  const shoulderX = (F ? 0.176 : 0.214) * B
   const waistX = (F ? 0.112 : 0.128) * B
   const hipX = (F ? 0.152 : 0.135) * B
 
@@ -298,6 +304,13 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
 
   // ── 躯干 ──
   const spine = joint(hips, 'spine', [0, 0.06, 0])
+  spine.scale.set(1, TORSO_STRETCH, 1)
+  /** 挂在脊柱上、但不跟着拉长的关节：先垫一层反缩放 */
+  const upright = (name: string, pos: [number, number, number]) => {
+    const fix = joint(spine, name + 'Fix', pos)
+    fix.scale.set(1, 1 / TORSO_STRETCH, 1)
+    return joint(fix, name, [0, 0, 0])
+  }
   const sx = shoulderX
   const torso = torsoSurface(sx, waistX, B)
   part(spine, torso(1, 0, TORSO_H), skin).userData.torso = true
@@ -310,8 +323,9 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
   }
 
   // ── 脖子（粗短有力）和头 ──
-  part(spine, cyl(0.05 * B, 0.062 * B, 0.15, 8), skin, { p: [0, 0.57, -0.005] })
-  const head = joint(spine, 'head', [0, 0.6, 0])
+  // 脖子：粗，胸锁乳突肌从耳后斜到锁骨（下粗上细的锥）
+  part(spine, cyl(0.062 * B, 0.084 * B, 0.15, 8), skin, { p: [0, 0.565, -0.005] })
+  const head = upright('head', [0, 0.6, 0])
   const skull = joint(head, 'skull', [0, 0, 0])
   skull.scale.setScalar(HEAD_SCALE)
 
@@ -320,11 +334,11 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
   const foreLen = 0.26
   const hands: Hand[] = []
   const arms = ([-1, 1] as const).map((side) => {
-    const sh = joint(spine, side < 0 ? 'shoulderL' : 'shoulderR', [side * sx, 0.43, -0.01])
-    // 三角肌：包住肩头，跟着手臂转
-    part(sh, new THREE.SphereGeometry(0.072 * B, 7, 4), skin, {
-      p: [-side * 0.008, -0.035, 0],
-      s: [0.95, 1.3, 0.92],
+    const sh = upright(side < 0 ? 'shoulderL' : 'shoulderR', [side * sx, 0.43, -0.01])
+    // 三角肌：厚实地包住肩头，跟着手臂转
+    part(sh, new THREE.SphereGeometry(0.086 * B * (F ? 0.85 : 1), 7, 4), skin, {
+      p: [side * 0.004, -0.04, 0],
+      s: [1.0, 1.35, 0.98],
     })
     part(sh, limb(upperLen, UPPER_P(B, F), 0.06, 0.04), skin).userData.bare = true
     const el = joint(sh, side < 0 ? 'elbowL' : 'elbowR', [0, -upperLen, 0])
@@ -398,7 +412,7 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
   const bareChest =
     gear === 'pugil' || gear === 'barbarian' || (gear === 'murmillo' && look.armor < 3)
   if (bareChest && SILHOUETTE.value === 0 && typeof document !== 'undefined') {
-    const tex = torsoTexture(inkFor(look.skin), F)
+    const tex = torsoTexture(INK, F)
     const tm = spine.children.find((c) => c.userData.torso) as THREE.Mesh | undefined
     if (tex && tm) {
       const decal = torsoDecal(tm.geometry, tex)
@@ -429,30 +443,46 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
 }
 
 // 肢体轮廓：[沿长度 0~1, 半径]。修长、肌肉起伏清楚；kit.ts 的袖子裤腿按同一份轮廓往外撑
-export const THIGH_P = (B: number, F = false): [number, number][] => [
-  [0, 0.088 * B * (F ? 1.04 : 1)],
-  [0.3, 0.082 * B],
-  [0.75, 0.062 * B],
-  [1, 0.052 * B],
-]
+// 肢体轮廓：[沿长度 0~1, 半径]。结实、肌肉起伏清楚（股四头肌、小腿肚、二头肌、前臂），
+// 平滑法线；kit.ts 的袖子裤腿按同一份轮廓往外撑
+export const THIGH_P = (B: number, F = false): [number, number][] => {
+  const k = F ? 0.95 : 1
+  return [
+    [0, 0.096 * B * k],
+    [0.2, 0.102 * B * k],
+    [0.45, 0.09 * B * k],
+    [0.75, 0.07 * B * k],
+    [0.9, 0.06 * B * k],
+    [1, 0.056 * B * k],
+  ]
+}
 export const SHIN_P = (B: number): [number, number][] => [
-  [0, 0.052 * B],
-  [0.28, 0.062 * B],
-  [0.7, 0.045 * B],
-  [1, 0.034 * B],
+  [0, 0.058 * B],
+  [0.18, 0.07 * B],
+  [0.36, 0.067 * B],
+  [0.7, 0.046 * B],
+  [1, 0.037 * B],
 ]
-export const UPPER_P = (B: number, F = false): [number, number][] => [
-  [0, 0.066 * B * (F ? 0.88 : 1)],
-  [0.25, 0.062 * B * (F ? 0.85 : 1)],
-  [0.6, 0.05 * B * (F ? 0.88 : 1)],
-  [1, 0.043 * B],
-]
-export const FORE_P = (B: number, F = false): [number, number][] => [
-  [0, 0.047 * B],
-  [0.25, 0.054 * B * (F ? 0.88 : 1)],
-  [0.75, 0.04 * B],
-  [1, 0.032 * B],
-]
+export const UPPER_P = (B: number, F = false): [number, number][] => {
+  const k = F ? 0.84 : 1
+  return [
+    [0, 0.074 * B * k],
+    [0.22, 0.074 * B * k],
+    [0.5, 0.066 * B * k],
+    [0.82, 0.053 * B * k],
+    [1, 0.049 * B * k],
+  ]
+}
+export const FORE_P = (B: number, F = false): [number, number][] => {
+  const k = F ? 0.86 : 1
+  return [
+    [0, 0.056 * B * k],
+    [0.2, 0.064 * B * k],
+    [0.45, 0.056 * B * k],
+    [0.8, 0.042 * B * k],
+    [1, 0.037 * B * k],
+  ]
+}
 
 /**
  * 五指手：手掌一块、四指一组（两节）、拇指单独一组。手掌朝身体内侧，
@@ -574,7 +604,7 @@ function bake(rig: Rig): void {
     const skinIdx = new Uint16Array(n * 4)
     const skinW = new Float32Array(n * 4)
     const bi = boneIndex.get(mesh.parent!) ?? 0
-    const code = mesh.userData.ellipsoid ? 6 : metalCode(kind, mat.color)
+    const code = mesh.userData.ellipsoid === true ? 6 : metalCode(kind, mat.color)
     for (let i = 0; i < n; i++) {
       const u = (pos.getY(i) - bb.min.y) / span
       // 赛璐璐：色块要干净，只留很轻的上亮下暗
@@ -728,12 +758,106 @@ function ellipsoidNormal(p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
 }
 
 /**
- * 脸部贴花：把头和鼻子朝前那一半的三角形拷一份，沿椭球法线往外挪一点点，
- * UV 用「绕竖轴的角度 × 高度」（和 face.ts 的画布坐标一一对应）。
+ * 脸部贴花的材质，三层：
+ *   base —— 永远显示；
+ *   side —— 鼻侧影这类「画在远侧」的东西：按 a < 0 那侧画，镜头转到斗士右边时左右镜像，
+ *            影子永远落在离镜头远的那一侧；
+ *   far  —— 颧骨下、下颌、太阳穴的硬阴影：只在脸转开、那块表面背对镜头时露出来。
+ *            正面看只有脸缘一窄条，转到 3/4 远侧压下一大片墨。
+ * 不受光照，只吃雾。
  */
-function faceDecal(geos: THREE.BufferGeometry[], tex: THREE.Texture): THREE.Mesh {
+function decalMaterial(
+  base: THREE.Texture,
+  far: THREE.Texture | null,
+  side: THREE.Texture | null = null,
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      map: { value: base },
+      mapFar: { value: far ?? base },
+      mapSide: { value: side ?? base },
+      uHasFar: { value: far ? 1 : 0 },
+      uHasSide: { value: side ? 1 : 0 },
+      uHeadY: { value: HEAD_CY },
+      uOpacity: { value: 1 },
+    },
+    vertexShader: /* glsl */ `
+      #include <fog_pars_vertex>
+      uniform float uHeadY;
+      varying vec2 vUv;
+      varying float vFacing;
+      varying vec3 vCam;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vec3 n = normalize(mat3(modelMatrix) * normal);
+        vFacing = dot(n, normalize(cameraPosition - wp.xyz));
+        // 镜头在头骨坐标里的方向：判断是从斗士左边还是右边看
+        vCam = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz - vec3(0.0, uHeadY, 0.0);
+        vec4 mvPosition = viewMatrix * wp;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */ `
+      #include <fog_pars_fragment>
+      uniform sampler2D map;
+      uniform sampler2D mapFar;
+      uniform sampler2D mapSide;
+      uniform float uHasFar;
+      uniform float uHasSide;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying float vFacing;
+      varying vec3 vCam;
+      vec4 over(vec4 top, vec4 under) {
+        float a = top.a + under.a * (1.0 - top.a);
+        return vec4((top.rgb * top.a + under.rgb * under.a * (1.0 - top.a)) / max(a, 1e-4), a);
+      }
+      void main() {
+        // 镜头偏到哪边：turn = 偏航角的正弦，+ = 从斗士左边（a > 0 一侧）看
+        float turn = vCam.x / max(length(vCam.xz), 1e-4);
+        // 远侧在 a < 0 还是 a > 0；正面附近按太阳的方向（a < 0）
+        bool mirror = turn < -0.12;
+        vec4 c = texture2D(map, vUv);
+        if (uHasSide > 0.5) {
+          vec4 sd = texture2D(mapSide, mirror ? vec2(1.0 - vUv.x, vUv.y) : vUv);
+          c = over(c, sd);
+        }
+        if (uHasFar > 0.5) {
+          bool farHalf = mirror ? vUv.x > 0.5 : vUv.x < 0.5;
+          float thr = farHalf ? mix(0.42, 0.92, smoothstep(0.08, 0.35, abs(turn))) : 0.42;
+          vec4 f = texture2D(mapFar, vUv);
+          f.a *= step(vFacing, thr);
+          c = over(c, f);
+        }
+        gl_FragColor = vec4(c.rgb, c.a * uOpacity);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+    transparent: true,
+    depthWrite: false,
+    fog: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  })
+}
+
+/**
+ * 脸部贴花：把头和鼻子朝前那一半的三角形拷一份，沿椭球法线往外挪一点点，
+ * UV 用「绕竖轴的角度 × 高度」（和 face.ts 的画布坐标一一对应）。法线也用椭球的（远侧层靠它判断朝向）。
+ */
+function faceDecal(
+  geos: THREE.BufferGeometry[],
+  tex: THREE.Texture,
+  far: THREE.Texture | null,
+  lift = 0.0015,
+  side: THREE.Texture | null = null,
+): THREE.Mesh {
   const pos: number[] = []
   const uv: number[] = []
+  const nrm: number[] = []
   const v = new THREE.Vector3()
   const n = new THREE.Vector3()
   for (const g0 of geos) {
@@ -749,8 +873,9 @@ function faceDecal(geos: THREE.BufferGeometry[], tex: THREE.Texture): THREE.Mesh
       for (let k = 0; k < 3; k++) {
         v.fromBufferAttribute(p, i + k)
         ellipsoidNormal(v, n)
-        v.addScaledVector(n, 0.0015)
+        v.addScaledVector(n, lift)
         pos.push(v.x, v.y, v.z)
+        nrm.push(n.x, n.y, n.z)
         uv.push(0.5 + Math.atan2(v.x, Math.max(v.z, -0.2)) / FACE_ANG, (v.y - FACE_Y0) / FACE_YS)
       }
     }
@@ -758,16 +883,9 @@ function faceDecal(geos: THREE.BufferGeometry[], tex: THREE.Texture): THREE.Mesh
   }
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
-  const mat = new THREE.MeshBasicMaterial({
-    map: tex,
-    transparent: true,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  })
-  const mesh = new THREE.Mesh(geo, mat)
+  const mesh = new THREE.Mesh(geo, decalMaterial(tex, far, side))
   mesh.userData.keep = true
   mesh.renderOrder = 2
   mesh.frustumCulled = false
@@ -799,17 +917,14 @@ function torsoDecal(src: THREE.BufferGeometry, tex: THREE.Texture): THREE.Mesh {
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
-  const mesh = new THREE.Mesh(
-    geo,
-    new THREE.MeshBasicMaterial({
-      map: tex,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    }),
+  geo.setAttribute(
+    'normal',
+    new THREE.Float32BufferAttribute(
+      pos.map((_, i) => (i % 3 === 2 ? 1 : 0)),
+      3,
+    ),
   )
+  const mesh = new THREE.Mesh(geo, decalMaterial(tex, null))
   mesh.userData.keep = true
   mesh.renderOrder = 2
   mesh.frustumCulled = false
@@ -822,14 +937,6 @@ const HELMETED: readonly Gear[] = ['murmillo', 'thraex']
 const VISORED: readonly Gear[] = ['murmillo', 'thraex']
 /** 半盔：盖住头顶，前额刘海、两鬓和后脑的头发露出来 */
 const HALF_HELM: readonly Gear[] = ['hoplo', 'archer']
-
-/** 墨线颜色：按肤色挑，深肤色用更深的墨 */
-function inkFor(skin: string): string {
-  const c = new THREE.Color(skin)
-  const hsl = { h: 0, s: 0, l: 0 }
-  c.getHSL(hsl, THREE.SRGBColorSpace)
-  return hsl.l > 0.55 ? '#3A1E22' : '#1E0E10'
-}
 
 const IRIS = ['#5A3A22', '#3C5A6E', '#4E5A2E', '#2A1A14', '#7A4A1E']
 
@@ -853,6 +960,32 @@ function buildHead(head: THREE.Group, ctx: KitCtx): void {
         s: [0.4, 1.15, 0.75],
       }).userData.ellipsoid = true
     }
+    // 下颌投在脖子上的硬影：挂在头上的一圈半截圆筒，正面最低、两侧收上去（V 字）
+    {
+      const B = ctx.dims.B
+      const r = (0.066 * B) / HEAD_SCALE
+      const N = 10
+      const pos: number[] = []
+      const ring = (k: number): [THREE.Vector3, THREE.Vector3] => {
+        const t = -1.9 + (3.8 * k) / N
+        const x = Math.sin(t) * r
+        const z = Math.cos(t) * r
+        return [
+          new THREE.Vector3(x, -0.012, z),
+          new THREE.Vector3(x, -0.072 + 0.052 * Math.pow(Math.abs(t) / 1.9, 0.6), z),
+        ]
+      }
+      for (let k = 0; k < N; k++) {
+        const [a, b] = ring(k)
+        const [c, d] = ring(k + 1)
+        pos.push(...b.toArray(), ...d.toArray(), ...a.toArray())
+        pos.push(...a.toArray(), ...d.toArray(), ...c.toArray())
+      }
+      const band = new THREE.BufferGeometry()
+      band.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+      const sh = shadeOf(new THREE.Color(look.skin), 'skin')
+      part(head, band, ctx.mats.get('#' + sh.getHexString(), 'skin'))
+    }
     // 脸：代码现画的贴图（剪影模式不画）
     if (SILHOUETTE.value === 0 && typeof document !== 'undefined') {
       const hashed = Math.floor(look.phase * 997)
@@ -861,46 +994,90 @@ function buildHead(head: THREE.Group, ctx: KitCtx): void {
         eye: shape.eye,
         nose: gear === 'pugil' ? 'broad' : shape.nose,
         browLow: look.female ? shape.browLow * 0.4 : shape.browLow,
-        brow: mix(look.hair, '#120808', 0.35),
-        ink: inkFor(look.skin),
+        brow: mix(look.hair, INK, 0.6),
+        ink: INK,
         lip: mix(look.skin, '#B0404A', 0.45),
         stubble: look.beard === 'stubble',
         scar: look.scar,
         brokenNose: gear === 'pugil',
-        warpaint: gear === 'barbarian' ? ctx.teamHex : undefined,
+        warpaint: gear === 'barbarian' && look.armor >= 1 ? ctx.teamHex : undefined,
         iris: IRIS[hashed % IRIS.length],
       })
       if (tex) {
-        const decal = faceDecal([skull, nose], tex)
+        const decal = faceDecal([skull, nose], tex.base, tex.far, 0.0015, tex.side)
         head.add(decal)
         ctx.rig.decals.push(decal)
       }
     }
   }
 
-  // 胡子：一整块有棱角的体积（贴着下颌），比头发深一档
-  const beardMat = ctx.mats.get(mix(look.hair, '#1a0e08', 0.3), 'hair')
+  // 胡子：比头发深一档。络腮胡贴着下颌长一圈，从鬓角下来包住下巴，嘴露在外面；
+  // 下沿是一排往下戳的锯齿簇，体积上再贴一层排线
+  const beardMat = ctx.mats.get(mix(look.hair, INK, 0.3), 'hair')
   if (!visored && !look.female) {
     if (look.beard === 'full') {
-      // 贴着下颌的一圈硬朗胡子：从鬓角下来包住下巴，嘴露在外面
       const J = jaw * 1.04
-      part(
-        head,
-        hull(
-          mirrorPts([
-            [0.094 * J, cy - 0.04, -0.03],
-            [0.092 * J, cy - 0.1, -0.02],
-            [0.06 * J, cy - 0.13, 0.07],
-            [0.026, cy - 0.158, 0.096],
-            [0.0, cy - 0.162, 0.1],
-            [0.03, cy - 0.104, 0.106],
-            [0.0, cy - 0.106, 0.11],
-            [0.075 * J, cy - 0.07, 0.07],
-            [0.085 * J, cy - 0.035, 0.03],
-          ]),
-        ),
-        beardMat,
+      const mass = hull(
+        mirrorPts([
+          [0.1 * J, cy + 0.01, 0.0],
+          [0.096 * J, cy - 0.04, -0.03],
+          [0.094 * J, cy - 0.1, -0.02],
+          [0.062 * J, cy - 0.132, 0.072],
+          [0.028, cy - 0.158, 0.098],
+          [0.0, cy - 0.162, 0.102],
+          [0.03, cy - 0.104, 0.108],
+          [0.0, cy - 0.106, 0.112],
+          [0.078 * J, cy - 0.07, 0.074],
+          [0.09 * J, cy - 0.03, 0.04],
+          [0.098 * J, cy + 0.0, 0.025],
+        ]),
       )
+      part(head, mass, beardMat)
+      // 锯齿下沿：[根部, 尖]，右半边，镜像
+      const tufts: [[number, number, number], [number, number, number]][] = [
+        [
+          [0.0, cy - 0.155, 0.102],
+          [0.0, cy - 0.205, 0.094],
+        ],
+        [
+          [0.034, cy - 0.15, 0.094],
+          [0.044, cy - 0.192, 0.084],
+        ],
+        [
+          [0.062 * J, cy - 0.128, 0.07],
+          [0.078 * J, cy - 0.168, 0.06],
+        ],
+        [
+          [0.084 * J, cy - 0.105, 0.03],
+          [0.1 * J, cy - 0.14, 0.018],
+        ],
+        [
+          [0.094 * J, cy - 0.082, -0.008],
+          [0.108 * J, cy - 0.11, -0.022],
+        ],
+      ]
+      for (const [r, t] of tufts) {
+        for (const sx of r[0] === 0 ? [1] : [-1, 1]) {
+          const w = 0.017
+          part(
+            head,
+            hull([
+              [sx * r[0] - w, r[1] + 0.012, r[2]],
+              [sx * r[0] + w, r[1] + 0.012, r[2]],
+              [sx * r[0], r[1] + 0.016, r[2] - 0.022],
+              [sx * r[0], r[1] + 0.008, r[2] + 0.008],
+              [sx * t[0], t[1], t[2]],
+            ]),
+            beardMat,
+          )
+        }
+      }
+      const bt = SILHOUETTE.value === 0 ? beardTexture() : null
+      if (bt) {
+        const decal = faceDecal([mass], bt, null, 0.0025)
+        head.add(decal)
+        ctx.rig.decals.push(decal)
+      }
     } else if (look.beard === 'goatee') {
       part(
         head,
@@ -923,148 +1100,463 @@ function buildHead(head: THREE.Group, ctx: KitCtx): void {
   buildHelmet(head, ctx)
 }
 
-// ── 头发：8~20 簇沿贝塞尔曲线收尖的发束，夸张地往后往上扬 ──────────────
+// ── 头发：宽而扁的发片，像缎带一样贴着头皮朝一个方向流，梢头才离开头皮甩出去 ──────────
+//
+// 六种发型（加光头），按画像发型 × 文化 × 性别分配：
+//   背头 slick · 齐肩卷鬃 mane · 侧分长刘海 sidepart · 高马尾 ponytail · 两侧推短 undercut · 辫子 braids
+// 女性一律长发或马尾，刘海斜着盖住一侧额头。
+// 每一片的路径：发根在头皮上 a=[az, el]，沿球面大圆流到 b，离头皮的高度 r 从 r0 到 r1，
+// 中段再鼓起 bulge（头顶的蓬松）；到了 b 之后顺着走向再甩出 tail 那么长，梢头往 lift 方向弯。
 
 type Region = 'front' | 'crown' | 'side' | 'back' | 'tail'
+type Hair3D = 'slick' | 'mane' | 'sidepart' | 'ponytail' | 'undercut' | 'braids' | 'bald'
+
 interface Lock {
-  /** 发根：绕竖轴角度（0 = 正前，π = 后脑）、仰角（0 = 赤道，π/2 = 头顶） */
-  az: number
-  el: number
-  /** 走向（头骨坐标）、梢头往哪翘 */
-  flow: [number, number, number]
-  lift: [number, number, number]
-  len: number
+  a: [number, number]
+  b: [number, number]
+  r0?: number
+  r1?: number
+  bulge?: number
+  tail?: number
+  lift?: [number, number, number]
   w: number
+  th?: number
   region: Region
 }
 
-const L = (
-  az: number,
-  el: number,
-  flow: [number, number, number],
-  lift: [number, number, number],
-  len: number,
-  w: number,
-  region: Region,
-): Lock => ({ az, el, flow, lift, len, w, region })
+const NORTH = ['高卢', '不列颠', '蛮族', '耶阿特', '斯拉夫', '哥特']
+const EAST = ['东方', '汉', '日本']
 
-/** 刺猬式短发：前额几簇往上往后冲，头顶往后扫、梢头上翘，鬓角和后脑往外支 */
-function spikyLocks(scale = 1): Lock[] {
-  const s = scale
+/** 画像发型 → 3D 发型 */
+export function hairStyle3D(look: FighterLook, gear: Gear): Hair3D {
+  const s = look.hairStyle
+  const c = look.culture ?? ''
+  if (look.female) {
+    if (s === 'braids') return 'braids'
+    if (s === 'long') return 'sidepart'
+    return 'ponytail'
+  }
+  if (s === 'bald') return 'bald'
+  if (gear === 'pugil') return 'undercut'
+  switch (s) {
+    case 'long':
+      return NORTH.includes(c) ? 'mane' : 'sidepart'
+    case 'bun':
+      return 'ponytail'
+    case 'braids':
+      return 'braids'
+    case 'mohawk':
+      return 'undercut'
+    default:
+      return NORTH.includes(c) ? 'undercut' : EAST.includes(c) ? 'sidepart' : 'slick'
+  }
+}
+
+/** 斜刘海：从分线（az = +0.35）扫过额头到另一侧太阳穴，盖住一侧额头 */
+function bangs(long: boolean): Lock[] {
   return [
-    // 刘海：从发际线往上冲再往后（招牌）
-    L(0, 0.55, [0, 1, 0.35], [0, 0.4, -1], 0.2 * s, 0.04, 'front'),
-    L(-0.42, 0.5, [-0.25, 1, 0.3], [-0.2, 0.3, -1], 0.17 * s, 0.036, 'front'),
-    L(0.42, 0.5, [0.25, 1, 0.3], [0.2, 0.3, -1], 0.17 * s, 0.036, 'front'),
-    // 垂下来的一缕：挂在额角，不挡眼睛
-    L(-0.62, 0.5, [-0.3, -0.5, 1], [-0.1, -1, 0.2], 0.12 * s, 0.026, 'front'),
-    // 头顶：往后扫、梢头往上翘
-    L(0, 1.05, [0, 0.35, -1], [0, 1, -0.3], 0.22 * s, 0.045, 'crown'),
-    L(-0.7, 0.95, [-0.35, 0.3, -1], [-0.3, 1, -0.2], 0.2 * s, 0.04, 'crown'),
-    L(0.7, 0.95, [0.35, 0.3, -1], [0.3, 1, -0.2], 0.2 * s, 0.04, 'crown'),
-    // 两鬓：往后、往外支
-    L(-1.35, 0.45, [-0.4, 0.15, -1], [-0.6, 0.6, -0.2], 0.16 * s, 0.035, 'side'),
-    L(1.35, 0.45, [0.4, 0.15, -1], [0.6, 0.6, -0.2], 0.16 * s, 0.035, 'side'),
-    // 后脑：往外、往上翘的几支
-    L(Math.PI - 0.55, 0.45, [-0.35, -0.2, -1], [-0.3, 0.8, -0.4], 0.16 * s, 0.038, 'back'),
-    L(Math.PI + 0.55, 0.45, [0.35, -0.2, -1], [0.3, 0.8, -0.4], 0.16 * s, 0.038, 'back'),
-    L(Math.PI, 0.25, [0, -0.5, -1], [0, 0.6, -0.6], 0.15 * s, 0.04, 'back'),
+    {
+      a: [0.4, 1.0],
+      b: [-0.85, 0.2],
+      r0: 1.02,
+      r1: 1.1,
+      bulge: 0.1,
+      tail: long ? 0.1 : 0.06,
+      lift: [-0.3, -1, 0.5],
+      w: 0.066,
+      region: 'front',
+    },
+    {
+      a: [0.25, 0.9],
+      b: [-0.4, 0.28],
+      r0: 1.02,
+      r1: 1.12,
+      bulge: 0.08,
+      tail: 0.05,
+      lift: [-0.2, -1, 0.6],
+      w: 0.05,
+      region: 'front',
+    },
+    {
+      a: [0.5, 0.95],
+      b: [1.05, 0.38],
+      r0: 1.02,
+      r1: 1.08,
+      bulge: 0.06,
+      tail: 0.04,
+      lift: [0.4, -1, 0.3],
+      w: 0.045,
+      region: 'front',
+    },
   ]
 }
 
-function hairLocks(style: string, female: boolean): Lock[] {
+/** 往后梳、贴着头皮的一层：前额发际线 → 头顶 → 后脑，梢头在脖子后面翘一下 */
+function sweptBack(bulge: number, flick: number): Lock[] {
+  const out: Lock[] = []
+  for (const az of [-0.9, -0.45, 0, 0.45, 0.9]) {
+    out.push({
+      a: [az, 0.42],
+      b: [Math.PI - az * 0.55, 0.12],
+      r0: 1.03,
+      r1: 1.05,
+      bulge: bulge * (1 - Math.abs(az) * 0.4),
+      tail: flick,
+      lift: [az * 0.3, 0.7, -1],
+      w: 0.07,
+      region: 'crown',
+    })
+  }
+  for (const s of [-1, 1]) {
+    out.push({
+      a: [s * 1.3, 0.35],
+      b: [s * (Math.PI - 0.55), 0.0],
+      r0: 1.03,
+      r1: 1.05,
+      bulge: 0.04,
+      tail: flick * 0.8,
+      lift: [s * 0.4, 0.5, -1],
+      w: 0.05,
+      region: 'side',
+    })
+  }
+  return out
+}
+
+function hairLocks(style: Hair3D, female: boolean, long = female): Lock[] {
   switch (style) {
-    case 'mohawk':
+    case 'slick':
+      // 背头：往后梳出高度，额前垂下一缕
       return [
-        ...[0.35, 0.7, 1.05, 1.35].map((el, i) =>
-          L(0, el, [0, 1, -0.5 - i * 0.2], [0, 0.4, -1], 0.2 + i * 0.02, 0.04, 'crown'),
+        ...sweptBack(0.07, 0.13),
+        // 耳上两片往后掠的「翅」
+        ...[-1, 1].map(
+          (s): Lock => ({
+            a: [s * 0.95, 0.75],
+            b: [s * 2.2, 0.55],
+            r0: 1.06,
+            r1: 1.12,
+            bulge: 0.06,
+            tail: 0.1,
+            lift: [s * 0.5, 0.6, -1],
+            w: 0.055,
+            region: 'side',
+          }),
         ),
-        L(Math.PI, 1.2, [0, 0.6, -1], [0, 0.7, -0.4], 0.2, 0.04, 'crown'),
-        L(Math.PI, 0.7, [0, 0.2, -1], [0, 0.8, -0.3], 0.18, 0.04, 'back'),
+        {
+          a: [0.2, 0.62],
+          b: [-0.15, 0.36],
+          r0: 1.0,
+          r1: 1.04,
+          bulge: 0.05,
+          tail: 0.05,
+          lift: [-0.3, -1, 0.5],
+          w: 0.03,
+          region: 'front',
+        },
       ]
-    case 'long':
-    case 'braids':
-    case 'bun': {
-      const base = spikyLocks(female ? 0.85 : 1).filter(
-        (l) => !(female && l.region === 'front' && l.az === 0),
+    case 'mane': {
+      // 齐肩卷鬃：头顶分开往两边、往后垂到肩，梢头往外卷
+      const out: Lock[] = []
+      for (const s of [-1, 1]) {
+        out.push(
+          {
+            a: [s * 0.25, 0.75],
+            b: [s * 1.55, -0.15],
+            r0: 1.03,
+            r1: 1.14,
+            bulge: 0.12,
+            tail: 0.14,
+            lift: [s * 1, -0.6, 0.1],
+            w: 0.066,
+            th: 0.02,
+            region: 'side',
+          },
+          {
+            a: [s * 0.15, 1.2],
+            b: [s * 2.1, -0.3],
+            r0: 1.04,
+            r1: 1.16,
+            bulge: 0.14,
+            tail: 0.16,
+            lift: [s * 0.8, -0.4, -0.5],
+            w: 0.07,
+            th: 0.02,
+            region: 'tail',
+          },
+          {
+            a: [s * 0.3, 1.35],
+            b: [Math.PI - s * 0.45, -0.35],
+            r0: 1.04,
+            r1: 1.16,
+            bulge: 0.12,
+            tail: 0.16,
+            lift: [s * 0.5, -0.3, -1],
+            w: 0.072,
+            th: 0.02,
+            region: 'tail',
+          },
+        )
+      }
+      // 额前一缕往一侧甩、头顶一片往后
+      out.push(
+        {
+          a: [0.0, 0.85],
+          b: [-0.7, 0.45],
+          r0: 1.04,
+          r1: 1.12,
+          bulge: 0.1,
+          tail: 0.08,
+          lift: [-0.6, -1, 0.4],
+          w: 0.058,
+          region: 'front',
+        },
+        {
+          a: [0.0, 1.0],
+          b: [Math.PI, 0.4],
+          r0: 1.05,
+          r1: 1.12,
+          bulge: 0.16,
+          tail: 0.12,
+          lift: [0, -0.2, -1],
+          w: 0.07,
+          th: 0.02,
+          region: 'crown',
+        },
       )
-      const tails: Lock[] =
-        style === 'long'
-          ? [-0.6, -0.2, 0.2, 0.6].map((d) =>
-              L(Math.PI + d, 0.55, [d * 0.4, -1, -0.35], [d * 0.6, -0.2, -0.6], 0.36, 0.05, 'tail'),
-            )
-          : style === 'braids'
-            ? [-0.5, 0.5].map((d) =>
-                L(Math.PI + d, 0.4, [d * 0.3, -1, -0.2], [0, -1, 0.1], 0.38, 0.03, 'tail'),
-              )
-            : [L(Math.PI, 0.85, [0, 0.4, -1], [0, 1, -0.2], 0.16, 0.06, 'back')]
-      const sideLocks: Lock[] = female
-        ? [-1, 1].map((sd) =>
-            L(sd * 0.95, 0.4, [sd * 0.15, -1, 0.25], [sd * 0.2, -1, 0.3], 0.24, 0.032, 'side'),
-          )
-        : []
-      return [...base, ...tails, ...sideLocks]
+      return out
     }
-    case 'bald':
-      return []
+    case 'sidepart': {
+      // 侧分：分线在左，长刘海扫过额头；女性和长发男性后面垂到肩背
+      const out = bangs(long)
+      out.push(
+        {
+          a: [0.4, 1.15],
+          b: [Math.PI - 0.3, 0.15],
+          r0: 1.03,
+          r1: 1.08,
+          bulge: 0.1,
+          tail: long ? 0.26 : 0.06,
+          lift: [0, -1, -0.3],
+          w: 0.07,
+          region: long ? 'tail' : 'crown',
+        },
+        {
+          a: [0.4, 1.05],
+          b: [Math.PI + 0.55, 0.1],
+          r0: 1.03,
+          r1: 1.08,
+          bulge: 0.08,
+          tail: long ? 0.28 : 0.05,
+          lift: [-0.2, -1, -0.2],
+          w: 0.066,
+          region: long ? 'tail' : 'crown',
+        },
+      )
+      for (const s of [-1, 1]) {
+        out.push({
+          a: [s * 1.2, 0.55],
+          b: [s * 1.75, -0.25],
+          r0: 1.03,
+          r1: 1.1,
+          bulge: 0.05,
+          tail: long ? 0.22 : 0.04,
+          lift: [s * 0.2, -1, -0.1],
+          w: 0.055,
+          region: long ? 'tail' : 'side',
+        })
+      }
+      return out
+    }
+    case 'ponytail': {
+      // 高马尾：全部往后脑上方收紧（贴头皮），扎起来的一束从发绳处往后甩再垂下
+      const out: Lock[] = sweptBack(0.04, 0)
+        .filter((l) => l.region === 'crown')
+        .map((l) => ({
+          ...l,
+          b: [Math.PI, 0.85] as [number, number],
+          tail: 0,
+        }))
+      if (female) {
+        out.push(...bangs(false))
+        for (const s of [-1, 1]) {
+          out.push({
+            a: [s * 1.05, 0.5],
+            b: [s * 1.15, -0.2],
+            r0: 1.04,
+            r1: 1.1,
+            tail: 0.1,
+            lift: [s * 0.1, -1, 0.3],
+            w: 0.032,
+            region: 'side',
+          })
+        }
+      }
+      return out
+    }
+    case 'undercut': {
+      // 两侧推短（发帽换成青色发茬），顶上一溜长发往后、往一侧甩
+      const out: Lock[] = []
+      for (const az of [-0.42, -0.14, 0.14, 0.42]) {
+        out.push({
+          a: [az, 0.55],
+          b: [Math.PI - 0.5 + az * 0.5, 0.7],
+          r0: 1.03,
+          r1: 1.1,
+          bulge: 0.3,
+          tail: 0.12,
+          lift: [0.3, 0.6, -1],
+          w: 0.07,
+          region: 'crown',
+        })
+      }
+      out.push({
+        a: [-0.15, 0.55],
+        b: [0.85, 0.38],
+        r0: 1.05,
+        r1: 1.12,
+        bulge: 0.12,
+        tail: 0.07,
+        lift: [0.6, -1, 0.4],
+        w: 0.05,
+        region: 'front',
+      })
+      return out
+    }
+    case 'braids': {
+      // 中分贴头皮往后梳；辫子单独搭（见 buildHair）
+      const out = sweptBack(0.05, 0.02)
+      if (female) out.push(...bangs(false))
+      return out
+    }
     default:
-      return spikyLocks(female ? 0.85 : 1)
+      return []
   }
 }
 
 function buildHair(head: THREE.Group, ctx: KitCtx): void {
   const { look, gear, m } = ctx
   const cy = HEAD_CY
-  // 拳斗士：短刺头或光头
-  const style = gear === 'pugil' ? (look.hairStyle === 'bald' ? 'bald' : 'pugil') : look.hairStyle
+  const style = hairStyle3D(look, gear)
   if (style === 'bald') return
   const helmet = HELMETED.includes(gear)
   const half = HALF_HELM.includes(gear)
   const center = new THREE.Vector3(0, cy + 0.02, -0.01)
-  // 发帽：贴着颅顶，发际线在额头上面
+  // 发帽：贴着颅顶，发际线在额头上面；推短的发型换成发茬色
   if (!helmet) {
-    part(head, cap(0.124, 0.52, 8), m.hair, {
+    const capMat =
+      style === 'undercut' ? ctx.mats.get(mix(look.hair, look.skin, 0.55), 'hair') : m.hair
+    part(head, cap(0.124, 0.52, 8), capMat, {
       p: [0, cy + 0.008, -0.008],
       r: [-0.32, 0, 0],
       s: [0.93, 1.05, 1.0],
-    })
+    }).userData.ellipsoid = 'hair'
   }
-  let locks = hairLocks(style === 'pugil' ? 'short' : style, look.female)
-  if (style === 'pugil') locks = spikyLocks(0.55).filter((l) => l.region !== 'side')
+  let locks = hairLocks(style, look.female, look.female || look.hairStyle === 'long')
   if (helmet) locks = locks.filter((l) => l.region === 'tail' || l.region === 'back')
   else if (half) locks = locks.filter((l) => l.region !== 'crown')
-  // 蛮族更野：发束更长更乱
+  // 蛮族更野：发片更长
   const wild = gear === 'barbarian' ? 1.2 : 1
   const pivotPos = new THREE.Vector3(0, cy + 0.02, -0.09)
   let pivot: THREE.Group | null = null
+  const hang = (geo: THREE.BufferGeometry, mat = m.hair) => {
+    if (!pivot) pivot = joint(head, 'hair', [pivotPos.x, pivotPos.y, pivotPos.z])
+    geo.translate(-pivotPos.x, -pivotPos.y, -pivotPos.z)
+    part(pivot, geo, mat)
+  }
+  // 头皮椭球上的方向 → 点
+  const dir = (az: number, el: number) =>
+    new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el))
+  const onScalp = (d: THREE.Vector3, r: number) =>
+    new THREE.Vector3(d.x * 0.118 * r, cy + 0.02 + d.y * 0.128 * r, d.z * 0.122 * r - 0.008)
+  const q0 = new THREE.Quaternion()
+  const q1 = new THREE.Quaternion()
+  const qt = new THREE.Quaternion()
+  const Z = new THREE.Vector3(0, 0, 1)
   for (const lk of locks) {
-    const surf = (k: number) =>
-      new THREE.Vector3(
-        Math.sin(lk.az) * Math.cos(lk.el) * 0.118 * k,
-        cy + 0.02 + Math.sin(lk.el) * 0.128 * k,
-        Math.cos(lk.az) * Math.cos(lk.el) * 0.122 * k - 0.008,
+    const da = dir(...lk.a)
+    const db = dir(...lk.b)
+    q0.setFromUnitVectors(Z, da)
+    q1.setFromUnitVectors(Z, db)
+    // 发片离头皮留出厚度：二次元的头发是蓬的，不是画在头皮上
+    const r0 = lk.r0 ?? 1.03
+    const r1 = (lk.r1 ?? 1.06) + 0.04
+    const bulge = lk.bulge ?? 0
+    const pts: THREE.Vector3[] = []
+    // 沿球面大圆走：四个控制点
+    for (const t of [0, 0.33, 0.67, 1]) {
+      qt.slerpQuaternions(q0, q1, t)
+      const d = Z.clone().applyQuaternion(qt)
+      const lift0 = 0.045 * Math.min(1, t * 2.2)
+      pts.push(onScalp(d, r0 + lift0 + (r1 - r0) * t + bulge * Math.sin(Math.PI * t)))
+    }
+    pts[0] = onScalp(da, 0.94)
+    const tail = (lk.tail ?? 0) * wild
+    if (tail > 0.001) {
+      const end = pts[pts.length - 1]
+      const tan = end
+        .clone()
+        .sub(pts[pts.length - 2])
+        .normalize()
+      const lift = new THREE.Vector3(...(lk.lift ?? [0, -1, 0])).normalize()
+      const p1 = end
+        .clone()
+        .addScaledVector(tan, tail * 0.55)
+        .addScaledVector(lift, tail * 0.2)
+      const p2 = p1
+        .clone()
+        .addScaledVector(tan, tail * 0.25)
+        .addScaledVector(lift, tail * 0.45)
+      pts.push(p1, p2)
+    }
+    // 贴头的发片用三棱截面（明暗走椭球法线，看不出棱）；垂下来的发尾用四棱
+    const geo = strand(pts, lk.w * 0.78, (lk.th ?? 0.015) * 0.7, center, {
+      seg: tail > 0.001 ? 5 : 4,
+      radial: lk.region === 'tail' ? 4 : 3,
+      power: 0.75,
+    })
+    if (lk.region === 'tail') hang(geo)
+    // 贴着头的发片用头部椭球的法线：一整团头发明暗干净，天使环是一整圈，发片之间靠描边分开
+    else part(head, geo, m.hair).userData.ellipsoid = 'hair'
+  }
+  // 马尾：发绳 + 三片从发绳甩出去再垂下的宽发片（挂弹簧）
+  if (style === 'ponytail' && !helmet) {
+    const tie = onScalp(dir(Math.PI, 0.85), 1.05)
+    part(head, new THREE.TorusGeometry(0.022, 0.008, 4, 8), m.leather, {
+      p: [tie.x, tie.y, tie.z],
+      r: [0.5, 0, 0],
+    })
+    for (const s of [-1, 1]) {
+      const pts = [
+        tie.clone(),
+        tie.clone().add(new THREE.Vector3(s * 0.015, 0.035, -0.06)),
+        tie.clone().add(new THREE.Vector3(s * 0.03, -0.06, -0.13)),
+        tie.clone().add(new THREE.Vector3(s * 0.035, -0.2, -0.13)),
+        tie.clone().add(new THREE.Vector3(s * 0.05, -0.32 * wild, -0.08)),
+      ]
+      hang(
+        strand(pts, 0.036, 0.012, new THREE.Vector3(tie.x, tie.y, tie.z + 0.1), {
+          seg: 6,
+          radial: 4,
+          power: 0.8,
+        }),
       )
-    const flow = new THREE.Vector3(...lk.flow).normalize()
-    const lift = new THREE.Vector3(...lk.lift).normalize()
-    const len = lk.len * wild * (half && lk.region === 'front' ? 0.8 : 1)
-    const p0 = surf(0.9)
-    const p1 = surf(1.08).addScaledVector(flow, len * 0.25)
-    const p2 = p1
-      .clone()
-      .addScaledVector(flow, len * 0.45)
-      .addScaledVector(lift, len * 0.18)
-    const p3 = p2
-      .clone()
-      .addScaledVector(flow, len * 0.3)
-      .addScaledVector(lift, len * 0.32)
-    const geo = strand([p0, p1, p2, p3], lk.w * 1.35, lk.w * 0.55, center, { seg: 4, radial: 4 })
-    if (lk.region === 'tail') {
-      // 发尾挂弹簧：跑动、挨打时甩
-      if (!pivot) pivot = joint(head, 'hair', [pivotPos.x, pivotPos.y, pivotPos.z])
-      geo.translate(-pivotPos.x, -pivotPos.y, -pivotPos.z)
-      part(pivot, geo, m.hair)
-    } else {
-      part(head, geo, m.hair)
+    }
+  }
+  // 辫子：耳后各一条，一串压扁的八面体（编出来的节）+ 末端一个发绳
+  if (style === 'braids') {
+    for (const s of [-1, 1]) {
+      const top = onScalp(dir(s * 2.1, -0.1), 1.02)
+      for (let i = 0; i < 6; i++) {
+        const geo = new THREE.OctahedronGeometry(0.026 - i * 0.002, 0)
+        geo.scale(1, 1.5, 0.75)
+        geo.rotateZ(((i % 2) * 2 - 1) * 0.35)
+        geo.translate(top.x + s * 0.006 * i, top.y - 0.035 - i * 0.048 * wild, top.z + 0.01 * i)
+        hang(geo)
+      }
+      const geo = new THREE.CylinderGeometry(0.012, 0.012, 0.02, 6)
+      geo.translate(top.x + s * 0.036, top.y - 0.035 - 6 * 0.048 * wild + 0.01, top.z + 0.06)
+      hang(geo, m.leather)
     }
   }
 }

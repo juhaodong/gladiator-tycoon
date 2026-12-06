@@ -36,38 +36,56 @@ function make(
   return tex
 }
 
-/** 沙地：底色 + 大块深浅斑 + 细砂点 + 几道耙痕 */
+/**
+ * 沙地：干净的底色 + 风吹出来的沙纹（一道亮脊、脊背后一道浅影，微微起伏）+ 极淡的细砂。
+ * 没有深色污斑。四方连续：波纹的起伏用整数个周期，左右上下都接得上。
+ */
 export function sandTexture(): THREE.CanvasTexture {
   return make('sand', 512, (ctx, r) => {
     const S = 512
-    // 降饱和的沙色：给人物让出色相空间
-    ctx.fillStyle = '#E9D3A8'
+    ctx.fillStyle = '#EBD6AC'
     ctx.fillRect(0, 0, S, S)
-    // 大斑：踩实的地方深一点
-    for (let i = 0; i < 40; i++) {
-      const x = r() * S
-      const y = r() * S
-      const rad = 30 + r() * 90
-      const g = ctx.createRadialGradient(x, y, 0, x, y, rad)
-      const dark = r() < 0.5
-      g.addColorStop(0, dark ? 'rgba(140,112,96,0.16)' : 'rgba(244,228,196,0.18)')
-      g.addColorStop(1, 'rgba(0,0,0,0)')
-      ctx.fillStyle = g
-      // 四方连续：在八个邻位各画一次
-      for (const dx of [-S, 0, S])
-        for (const dy of [-S, 0, S]) {
-          ctx.save()
-          ctx.translate(dx, dy)
-          ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2)
-          ctx.restore()
+    const rows = 14
+    const gap = S / rows
+    const ridge = (y0: number, phase: number, amp: number, k: number) => (x: number) =>
+      y0 +
+      Math.sin((x / S) * Math.PI * 2 * k + phase) * amp +
+      Math.sin((x / S) * Math.PI * 2 * (k + 2) + phase * 1.7) * amp * 0.35
+    for (let i = 0; i < rows; i++) {
+      const y = ridge(
+        i * gap + r() * gap * 0.3,
+        r() * Math.PI * 2,
+        3 + r() * 4,
+        2 + Math.floor(r() * 2),
+      )
+      for (const dy of [-S, 0, S]) {
+        // 脊背后（下方）一道浅影
+        ctx.beginPath()
+        for (let x = 0; x <= S; x += 8) {
+          const yy = y(x) + dy
+          if (x === 0) ctx.moveTo(x, yy + 2)
+          else ctx.lineTo(x, yy + 2)
         }
+        for (let x = S; x >= 0; x -= 8) ctx.lineTo(x, y(x) + dy + 2 + gap * 0.42)
+        ctx.closePath()
+        ctx.fillStyle = 'rgba(206,170,124,0.32)'
+        ctx.fill()
+        // 亮脊
+        ctx.beginPath()
+        for (let x = 0; x <= S; x += 8) {
+          const yy = y(x) + dy
+          if (x === 0) ctx.moveTo(x, yy)
+          else ctx.lineTo(x, yy)
+        }
+        ctx.strokeStyle = 'rgba(255,246,222,0.75)'
+        ctx.lineWidth = 2
+        ctx.stroke()
+      }
     }
-    // 细砂
-    for (let i = 0; i < 9000; i++) {
-      const v = r()
-      ctx.fillStyle =
-        v < 0.5 ? `rgba(160,120,110,${0.06 + r() * 0.1})` : `rgba(255,246,226,${0.08 + r() * 0.14})`
-      ctx.fillRect(r() * S, r() * S, 1 + r() * 1.5, 1 + r() * 1.5)
+    // 细砂：只有亮点，很淡
+    for (let i = 0; i < 2500; i++) {
+      ctx.fillStyle = `rgba(255,248,232,${0.1 + r() * 0.15})`
+      ctx.fillRect(r() * S, r() * S, 1 + r(), 1 + r())
     }
   })
 }

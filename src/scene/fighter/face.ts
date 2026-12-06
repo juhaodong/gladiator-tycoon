@@ -1,7 +1,9 @@
 // 漫画脸：五官用 Canvas2D 现画成一张贴图，贴在头的正面（rig.ts 的脸部贴花网格）。
 //
-// 风格：硬派热血漫画 —— 细长上挑的眼、粗的上眼线、小而锐的瞳孔带一个高光；粗眉压低、眉头紧皱；
-// 鼻梁一道侧影；唇线上下各一条。招牌是排线阴影：眉骨下、颧骨下、鼻侧、下巴下用斜向排线代替平涂。
+// 风格：硬派热血漫画 —— 粗墨、大墨块：眉骨下一整块墨影盖住上眼皮，上眼线粗、外眼角拖长，
+// 粗眉带尖眉峰，鼻侧和下唇下是实墨块，排线只在墨块边缘过渡。所有墨都是 FACE_INK。
+// 另有一层「远侧」贴图（颧骨下、下颌、太阳穴的硬阴影），着色器只让背对镜头的那一侧露出来：
+// 3/4 侧看时脸不再是一块平板。
 // 不同文化在眼型、鼻型、眉骨上有差别。不复刻任何作品的角色，只用这一类画法的通用手法。
 //
 // 贴图坐标（和 rig.ts 里脸部网格的 UV 一一对应）：
@@ -16,7 +18,7 @@ export const FACE_ANG = 2.6
 export const FACE_Y0 = -0.06
 export const FACE_YS = 0.32
 
-const S = 512
+const S = 1024
 
 export type EyeShape = 'sharp' | 'narrow' | 'heavy' | 'deep' | 'winged'
 export type NoseShape = 'straight' | 'hooked' | 'broad' | 'small'
@@ -73,525 +75,731 @@ export function jawOf(culture: string | undefined): number {
 }
 
 // ── 画布坐标 ──
+// 贴图 1024 见方；下面所有线宽都按 512 的画布写，乘 K
+const K = S / 512
 const X = (a: number) => (0.5 + a / FACE_ANG) * S
 const Y = (y: number) => (1 - (y - FACE_Y0) / FACE_YS) * S
 /** 一个单位高度（头骨坐标）= 多少像素 */
 const U = S / FACE_YS
 
+/** 所有墨线、排线、墨块的颜色 */
+export const FACE_INK = '#1A1420'
+
+/** 眼睛中线的高度：头顶到下巴的一半 */
+const EYE_Y = 0.113
+
 type Pt = [number, number]
 
-function path(g: CanvasRenderingContext2D, pts: Pt[]) {
-  g.beginPath()
-  g.moveTo(X(pts[0][0]), Y(pts[0][1]))
-  for (let i = 1; i < pts.length; i++) g.lineTo(X(pts[i][0]), Y(pts[i][1]))
+/** Catmull-Rom 插值：控制点 → 画布像素的一串点（closed = 首尾相接） */
+function smooth(pts: Pt[], n = 28, closed = false): Pt[] {
+  const P: Pt[] = pts.map(([a, y]) => [X(a), Y(y)])
+  if (P.length < 3) {
+    const out: Pt[] = []
+    for (let i = 0; i <= n; i++) {
+      const t = i / n
+      out.push([P[0][0] + (P[1][0] - P[0][0]) * t, P[0][1] + (P[1][1] - P[0][1]) * t])
+    }
+    return out
+  }
+  const m = P.length
+  const at = (i: number) => (closed ? P[(i + m) % m] : P[Math.max(0, Math.min(m - 1, i))])
+  const segs = closed ? m : m - 1
+  const out: Pt[] = []
+  for (let i = 0; i <= n; i++) {
+    const f = (i / n) * segs
+    const k = Math.min(segs - 1, Math.floor(f))
+    const t = f - k
+    const p0 = at(k - 1)
+    const p1 = at(k)
+    const p2 = at(k + 1)
+    const p3 = at(k + 2)
+    const c = (j: 0 | 1) =>
+      0.5 *
+      (2 * p1[j] +
+        (-p0[j] + p2[j]) * t +
+        (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t +
+        (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t * t * t)
+    out.push([c(0), c(1)])
+  }
+  return out
 }
 
-/** 一条曲线：二次贝塞尔，三个点 */
-function curve(g: CanvasRenderingContext2D, a: Pt, c: Pt, b: Pt) {
-  g.beginPath()
-  g.moveTo(X(a[0]), Y(a[1]))
-  g.quadraticCurveTo(X(c[0]), Y(c[1]), X(b[0]), Y(b[1]))
+/** 按 0~1 在一组宽度里插值 */
+function widthAt(ws: number[], t: number): number {
+  if (ws.length === 1) return ws[0]
+  const f = t * (ws.length - 1)
+  const k = Math.min(ws.length - 2, Math.floor(f))
+  return ws[k] + (ws[k + 1] - ws[k]) * (f - k)
 }
 
-/** 两头尖、中间粗的一笔（眉毛、眼线）：沿上下两条贝塞尔包出一块 */
-function stroke(
-  g: CanvasRenderingContext2D,
-  a: Pt,
-  c: Pt,
-  b: Pt,
-  w0: number,
-  w1: number,
-  color: string,
-) {
-  // 上沿往上偏 w，下沿往下偏 w（按头骨坐标的高度）
+/** 墨笔：沿一条光滑曲线走，宽度（512 画布的像素）沿线插值 —— 两头给 0 就是两头尖 */
+function brush(g: CanvasRenderingContext2D, pts: Pt[], widths: number[], color = FACE_INK) {
+  const c = smooth(pts)
+  const n = c.length
+  const left: Pt[] = []
+  const right: Pt[] = []
+  for (let i = 0; i < n; i++) {
+    const a = c[Math.max(0, i - 1)]
+    const b = c[Math.min(n - 1, i + 1)]
+    let tx = b[0] - a[0]
+    let ty = b[1] - a[1]
+    const l = Math.hypot(tx, ty) || 1
+    tx /= l
+    ty /= l
+    const w = (widthAt(widths, i / (n - 1)) * K) / 2
+    left.push([c[i][0] - ty * w, c[i][1] + tx * w])
+    right.push([c[i][0] + ty * w, c[i][1] - tx * w])
+  }
   g.beginPath()
-  g.moveTo(X(a[0]), Y(a[1] + w0 * 0.15))
-  g.quadraticCurveTo(X(c[0]), Y(c[1] + (w0 + w1) / 2), X(b[0]), Y(b[1] + w1 * 0.15))
-  g.quadraticCurveTo(X(c[0]), Y(c[1] - (w0 + w1) * 0.1), X(a[0]), Y(a[1] - w0 * 0.15))
+  g.moveTo(left[0][0], left[0][1])
+  for (const p of left.slice(1)) g.lineTo(p[0], p[1])
+  for (const p of right.reverse()) g.lineTo(p[0], p[1])
+  g.closePath()
+  g.fillStyle = color
+  g.fill()
+}
+
+/** 实心墨块：控制点围成的光滑闭合形（sharp = 直线折角，不插值） */
+function blob(g: CanvasRenderingContext2D, pts: Pt[], color = FACE_INK, sharp = false) {
+  const c = sharp ? pts.map(([a, y]) => [X(a), Y(y)] as Pt) : smooth(pts, 48, true)
+  g.beginPath()
+  g.moveTo(c[0][0], c[0][1])
+  for (const p of c.slice(1)) g.lineTo(p[0], p[1])
   g.closePath()
   g.fillStyle = color
   g.fill()
 }
 
 /**
- * 斜向排线：在一块多边形里画平行斜线，2~4 条一组。
- * dir = 1 往右上斜，-1 往左上斜；gap 是线距（头骨坐标）。
+ * 斜向排线：在一块多边形里画平行斜线。dir = 1 往右上斜，-1 往左上斜；gap 是线距（头骨坐标），
+ * width 按 512 画布的像素。线是两头尖的笔触，不是等宽的细线。
  */
 function hatch(
   g: CanvasRenderingContext2D,
   region: Pt[],
-  ink: string,
-  { gap = 0.0065, width = 2.2, dir = 1, alpha = 0.85 } = {},
+  { gap = 0.0075, width = 3, dir = 1, color = FACE_INK } = {},
 ) {
   g.save()
-  path(g, region)
+  g.beginPath()
+  g.moveTo(X(region[0][0]), Y(region[0][1]))
+  for (const p of region.slice(1)) g.lineTo(X(p[0]), Y(p[1]))
   g.closePath()
   g.clip()
-  g.strokeStyle = ink
-  g.globalAlpha = alpha
-  g.lineWidth = width
+  g.strokeStyle = color
+  g.lineWidth = width * K
   g.lineCap = 'round'
   const xs = region.map((p) => X(p[0]))
   const ys = region.map((p) => Y(p[1]))
-  const x0 = Math.min(...xs) - 40
-  const x1 = Math.max(...xs) + 40
+  const x0 = Math.min(...xs)
+  const x1 = Math.max(...xs)
   const y0 = Math.min(...ys)
   const y1 = Math.max(...ys)
+  const h = y1 - y0
   const step = gap * U
-  for (let x = x0 - (y1 - y0); x < x1 + (y1 - y0); x += step) {
+  for (let x = x0 - h; x < x1 + h; x += step) {
     g.beginPath()
     if (dir > 0) {
       g.moveTo(x, y1)
-      g.lineTo(x + (y1 - y0), y0)
+      g.lineTo(x + h, y0)
     } else {
       g.moveTo(x, y0)
-      g.lineTo(x + (y1 - y0), y1)
+      g.lineTo(x + h, y1)
     }
     g.stroke()
   }
   g.restore()
 }
 
-function line(g: CanvasRenderingContext2D, pts: Pt[], ink: string, width: number) {
-  path(g, pts)
-  g.strokeStyle = ink
-  g.lineWidth = width
-  g.lineCap = 'round'
-  g.lineJoin = 'round'
-  g.stroke()
+/** 一束短排线：从 from 出发、沿 dir 方向画 n 根平行的两头尖短线（眼下、嘴角的几笔） */
+function strokes(
+  g: CanvasRenderingContext2D,
+  from: Pt,
+  step: Pt,
+  dir: Pt,
+  n: number,
+  w: number,
+  color = FACE_INK,
+) {
+  for (let i = 0; i < n; i++) {
+    const a: Pt = [from[0] + step[0] * i, from[1] + step[1] * i]
+    const f = 1 - (i / n) * 0.35
+    brush(g, [a, [a[0] + dir[0] * f, a[1] + dir[1] * f]], [w, w * 0.8, 0], color)
+  }
 }
 
-function paintEye(g: CanvasRenderingContext2D, side: -1 | 1, p: FaceParams) {
-  const s = side
+function eyeShape(p: FaceParams) {
   const F = p.female
-  // 眼型：内眼角低、外眼角高（上挑）；narrow 更细、heavy 上眼皮压得更低、winged 外眼线拖出一道翼
   const open =
-    (p.eye === 'narrow' ? 0.0085 : p.eye === 'heavy' ? 0.01 : p.eye === 'deep' ? 0.011 : 0.012) *
-    (F ? 1.15 : 1)
-  const tilt = (p.eye === 'narrow' ? 0.011 : 0.008) + (F ? 0.002 : 0)
-  const cy = 0.1
-  const inA = 0.13 * s
-  const outA = (F ? 0.6 : 0.58) * s
-  const midA = 0.35 * s
-  const inner: Pt = [inA, cy - 0.001]
-  const outer: Pt = [outA, cy + tilt]
-  const upperMid: Pt = [midA, cy + open + tilt * 0.6]
-  const lowerMid: Pt = [midA * 1.02, cy - open * 0.55]
+    (p.eye === 'narrow' ? 0.012 : p.eye === 'heavy' ? 0.0135 : p.eye === 'deep' ? 0.0145 : 0.0155) *
+    (F ? 1.3 : 1)
+  const tilt = (p.eye === 'narrow' ? 0.016 : p.eye === 'winged' ? 0.014 : 0.011) + (F ? 0.002 : 0)
+  // 眼宽 +25%、两眼间距 = 一只眼宽（投影到正面）
+  const inA = 0.25
+  const outA = 0.86
+  return { open, tilt, inA, outA }
+}
 
-  // 眼白（偏暖灰，不要纯白）
+function paintEye(g: CanvasRenderingContext2D, s: -1 | 1, p: FaceParams) {
+  const F = p.female
+  const { open, tilt, inA, outA } = eyeShape(p)
+  const cy = EYE_Y
+  const inner: Pt = [inA * s, cy - 0.002]
+  const outer: Pt = [outA * s, cy + tilt]
+  const upPk: Pt = [0.5 * s, cy + open + tilt * 0.55]
+  const upOut: Pt = [0.72 * s, cy + open * 0.75 + tilt * 0.95]
+  const loMid: Pt = [0.55 * s, cy - open * 0.62]
+  const loOut: Pt = [0.75 * s, cy - open * 0.2 + tilt * 0.6]
+  const upper = [inner, upPk, upOut, outer]
+  const lower = [outer, loOut, loMid, inner]
+
+  // 眼窝的大墨块：贴着上眼皮的一道新月，靠鼻梁那头最厚，往外收；盖住整片上眼皮
+  const low = p.browLow * 0.004
+  const th = F ? 0.45 : 0.7
+  blob(g, [
+    [(inA - 0.15) * s, cy + 0.004],
+    [(inA - 0.11) * s, cy + 0.024 * th + 0.006 - low],
+    [0.42 * s, cy + open + 0.02 * th + tilt * 0.4 - low * 0.6],
+    [0.7 * s, cy + open * 0.8 + 0.01 * th + tilt - low * 0.3],
+    [(outA + 0.03) * s, cy + tilt + 0.004],
+    [0.72 * s, cy + open * 0.7 + tilt * 0.95],
+    [0.5 * s, cy + open * 0.9 + tilt * 0.55],
+    [inA * s, cy],
+    [(inA - 0.1) * s, cy - 0.006],
+  ])
+  // 墨块上沿往眉毛方向拉几根排线（靠鼻梁一侧），墨块和眉毛连成一体的硬派眼窝
+  if (!F) {
+    hatch(
+      g,
+      [
+        [0.06 * s, cy + 0.02],
+        [0.06 * s, cy + 0.04 - low],
+        [0.45 * s, cy + 0.048 - low],
+        [0.5 * s, cy + 0.03],
+      ],
+      { gap: 0.0068, width: 3.2, dir: s },
+    )
+  }
+
+  // 眼白（偏暖灰）
   g.save()
+  const eyePts = smooth([...upper, ...lower.slice(1, -1)], 40, true)
   g.beginPath()
-  g.moveTo(X(inner[0]), Y(inner[1]))
-  g.quadraticCurveTo(X(upperMid[0]), Y(upperMid[1]), X(outer[0]), Y(outer[1]))
-  g.quadraticCurveTo(X(lowerMid[0]), Y(lowerMid[1]), X(inner[0]), Y(inner[1]))
+  g.moveTo(eyePts[0][0], eyePts[0][1])
+  for (const q of eyePts.slice(1)) g.lineTo(q[0], q[1])
   g.closePath()
-  g.fillStyle = '#EFE6DA'
+  g.fillStyle = '#F2EADF'
   g.fill()
   g.clip()
-  // 瞳孔：小而锐，往内眼角偏一点（盯人）
-  const ia = 0.32 * s
-  const iy = cy + open * 0.15 + tilt * 0.4
-  const ir = open * (F ? 1.05 : 0.9)
+  // 瞳孔：上半截被眼皮压住 —— 眼神凶
+  const ia = 0.5 * s
+  const iy = cy + open * 0.05 + tilt * 0.45
+  const ir = open * (F ? 1.0 : 1.12)
   g.beginPath()
-  g.ellipse(X(ia), Y(iy), ir * U * 0.95, ir * U * 1.15, 0, 0, Math.PI * 2)
+  g.ellipse(X(ia), Y(iy), ir * U * 1.05, ir * U * 1.12, 0, 0, Math.PI * 2)
   g.fillStyle = p.iris
   g.fill()
   g.beginPath()
-  g.ellipse(X(ia), Y(iy), ir * U * 0.42, ir * U * 0.75, 0, 0, Math.PI * 2)
-  g.fillStyle = '#120A0C'
+  g.ellipse(X(ia), Y(iy), ir * U * 0.5, ir * U * 0.72, 0, 0, Math.PI * 2)
+  g.fillStyle = FACE_INK
   g.fill()
-  // 上眼皮投下的一道影
-  g.beginPath()
-  g.moveTo(X(inner[0]), Y(inner[1] + 0.003))
-  g.quadraticCurveTo(X(upperMid[0]), Y(upperMid[1] + 0.001), X(outer[0]), Y(outer[1] + 0.002))
-  g.quadraticCurveTo(X(upperMid[0]), Y(upperMid[1] - open * 0.55), X(inner[0]), Y(inner[1]))
-  g.fillStyle = 'rgba(60,30,40,0.35)'
-  g.fill()
+  // 上眼皮投下的影：一道墨色的带
+  blob(g, [
+    [inA * s, cy + 0.004],
+    [0.5 * s, cy + open + tilt * 0.55 + 0.004],
+    [outA * s, cy + tilt + 0.004],
+    [0.62 * s, cy + open * 0.35 + tilt * 0.7],
+    [0.4 * s, cy + open * 0.3 + tilt * 0.3],
+  ])
   g.restore()
-  // 高光点
+  // 高光：一个锐利的小白点
   g.beginPath()
-  g.arc(X(ia + 0.025 * s * -1 + 0.03), Y(iy + ir * 0.45), ir * U * 0.32, 0, Math.PI * 2)
+  g.arc(X(ia + 0.045 * s), Y(iy + ir * 0.15), ir * U * 0.3, 0, Math.PI * 2)
   g.fillStyle = '#FFFFFF'
   g.fill()
 
-  // 上眼线：粗，外眼角拖出去一截
-  const flick: Pt = [(outA + 0.06 * s) as number, cy + tilt + (p.eye === 'winged' ? 0.012 : 0.006)]
-  stroke(g, [inA - 0.01 * s, cy + 0.0], upperMid, outer, F ? 0.009 : 0.008, 0.011, p.ink)
-  stroke(
-    g,
-    [outA - 0.12 * s, cy + tilt + 0.004],
-    [outA, cy + tilt + 0.003],
-    flick,
-    0.006,
-    0.0,
-    p.ink,
-  )
+  // 上眼线：粗（旧版三倍），外眼角往外拖出一截
+  const flick: Pt = [(outA + (p.eye === 'winged' ? 0.2 : 0.13)) * s, cy + tilt - 0.002]
+  brush(g, [[(inA - 0.03) * s, cy - 0.002], upPk, upOut, outer, flick], [5, 12, 15, 12, 0])
   if (F) {
-    // 睫毛：外眼角两笔
-    for (const k of [0, 1]) {
-      line(
+    // 睫毛：外眼角三笔往外上挑
+    for (let k = 0; k < 3; k++) {
+      const at = 0.62 + k * 0.1
+      brush(
         g,
         [
-          [outA - (0.04 + k * 0.06) * s, cy + tilt + 0.006],
-          [outA - (0.0 + k * 0.05) * s + 0.02 * s, cy + tilt + 0.013 + k * 0.002],
+          [at * s, cy + open * 0.9 + tilt * (0.5 + k * 0.2)],
+          [(at + 0.07) * s, cy + open * 0.9 + tilt + 0.012 + k * 0.002],
         ],
-        p.ink,
-        2.4,
+        [5, 0],
       )
     }
   }
-  // 下眼线：只画外侧一半，细
-  curve(g, [midA * 0.9, cy - open * 0.5], [outA * 0.9, cy - open * 0.35], outer)
-  g.strokeStyle = p.ink
-  g.lineWidth = 2
-  g.stroke()
-  // 双眼皮线 / 眼窝：上眼线上面一条细线
-  if (!F || p.eye !== 'narrow') {
-    curve(
-      g,
-      [inA + 0.06 * s, cy + open + 0.006],
-      [midA, cy + open + tilt * 0.6 + 0.008],
-      [outA - 0.06 * s, cy + tilt + 0.01],
-    )
-    g.lineWidth = 1.6
-    g.stroke()
+  // 下眼睑：外侧一笔短粗线 + 下面三根排线
+  brush(g, [[0.5 * s, cy - open * 0.62], loOut, [(outA - 0.01) * s, cy + tilt - 0.002]], [0, 6, 4])
+  if (!F) {
+    strokes(g, [0.52 * s, cy - open - 0.005], [0.07 * s, 0.0015], [0.04 * s, -0.009], 3, 3.4)
   }
 }
 
-function paintBrow(g: CanvasRenderingContext2D, side: -1 | 1, p: FaceParams) {
-  const s = side
+function paintBrow(g: CanvasRenderingContext2D, s: -1 | 1, p: FaceParams) {
   const low = p.browLow * 0.006
   const F = p.female
-  // 眉头低、压向鼻梁（皱眉），眉峰在外 2/3，眉尾往下收
-  const a: Pt = [0.07 * s, 0.121 - low]
-  const c: Pt = [0.38 * s, F ? 0.146 : 0.142 - low * 0.5]
-  const b: Pt = [0.66 * s, (F ? 0.132 : 0.13) - low * 0.4]
-  stroke(g, a, c, b, F ? 0.011 : 0.022, F ? 0.005 : 0.011, p.brow)
+  const cy = EYE_Y
+  const t = F ? 0.55 : 1
+  // 眉头压低、靠向鼻梁；眉峰在外 2/3，是一个尖角；眉尾往下收成尖
+  const headB: Pt = [0.08 * s, cy + 0.024 - low]
+  const headT: Pt = [0.07 * s, cy + 0.024 + 0.016 * t - low]
+  const peakT: Pt = [0.66 * s, cy + (F ? 0.058 : 0.054) - low * 0.5]
+  const peakB: Pt = [0.68 * s, cy + (F ? 0.058 : 0.054) - 0.015 * t - low * 0.5]
+  const tail: Pt = [0.98 * s, cy + 0.03 - low * 0.3]
+  blob(g, [headB, headT, peakT, tail, peakB], p.brow, true)
   if (!F) {
-    // 眉毛的毛刺：眉头上沿几根短线
-    for (let i = 0; i < 4; i++) {
-      const u = 0.1 + i * 0.07
-      line(
+    // 眉头的毛刺：几根往上翘的短笔
+    for (let i = 0; i < 3; i++) {
+      const a = (0.1 + i * 0.06) * s
+      const y = cy + 0.036 - low + i * 0.004
+      brush(
         g,
         [
-          [(0.07 + u) * s, 0.125 - low + u * 0.04],
-          [(0.07 + u + 0.025) * s, 0.132 - low + u * 0.045],
+          [a, y],
+          [a + 0.035 * s, y + 0.012],
         ],
+        [4, 0],
         p.brow,
-        2.2,
       )
     }
   }
+}
+
+/** 一张脸的两层贴图：base 永远显示；far 只在脸转开、那一面背对镜头时显示（3/4 侧的远侧硬阴影） */
+export interface FaceTextures {
+  base: THREE.CanvasTexture
+  far: THREE.CanvasTexture
+  /** 鼻侧影：按 a < 0 画，镜头从另一边看时着色器镜像，影子永远在远侧 */
+  side: THREE.CanvasTexture
 }
 
 /** 画一张脸。结果缓存：同样的参数只画一次 */
-const cache = new Map<string, THREE.CanvasTexture>()
+const cache = new Map<string, FaceTextures>()
 
-export function faceTexture(p: FaceParams): THREE.CanvasTexture | null {
-  const key = JSON.stringify(p)
-  const hit = cache.get(key)
-  if (hit) return hit
+function canvas(): [HTMLCanvasElement, CanvasRenderingContext2D] | null {
+  if (typeof document === 'undefined') return null
   const c = document.createElement('canvas')
   c.width = c.height = S
   const g = c.getContext('2d')
   // 没有 2D 画布（测试环境）：不画脸
   if (!g) return null
-  const ink = p.ink
+  return [c, g]
+}
+
+function toTexture(c: HTMLCanvasElement): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  tex.generateMipmaps = true
+  return tex
+}
+
+/**
+ * 远侧层：颧骨下一道斜切的硬阴影、下颌一条、太阳穴一块 —— 两边都画，
+ * 着色器只让背对镜头的那一侧露出来，正面看两边都藏着，转到 3/4 远侧就压下一大片墨。
+ */
+const farCache = new Map<boolean, THREE.CanvasTexture>()
+function farTexture(female: boolean): THREE.CanvasTexture | null {
+  const hit = farCache.get(female)
+  if (hit) return hit
+  const cg = canvas()
+  if (!cg) return null
+  const [c, g] = cg
+  for (const s of [-1, 1] as const) {
+    // 远侧脸颊：从鼻翼旁、眼下一路压到下颌，内沿是一道斜切的硬边（颧骨下沿），
+    // 边上一排排线过渡；女性收窄成颧骨下一道
+    const f = female ? 0.5 : 1
+    blob(
+      g,
+      [
+        [0.2 * s, EYE_Y - 0.03],
+        [0.42 * s, EYE_Y - 0.024],
+        [0.62 * s, EYE_Y - 0.02],
+        [1.35 * s, EYE_Y - 0.01],
+        [1.35 * s, -0.06],
+        [0.3 * s, -0.06],
+        [(0.36 - 0.06 * f) * s, 0.0],
+        [(0.3 - 0.04 * f) * s, 0.045],
+      ],
+      FACE_INK,
+      true,
+    )
+    hatch(
+      g,
+      [
+        [0.12 * s, EYE_Y - 0.03],
+        [0.22 * s, EYE_Y - 0.03],
+        [0.28 * s, 0.04],
+        [0.32 * s, -0.01],
+        [0.24 * s, -0.01],
+        [0.18 * s, 0.04],
+      ],
+      { gap: 0.0075, width: female ? 2.6 : 3.6, dir: -s },
+    )
+    // 太阳穴、眉骨外侧
+    blob(
+      g,
+      [
+        [0.85 * s, 0.22],
+        [1.35 * s, 0.22],
+        [1.35 * s, EYE_Y],
+        [0.98 * s, EYE_Y + 0.01],
+      ],
+      FACE_INK,
+      true,
+    )
+  }
+  const tex = toTexture(c)
+  farCache.set(female, tex)
+  return tex
+}
+
+export function faceTexture(p: FaceParams): FaceTextures | null {
+  const key = JSON.stringify(p)
+  const hit = cache.get(key)
+  if (hit) return hit
+  const cg = canvas()
+  const sg = canvas()
+  const far = farTexture(p.female)
+  if (!cg || !sg || !far) return null
+  const [c, g] = cg
+  const [sc, side] = sg
   const F = p.female
+  const ink = FACE_INK
   const low = p.browLow * 0.006
 
   if (p.warpaint) {
-    // 战纹：一道横过双眼的颜料，边缘拖出毛刷的齿
+    // 战纹：眼下一道横过鼻梁的颜料（不盖眼睛），两颊各拖出三道爪痕
     g.save()
-    g.globalAlpha = 0.9
-    g.fillStyle = p.warpaint
-    path(g, [
-      [-0.78, 0.09],
-      [-0.6, 0.12],
-      [0.6, 0.12],
-      [0.78, 0.09],
-      [0.7, 0.083],
-      [0.5, 0.088],
-      [0.3, 0.084],
-      [0, 0.088],
-      [-0.3, 0.084],
-      [-0.5, 0.088],
-      [-0.7, 0.083],
-    ])
-    g.closePath()
-    g.fill()
+    g.globalAlpha = 0.92
+    blob(
+      g,
+      [
+        [-0.95, EYE_Y - 0.018],
+        [-0.3, EYE_Y - 0.022],
+        [0, EYE_Y - 0.016],
+        [0.3, EYE_Y - 0.022],
+        [0.95, EYE_Y - 0.018],
+        [0.9, EYE_Y - 0.036],
+        [0.3, EYE_Y - 0.04],
+        [0, EYE_Y - 0.034],
+        [-0.3, EYE_Y - 0.04],
+        [-0.9, EYE_Y - 0.036],
+      ],
+      p.warpaint,
+      true,
+    )
+    for (const s of [-1, 1] as const) {
+      for (let i = 0; i < 3; i++) {
+        brush(
+          g,
+          [
+            [s * (0.45 + i * 0.13), EYE_Y - 0.035],
+            [s * (0.4 + i * 0.13), 0.035 - i * 0.004],
+          ],
+          [9, 7, 0],
+          p.warpaint,
+        )
+      }
+    }
     g.restore()
   }
 
-  // ── 排线阴影（先画，五官压在上面）──
-  // 眉骨下、眼窝靠鼻梁的一块
-  for (const s of [-1, 1] as const) {
-    const heavy = s < 0 ? 1 : 0.7
-    hatch(
-      g,
-      [
-        [0.06 * s, 0.118 - low],
-        [0.2 * s, 0.121 - low],
-        [0.17 * s, 0.104],
-        [0.08 * s, 0.098],
-      ],
-      ink,
-      { gap: 0.006, width: 2.1, dir: s, alpha: 0.75 * heavy * (0.6 + p.browLow * 0.5) },
-    )
-    if (p.eye === 'deep' || p.browLow > 0.6) {
-      // 眼窝深：眉下整条再压一排
-      hatch(
-        g,
-        [
-          [0.15 * s, 0.125 - low],
-          [0.6 * s, 0.128 - low],
-          [0.56 * s, 0.117 - low],
-          [0.18 * s, 0.112 - low],
-        ],
-        ink,
-        { gap: 0.005, width: 2, dir: s, alpha: 0.6 * heavy },
-      )
-    }
-    // 颧骨下：一道斜着往嘴角去的排线带
-    hatch(
-      g,
-      [
-        [0.78 * s, 0.07],
-        [0.58 * s, 0.062],
-        [0.36 * s, 0.035],
-        [0.42 * s, 0.026],
-        [0.66 * s, 0.045],
-        [0.82 * s, 0.05],
-      ],
-      ink,
-      { gap: F ? 0.008 : 0.006, width: 2.1, dir: -s, alpha: (F ? 0.4 : 0.8) * heavy },
-    )
-  }
-  // 鼻侧（背光那边）：鼻梁到鼻翼的一块
-  hatch(
+  // ── 阴影（先画，五官压在上面）──
+  // 鼻侧：远侧（a < 0，镜头换边时镜像）一整块实墨，从眼窝内角落到鼻翼
+  blob(side, [
+    [-0.035, EYE_Y - 0.01],
+    [-0.08, EYE_Y - 0.016],
+    [-0.12, 0.068],
+    [-0.1, 0.058],
+    [-0.06, 0.064],
+    [-0.042, 0.082],
+  ])
+  // 鼻底：一小块实墨
+  blob(g, [
+    [-0.09, 0.056],
+    [0.0, 0.052],
+    [0.07, 0.054],
+    [0.02, 0.046],
+    [-0.06, 0.047],
+  ])
+  // 下唇下面：一道实墨的新月
+  brush(
     g,
     [
-      [-0.04, 0.12],
-      [-0.12, 0.09],
-      [-0.13, 0.062],
-      [-0.06, 0.06],
+      [-0.09, 0.004],
+      [0, 0.001],
+      [0.09, 0.004],
     ],
-    ink,
-    { gap: 0.006, width: 2, dir: 1, alpha: F ? 0.45 : 0.8 },
+    F ? [0, 3, 0] : [0, 6, 0],
   )
-  // 鼻底的影：一小块
-  hatch(
+  // 下巴底下（仰拍看得到）：实墨，上沿是一排排线
+  blob(
     g,
     [
-      [-0.08, 0.058],
-      [0.06, 0.058],
-      [0.02, 0.048],
-      [-0.06, 0.048],
+      [-1.35, -0.06],
+      [-1.35, 0.0],
+      [-0.75, -0.024],
+      [-0.4, -0.036],
+      [0, -0.041],
+      [0.4, -0.036],
+      [0.75, -0.024],
+      [1.35, 0.0],
+      [1.35, -0.06],
     ],
     ink,
-    { gap: 0.0055, width: 2, dir: 1, alpha: 0.7 },
+    true,
   )
-  // 下唇下面的一块影
   hatch(
     g,
     [
-      [-0.1, 0.006],
-      [0.08, 0.006],
-      [0.05, -0.006],
-      [-0.07, -0.006],
+      [-0.75, -0.016],
+      [-0.35, -0.03],
+      [0.35, -0.03],
+      [0.75, -0.016],
+      [0.75, -0.03],
+      [-0.75, -0.03],
     ],
-    ink,
-    { gap: 0.0055, width: 2, dir: -1, alpha: F ? 0.35 : 0.75 },
-  )
-  // 下巴下面（仰拍时看得到）、下颌线背光的一侧
-  hatch(
-    g,
-    [
-      [-0.9, 0.03],
-      [-0.55, -0.005],
-      [-0.25, -0.03],
-      [0.25, -0.03],
-      [0.3, -0.06],
-      [-0.9, -0.06],
-    ],
-    ink,
-    { gap: 0.005, width: 1.6, dir: 1, alpha: F ? 0.35 : 0.7 },
+    { gap: 0.007, width: 3, dir: 1 },
   )
 
   // ── 五官 ──
   paintBrow(g, -1, p)
   paintBrow(g, 1, p)
   if (!F) {
-    // 眉心的竖纹：皱眉
+    // 眉心两道竖纹：皱眉
     for (const s of [-1, 1]) {
-      line(
+      brush(
         g,
         [
-          [0.022 * s, 0.112 - low],
-          [0.03 * s, 0.132 - low],
+          [0.03 * s, EYE_Y + 0.012 - low],
+          [0.04 * s, EYE_Y + 0.042 - low],
         ],
-        ink,
-        2.2,
+        [5, 2],
       )
     }
   }
   paintEye(g, -1, p)
   paintEye(g, 1, p)
 
-  // 鼻子：背光一侧一道侧影线 + 鼻翼 + 鼻尖下沿
+  // 鼻梁：背光一侧一道侧影线
   const nl = p.nose
   const bridge: Pt[] =
     nl === 'hooked'
       ? [
-          [-0.05, 0.118],
-          [-0.065, 0.1],
-          [-0.058, 0.088],
-          [-0.07, 0.07],
+          [-0.045, EYE_Y],
+          [-0.06, 0.092],
+          [-0.05, 0.08],
+          [-0.065, 0.066],
         ]
       : nl === 'small'
         ? [
-            [-0.05, 0.095],
-            [-0.058, 0.075],
+            [-0.05, 0.09],
+            [-0.06, 0.07],
           ]
         : [
-            [-0.05, 0.118],
-            [-0.058, 0.095],
-            [-0.066, 0.072],
+            [-0.045, EYE_Y],
+            [-0.055, 0.09],
+            [-0.065, 0.068],
           ]
-  line(g, bridge, ink, F ? 2 : 3)
-  const wing = nl === 'broad' ? 0.13 : nl === 'small' ? 0.08 : 0.1
-  // 鼻翼两笔：背光那边重
-  curve(g, [-wing, 0.07], [-wing - 0.02, 0.058], [-wing * 0.45, 0.056])
-  g.strokeStyle = ink
-  g.lineWidth = F ? 2 : 3
-  g.stroke()
-  curve(g, [wing, 0.068], [wing + 0.015, 0.058], [wing * 0.5, 0.057])
-  g.lineWidth = 1.8
-  g.stroke()
+  brush(side, bridge, F ? [2, 4, 2] : [3, 6, 3])
+  // 鼻翼：两边各一笔，背光那边重
+  const wing = nl === 'broad' ? 0.14 : nl === 'small' ? 0.09 : 0.11
+  brush(
+    g,
+    [
+      [-wing, 0.072],
+      [-wing - 0.025, 0.06],
+      [-wing * 0.5, 0.054],
+    ],
+    F ? [2, 4, 1] : [3, 7, 2],
+  )
+  brush(
+    g,
+    [
+      [wing, 0.07],
+      [wing + 0.02, 0.06],
+      [wing * 0.55, 0.055],
+    ],
+    F ? [1, 3, 1] : [2, 5, 1],
+  )
   if (p.brokenNose) {
-    line(
+    brush(
       g,
       [
-        [0.02, 0.1],
+        [0.03, 0.1],
         [-0.03, 0.09],
-        [0.0, 0.08],
+        [0.01, 0.08],
       ],
-      ink,
-      2.2,
+      [3, 5, 2],
     )
   }
   if (!F) {
-    // 法令纹：鼻翼到嘴角外的一笔（硬派画风的标志之一）
-    for (const s of [-1, 1]) {
-      curve(g, [s * (wing + 0.03), 0.062], [s * (wing + 0.08), 0.04], [s * (wing + 0.075), 0.022])
-      g.lineWidth = s < 0 ? 2.6 : 1.8
-      g.stroke()
+    // 法令纹 + 颧骨下沿的一道硬线（两边都有，是骨相不是腮红）
+    for (const s of [-1, 1] as const) {
+      brush(
+        g,
+        [
+          [s * (wing + 0.04), 0.062],
+          [s * (wing + 0.1), 0.042],
+          [s * (wing + 0.09), 0.02],
+        ],
+        [4, 6, 1],
+      )
+      brush(
+        g,
+        [
+          [s * 0.78, 0.082],
+          [s * 0.6, 0.06],
+          [s * 0.48, 0.042],
+        ],
+        [7, 4, 0],
+      )
     }
   }
 
-  // 嘴：上唇一条（两头往下压，表情冷硬），下唇短短一条
+  // 嘴：上唇一条粗线（两头往下压，冷硬），下唇短一笔
   if (F) {
-    g.beginPath()
-    g.moveTo(X(-0.14), Y(0.022))
-    g.quadraticCurveTo(X(0), Y(0.03), X(0.14), Y(0.022))
-    g.quadraticCurveTo(X(0), Y(0.006), X(-0.14), Y(0.022))
-    g.fillStyle = p.lip
-    g.fill()
-  }
-  path(g, [
-    [-0.17, 0.018],
-    [-0.12, 0.022],
-    [-0.03, 0.023],
-    [0, 0.021],
-    [0.03, 0.023],
-    [0.12, 0.022],
-    [0.17, 0.018],
-  ])
-  g.strokeStyle = ink
-  g.lineWidth = F ? 2.4 : 3.2
-  g.stroke()
-  line(
-    g,
-    [
-      [-0.07, 0.009],
-      [0.07, 0.009],
-    ],
-    ink,
-    F ? 1.6 : 2.2,
-  )
-  if (!F) {
-    // 下巴的窝：一道短竖线
-    line(
+    blob(
       g,
       [
-        [0, -0.004],
-        [0, -0.016],
+        [-0.15, 0.022],
+        [0, 0.031],
+        [0.15, 0.022],
+        [0, 0.007],
       ],
-      ink,
-      2,
+      p.lip,
+    )
+  }
+  brush(
+    g,
+    [
+      [-0.19, 0.015],
+      [-0.11, 0.022],
+      [0, 0.021],
+      [0.11, 0.022],
+      [0.19, 0.015],
+    ],
+    F ? [1, 4, 4, 4, 1] : [2, 7, 8, 7, 2],
+  )
+  brush(
+    g,
+    [
+      [-0.07, 0.01],
+      [0.07, 0.01],
+    ],
+    F ? [0, 3, 0] : [0, 4, 0],
+  )
+  if (!F) {
+    // 下巴的窝
+    brush(
+      g,
+      [
+        [0, -0.008],
+        [0, -0.024],
+      ],
+      [4, 1],
     )
   }
 
   if (p.stubble) {
-    // 胡茬：下颌一圈细点
+    // 胡茬：下颌一圈墨点
     g.fillStyle = ink
-    g.globalAlpha = 0.5
+    g.globalAlpha = 0.6
     let r = 1
-    for (let i = 0; i < 520; i++) {
+    for (let i = 0; i < 900; i++) {
       r = (r * 16807) % 2147483647
       const u = (r % 10000) / 10000
       r = (r * 16807) % 2147483647
       const v = (r % 10000) / 10000
-      const a = (u - 0.5) * 1.5
-      const y = -0.035 + v * 0.07
-      // 避开嘴唇
-      if (Math.abs(a) < 0.2 && y > 0.002 && y < 0.03) continue
+      const a = (u - 0.5) * 1.7
+      const y = -0.04 + v * 0.075
+      // 避开嘴唇和嘴上方的中间
+      if (Math.abs(a) < 0.22 && y > 0.0 && y < 0.032) continue
       if (y > 0.045 - Math.abs(a) * 0.05 && Math.abs(a) < 0.5) continue
-      g.fillRect(X(a), Y(y), 1.6, 1.6)
+      g.fillRect(X(a), Y(y), 2 * K, 2 * K)
     }
     g.globalAlpha = 1
   }
   if (p.scar) {
     // 刀疤：从眉骨斜劈到颧骨，横着几针缝线
-    line(
+    brush(
       g,
       [
-        [0.3, 0.15],
-        [0.48, 0.06],
+        [0.3, 0.17],
+        [0.5, 0.06],
       ],
-      '#8A3A3A',
-      3,
+      [3, 6, 3],
+      '#8A2A30',
     )
     for (let i = 0; i < 4; i++) {
       const t = 0.15 + i * 0.22
-      const a = 0.3 + (0.48 - 0.3) * t
-      const y = 0.15 + (0.06 - 0.15) * t
-      line(
+      const a = 0.3 + 0.2 * t
+      const y = 0.17 - 0.11 * t
+      brush(
         g,
         [
-          [a - 0.035, y - 0.004],
-          [a + 0.035, y + 0.004],
+          [a - 0.04, y - 0.004],
+          [a + 0.04, y + 0.004],
         ],
-        ink,
-        1.6,
+        [3, 3],
       )
     }
   }
 
-  const tex = new THREE.CanvasTexture(c)
-  tex.colorSpace = THREE.SRGBColorSpace
-  tex.anisotropy = 4
-  tex.generateMipmaps = true
-  cache.set(key, tex)
-  return tex
+  const out = { base: toTexture(c), far, side: toTexture(sc) }
+  cache.set(key, out)
+  return out
+}
+
+/** 络腮胡的排线：贴在胡子体积上（同一套 UV），胡子边缘一圈墨、里面斜排线 */
+let beardTex: THREE.CanvasTexture | null = null
+export function beardTexture(): THREE.CanvasTexture | null {
+  if (beardTex) return beardTex
+  const cg = canvas()
+  if (!cg) return null
+  const [c, g] = cg
+  for (const s of [-1, 1] as const) {
+    hatch(
+      g,
+      [
+        [0.15 * s, -0.1],
+        [0.15 * s, 0.02],
+        [0.5 * s, 0.05],
+        [1.35 * s, 0.09],
+        [1.35 * s, -0.1],
+      ],
+      { gap: 0.009, width: 3.4, dir: -s },
+    )
+  }
+  // 下巴尖上一束竖线
+  for (let i = -2; i <= 2; i++) {
+    brush(
+      g,
+      [
+        [i * 0.05, -0.02],
+        [i * 0.06, -0.07],
+      ],
+      [4, 0],
+    )
+  }
+  beardTex = toTexture(c)
+  return beardTex
 }
 
 // ── 赤膊躯干的肌肉线：胸肌下缘、胸骨、腹肌六块、腹外斜肌的排线 ──
 // 贴图坐标：横向 u = 0.5 + x / TORSO_W，纵向 v = y / TORSO_HT（脊柱坐标，y 从腰到脖子根）
+const TS = 512
 export const TORSO_W = 0.48
 export const TORSO_HT = 0.54
-const TX = (x: number) => (0.5 + x / TORSO_W) * S
-const TY = (y: number) => (1 - y / TORSO_HT) * S
+const TX = (x: number) => (0.5 + x / TORSO_W) * TS
+const TY = (y: number) => (1 - y / TORSO_HT) * TS
 
 const torsoCache = new Map<string, THREE.CanvasTexture>()
 
@@ -600,7 +808,7 @@ export function torsoTexture(ink: string, female: boolean): THREE.CanvasTexture 
   const hit = torsoCache.get(key)
   if (hit) return hit
   const c = document.createElement('canvas')
-  c.width = c.height = S
+  c.width = c.height = TS
   const g = c.getContext('2d')
   if (!g) return null
   g.strokeStyle = ink
@@ -627,10 +835,10 @@ export function torsoTexture(ink: string, female: boolean): THREE.CanvasTexture 
     g.clip()
     g.globalAlpha = a
     g.lineWidth = 2
-    for (let k = -S; k < S * 2; k += 9) {
+    for (let k = -TS; k < TS * 2; k += 9) {
       g.beginPath()
-      g.moveTo(k, S)
-      g.lineTo(k + S, 0)
+      g.moveTo(k, TS)
+      g.lineTo(k + TS, 0)
       g.stroke()
     }
     g.restore()

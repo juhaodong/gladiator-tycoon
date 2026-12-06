@@ -804,8 +804,8 @@ function applyTint(rig: Rig, flash: number, fade: number): void {
     outline.uniforms.uOpacity.value = 1 - fade
     body.uniforms.uOpacity.value = 1 - fade
     for (const d of rig.decals) {
-      const dm = d.material as THREE.MeshBasicMaterial
-      dm.opacity = 1 - fade
+      const dm = d.material as THREE.ShaderMaterial
+      dm.uniforms.uOpacity.value = 1 - fade
     }
     rig.tint.fade = fade
   }

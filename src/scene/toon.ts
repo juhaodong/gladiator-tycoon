@@ -171,11 +171,13 @@ void main() {
   float lineMask = 1.0 - smoothstep(0.6, 1.6, h);
   col = mix(col, vShade * 0.42, lineMask * shadowAmt * uHatch * 0.75);
 
-  // 边缘光：亮面暖白硬边、暗面阵营冷光
+  // 边缘光：只在朝着光的那一侧外轮廓上留一道细的暖白硬边（不是每条轮廓都描白线）；
+  // 背着光的那一侧外轮廓是一道细的阵营冷光
   float fr = 1.0 - clamp(dot(N, V), 0.0, 1.0);
-  float edge = step(0.74, fr);
-  col = mix(col, vec3(1.0, 0.96, 0.86), edge * lit * smoothstep(0.25, 0.5, dl) * 0.75);
-  col = mix(col, uTeam, edge * shadowAmt * 0.6);
+  float edge = step(0.87, fr);
+  float toLight = dot(normalize(N.xy + vec2(1e-4)), normalize(L.xy + vec2(1e-4)));
+  col = mix(col, vec3(1.0, 0.96, 0.86), edge * lit * step(0.35, toLight) * smoothstep(0.25, 0.5, dl) * 0.75);
+  col = mix(col, uTeam, edge * shadowAmt * step(toLight, -0.35) * 0.6);
 
   col += uFlash;
   gl_FragColor = vec4(mix(col, vec3(0.0), uSil), uOpacity);

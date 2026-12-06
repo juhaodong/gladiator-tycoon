@@ -594,8 +594,8 @@ export function buildKit(ctx: KitCtx): void {
       ctx.coverTorso(0.44)
       pauldron(ctx, rig.armL, -1, tier === 3 ? m.metal : m.linen, 1.1)
       belt(ctx, m.leather, 0.06, m.gold)
-      for (let i = 0; i < 10; i++) {
-        const a = (i / 10) * Math.PI * 2
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2
         const x = Math.sin(a) * dims.waistX * 1.22
         const z = Math.cos(a) * dims.waistX * 0.98
         part(hips, new THREE.BoxGeometry(0.05, 0.15, 0.016), i % 2 ? m.cloth : m.trim, {
