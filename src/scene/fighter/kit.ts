@@ -36,7 +36,10 @@ import {
   mix,
   part,
 } from './parts'
-import { FORE_P, SHIN_P, THIGH_P, UPPER_P, type Rig } from './rig'
+import { FORE_P, INK, SHIN_P, THIGH_P, UPPER_P, type Rig } from './rig'
+
+// 墨线用的材质（只当颜色记号，烘焙后就丢掉）
+const INK_MATS = new Mats()
 
 export type Gear = 'murmillo' | 'thraex' | 'barbarian' | 'hoplo' | 'veles' | 'archer' | 'pugil'
 
@@ -81,6 +84,7 @@ export interface KitMats {
   fur: THREE.Material
   furTip: THREE.Material
   rope: THREE.Material
+  ink: THREE.Material
   bone: THREE.Material
   wood: THREE.Material
   dark: THREE.Material
@@ -115,10 +119,11 @@ export function kitMats(mats: Mats, look: FighterLook, teamHex: string): KitMats
     iron: mats.get(METAL.iron, 'metal'),
     gold: mats.get(METAL.gold, 'polished'),
     padding: mats.get('#8C7A5C', 'cloth'),
-    linen: mats.get('#BBA97E', 'cloth'),
+    linen: mats.get('#EDE3CC', 'cloth'),
     fur: mats.get('#86684C', 'cloth'),
     furTip: mats.get('#A3825F', 'cloth'),
     rope: mats.get('#8A7048', 'leather'),
+    ink: mats.get(INK, 'matte'),
     bone: mats.get('#D8C9A0', 'matte'),
     wood: mats.get(PALETTE.wood),
     dark: mats.get('#1E1611'),
@@ -201,6 +206,16 @@ function sleeve(
     7,
   )
   part(parent, g, mat, { p: [0, -len * from, 0] })
+  // 裤腿在膝盖前面一道 V 字折痕（墨线）
+  if (parent.name.startsWith('knee') && from === 0) {
+    const r = (pr[0]?.[1] ?? 0.05) * 1.02
+    // 一个扁的倒三角锥（3 个面）当 V 字折痕
+    part(parent, new THREE.ConeGeometry(0.03, 0.04, 3, 1, true), INK_MATS.get(INK), {
+      p: [0, -0.045, r],
+      r: [Math.PI, 0, 0],
+      s: [1, 1, 0.15],
+    })
+  }
   // 整节都盖住了：下面那节光肉不用再画（省面数）
   if (from === 0 && to === 1) {
     for (const c of [...parent.children]) if (c.userData.bare) c.removeFromParent()
@@ -432,12 +447,12 @@ function patches(ctx: KitCtx, at: { parent: THREE.Object3D; p: [number, number, 
 }
 
 /** 众神化身的肌肉胸甲：抛光黄金壳 + 两块胸大肌 + 一道发光纹 */
-function cuirass(ctx: KitCtx) {
+function cuirass(ctx: KitCtx, mat = ctx.m.metal) {
   const { sx, waistX, B } = ctx.dims
   ctx.coverTorso(0.43)
-  part(ctx.rig.spine, ctx.torso(1.07, 0.0, 0.46), ctx.m.metal)
+  part(ctx.rig.spine, ctx.torso(1.07, 0.0, 0.46), mat)
   for (const px of [-1, 1]) {
-    part(ctx.rig.spine, new THREE.SphereGeometry(0.1 * B, 6, 4), ctx.m.metal, {
+    part(ctx.rig.spine, new THREE.SphereGeometry(0.1 * B, 6, 4), mat, {
       p: [px * 0.075 * B, 0.33, 0.1 * B],
       s: [1.0, 0.62, 0.42],
       r: [0, 0, px * 0.12],
@@ -532,43 +547,29 @@ export function buildKit(ctx: KitCtx): void {
       // 毛皮只披在左肩（不对称）：一块贴着肩的毛皮底，外缘一圈往下垂的尖毛簇（锯齿剪影），暖灰褐色
       {
         const x0 = -sx
-        part(
-          spine,
-          hull([
-            [x0 * 1.3, 0.4, 0.1 * B],
-            [x0 * 1.3, 0.4, -0.1 * B],
-            [x0 * 1.05, 0.53, 0.0],
-            [x0 * 0.35, 0.55, 0.11 * B],
-            [x0 * 0.35, 0.55, -0.11 * B],
-            [x0 * 0.15, 0.46, 0.14 * B],
-            [x0 * 0.15, 0.46, -0.13 * B],
-            [x0 * 1.35, 0.3, 0.0],
-            [x0 * 0.7, 0.4, 0.15 * B],
-            [x0 * 0.7, 0.4, -0.15 * B],
-          ]),
-          m.fur,
-        )
-        // 外缘：从胸前绕过肩头到背后，一圈往外下方戳的毛簇
-        const rim: [number, number, number][] = [
-          [x0 * 0.15, 0.44, 0.15 * B],
-          [x0 * 0.5, 0.41, 0.16 * B],
-          [x0 * 0.9, 0.37, 0.13 * B],
-          [x0 * 1.3, 0.32, 0.06 * B],
-          [x0 * 1.38, 0.3, -0.04 * B],
-          [x0 * 1.2, 0.34, -0.12 * B],
-          [x0 * 0.8, 0.38, -0.16 * B],
-          [x0 * 0.4, 0.42, -0.15 * B],
-        ]
-        const ctr = new THREE.Vector3(x0 * 0.75, 0.52, 0)
+        // 毛皮底：一团压扁的椭球扣在肩上，有厚度、顶面圆鼓；往外侧斜着耷拉下去
+        part(spine, new THREE.SphereGeometry(1, 9, 6), m.fur, {
+          p: [x0 * 0.82, 0.47, 0],
+          r: [0, 0, 0.5],
+          s: [0.17 * B, 0.085 * B, 0.17 * B],
+        })
+        // 外缘：从胸前绕过肩头到背后，12 簇往外下方戳的尖毛（越往外侧越长、越垂）
+        const rim: [number, number, number][] = []
+        for (let i = 0; i < 12; i++) {
+          const a = -Math.PI * 0.5 + (i / 11) * Math.PI // 前 → 外 → 后
+          const outward = Math.cos(a) // 1 = 肩外侧
+          rim.push([x0 * (0.75 + 0.7 * outward), 0.44 - 0.16 * outward, -Math.sin(a) * 0.17 * B])
+        }
+        const ctr = new THREE.Vector3(x0 * 0.8, 0.5, 0)
         rim.forEach((r, i) => {
           const p = new THREE.Vector3(...r)
           const out = p.clone().sub(ctr).setY(0).normalize()
-          const len = (0.075 + (i % 3) * 0.02) * B
+          const len = (0.1 + (i % 3) * 0.03) * B
           const tip = p
             .clone()
             .addScaledVector(out, len * 0.55)
             .add(new THREE.Vector3(0, -len, 0))
-          const side = new THREE.Vector3(-out.z, 0, out.x).multiplyScalar(0.04 * B)
+          const side = new THREE.Vector3(-out.z, 0, out.x).multiplyScalar(0.05 * B)
           part(
             spine,
             hull([
@@ -623,7 +624,8 @@ export function buildKit(ctx: KitCtx): void {
     }
     case 'hoplo': {
       // 亚麻胸甲（金边）+ 阵营色垂片；左肩一大块层叠肩甲，右臂绗缝袖；左臂小圆盾
-      if (tier === 3) cuirass(ctx)
+      // 众神化身的胸甲用青铜（金色只做镶边，不做主色）
+      if (tier === 3) cuirass(ctx, ctx.mats.get(METAL.bronze, 'polished'))
       else {
         part(spine, ctx.torso(1.05, 0, 0.44), m.linen)
         part(spine, band(sx * 0.6, sx * 0.6, 0.016, 10), m.gold, {
@@ -637,7 +639,13 @@ export function buildKit(ctx: KitCtx): void {
         })
       }
       ctx.coverTorso(0.44)
-      pauldron(ctx, rig.armL, -1, tier === 3 ? m.metal : m.linen, 1.1)
+      pauldron(
+        ctx,
+        rig.armL,
+        -1,
+        tier === 3 ? ctx.mats.get(METAL.bronze, 'polished') : m.linen,
+        1.1,
+      )
       belt(ctx, m.leather, 0.06, m.gold)
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2

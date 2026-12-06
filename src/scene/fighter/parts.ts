@@ -10,7 +10,7 @@ import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js'
 export type Kind = 'matte' | 'metal' | 'cloth' | 'skin' | 'leather' | 'polished' | 'glow' | 'hair'
 
 /** 三种金属的本色（文档调色板）。shader 按它挑各自的高光色：铁冷白、青铜暖金、黄金浅金 */
-export const METAL = { iron: '#6E7884', bronze: '#B57A2E', gold: '#F5C451' } as const
+export const METAL = { iron: '#D8E2EA', bronze: '#B57A2E', gold: '#F5C451' } as const
 
 /** 烘焙时写进 aMetal：0 非金属 · 1 铁 · 2 青铜 · 3 金 · 4 发光纹 · 5 头发（天使环） */
 export function metalCode(kind: Kind, color: THREE.Color): number {

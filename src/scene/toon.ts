@@ -137,6 +137,8 @@ void main() {
   float dl = dot(N, L);
   // 脸（aMetal = 6）：明暗交界往背光侧推，脸大部分是亮的，暗面只剩远侧一条
   if (vMetal > 5.5) dl += 0.55;
+  // 钢（aMetal = 1）：刀刃大部分是亮钢色，暗面只剩背光的一条棱
+  else if (vMetal > 0.5 && vMetal < 1.5) dl += 0.45;
   float lit = smoothstep(-0.02, 0.02, dl);
   vec3 col = mix(vShade, vCol, lit);
   float shadowAmt = 1.0 - lit;

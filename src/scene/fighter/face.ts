@@ -292,7 +292,7 @@ function paintEye(g: CanvasRenderingContext2D, s: -1 | 1, p: FaceParams) {
   g.clip()
   // 瞳孔：上半截被眼皮压住 —— 眼神凶
   const ia = 0.5 * s
-  const iy = cy + open * 0.05 + tilt * 0.45
+  const iy = cy - open * 0.14 + tilt * 0.45
   const ir = open * (F ? 1.0 : 1.12)
   g.beginPath()
   g.ellipse(X(ia), Y(iy), ir * U * 1.05, ir * U * 1.12, 0, 0, Math.PI * 2)

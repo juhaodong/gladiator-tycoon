@@ -10,6 +10,7 @@ import * as THREE from 'three'
 import type { WeaponType } from '../../data/weapons'
 import { legIK } from './pose'
 import { setHand, type Rig } from './rig'
+import { drawBowString } from './weapons'
 
 type V3 = [number, number, number]
 
@@ -30,6 +31,11 @@ export interface Hero {
   /** 脚：[前后 dz, 外撇角（髋绕 Z）]；重心腿伸直，另一条膝盖弯 */
   footL: [number, number]
   footR: [number, number]
+  /** 弓：弦拉到右手 */
+  draw?: boolean
+  /** 前臂旋转（手腕绕前臂轴转）：让张开的手掌心朝镜头 */
+  twL?: number
+  twR?: number
   /** 手张开程度：0 握拳 · 1 张开。空 = 保持（拿武器的手握着） */
   openL?: number
   openR?: number
@@ -74,22 +80,22 @@ const H: Record<WeaponType, Hero> = {
     footR: [0.3, 0.35],
     openL: 1,
   },
-  // 蛮族：大剑斜扛在右肩，左手张开五指挡在脸前，从指缝里睨着镜头
+  // 蛮族：大剑斜举，左手五指半蜷成爪、掌心朝镜头举在脸旁，从眼角睨着镜头
   Double: {
     drop: 0.06,
     shift: 0.07,
     hips: [0, -0.4, -0.13],
     spine: [-0.05, 0.75, 0.12],
     head: [-0.28, 0.25, 0.22],
-    shL: [-1.0, -0.6, 0.1],
-    elL: -1.6,
-    wrL: -0.2,
+    shL: [-1.35, 0, -0.25],
+    elL: -0.9,
+    wrL: -0.6,
     shR: [-0.35, 0.8, 1.35],
     elR: -2.0,
     wrR: 1.0,
     footL: [0.28, -0.35],
     footR: [-0.1, 0.06],
-    openL: 1,
+    openL: 0.6,
   },
   // 枪斗士：长枪斜横在身前、枪尖朝左上；左臂连小圆盾张开手挡在胸前
   Long: {
@@ -98,15 +104,15 @@ const H: Record<WeaponType, Hero> = {
     hips: [0, 0.45, 0.12],
     spine: [0, -0.6, -0.1],
     head: [-0.25, -0.2, -0.2],
-    shL: [-1.2, -0.5, 0.3],
-    elL: -1.5,
-    wrL: 0,
+    shL: [-1.35, 0, -0.25],
+    elL: -0.9,
+    wrL: -0.6,
     shR: [-0.9, 0, 1.1],
     elR: -1.0,
-    wrR: -1.3,
+    wrR: -0.8,
     footL: [-0.12, -0.08],
     footR: [0.26, 0.32],
-    openL: 1,
+    openL: 0.6,
   },
   // 投枪：右手把投枪斜举在头后拉满，左手张开五指伸在脸前瞄准
   Spire: {
@@ -125,22 +131,23 @@ const H: Record<WeaponType, Hero> = {
     footR: [-0.12, 0.08],
     openL: 1,
   },
-  // 弓斗士：弓斜握在左手垂在身侧，右手张开挡在胸前，侧身回头睨着镜头
+  // 弓斗士：张弓 —— 左臂平伸，弓竖直、整张弓在身体剪影外面；弦拉满到下巴，箭搭在弦上
   Arrow: {
     drop: 0.05,
-    shift: -0.07,
-    hips: [0, 0.55, 0.12],
-    spine: [0, -0.55, -0.12],
-    head: [-0.25, -0.35, -0.2],
-    shL: [-0.3, 0.3, -0.25],
-    elL: -0.5,
-    wrL: 1.2,
-    shR: [-0.9, 0, 0.9],
-    elR: -1.9,
+    hips: [0, 0.9, 0],
+    spine: [0, 0, 0],
+    head: [-0.2, 0, 0.1],
+    shL: [0, 0, -1.5],
+    elL: 0,
+    wrL: 0,
+    twL: -1.57,
+    shR: [-1.3, 0, -0.6],
+    elR: -2.3,
     wrR: 0,
     footL: [-0.14, -0.08],
     footR: [0.26, 0.35],
-    openR: 1,
+    openR: 0,
+    draw: true,
   },
   // 拳斗士：右拳斜着往前上打，左拳护在下巴边；身体拧到底
   BareHand: {
@@ -181,7 +188,13 @@ const PORTRAIT: Hero = {
 /** 调姿势用：工坊地址栏 ?hp={...} 覆盖当前流派的某几项（只在工坊里用） */
 export const HERO_OVERRIDE: { value: Partial<Hero> } = { value: {} }
 
-export function applyHero(rig: Rig, portrait = false): void {
+const camLocal = new THREE.Vector3()
+
+/**
+ * cam：相机的世界坐标。给了就让头转向镜头 —— 头扭过来对着镜头，再多仰一点下巴，
+ * 配上压低的瞳孔，就是「用眼角往下睨着镜头」。头歪（Z）保留各流派自己的。
+ */
+export function applyHero(rig: Rig, portrait = false, cam?: THREE.Vector3): void {
   const h = { ...(portrait ? PORTRAIT : H[rig.weapon]), ...HERO_OVERRIDE.value }
   rig.body.quaternion.identity()
   rig.body.position.set(0, 0, 0)
@@ -192,10 +205,10 @@ export function applyHero(rig: Rig, portrait = false): void {
   rig.head.rotation.set(h.head[0], h.head[1] - h.spine[1] * 0.4, h.head[2], 'YXZ')
   rig.armL.root.rotation.set(...h.shL, 'XYZ')
   rig.armL.mid.rotation.set(h.elL, 0, 0)
-  rig.armL.end.rotation.set(h.wrL, 0, 0)
+  rig.armL.end.rotation.set(h.wrL, h.twL ?? 0, 0)
   rig.armR.root.rotation.set(...h.shR, 'XYZ')
   rig.armR.mid.rotation.set(h.elR, 0, 0)
-  rig.armR.end.rotation.set(h.wrR, 0, 0)
+  rig.armR.end.rotation.set(h.wrR, h.twR ?? 0, 0)
   for (const hand of rig.hands) {
     const o = hand.side < 0 ? h.openL : h.openR
     if (o !== undefined) setHand(hand, o)
@@ -221,4 +234,17 @@ export function applyHero(rig: Rig, portrait = false): void {
     minY = Math.min(minY, tmp.y)
   }
   rig.body.position.y = rig.ankle - minY
+  if (rig.weapon === 'Arrow') {
+    rig.root.updateMatrixWorld(true)
+    drawBowString(rig.held, h.draw ? rig.armR.end.getWorldPosition(tmp) : null)
+  }
+  if (cam && !portrait && rig.head.parent) {
+    rig.root.updateMatrixWorld(true)
+    camLocal.copy(cam)
+    rig.head.parent.worldToLocal(camLocal).sub(rig.head.position)
+    const flat = Math.hypot(camLocal.x, camLocal.z)
+    const yaw = THREE.MathUtils.clamp(Math.atan2(camLocal.x, camLocal.z) * 0.9, -1.2, 1.2)
+    const pitch = THREE.MathUtils.clamp(-Math.atan2(camLocal.y, flat), -0.6, 0.5)
+    rig.head.rotation.set(pitch - 0.2, yaw, h.head[2] * 0.8, 'YXZ')
+  }
 }

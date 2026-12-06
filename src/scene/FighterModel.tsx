@@ -36,7 +36,7 @@ export function FighterModel({ look, weapon, poseAt, position, rotationY = 0, he
     const dist = Math.max(0.1, cam.position.distanceTo(wp))
     const px = (1.85 * look.height * size.height) / (2 * Math.tan((cam.fov * Math.PI) / 360) * dist)
     setHatch(rig, Math.min(1, Math.max(0, (px - 60) / 50)), Math.min(1, Math.max(0.5, px / 220)))
-    if (hero) applyHero(rig, hero === 'portrait')
+    if (hero) applyHero(rig, hero === 'portrait', camera.position)
   })
   const shadow = contactShadowTexture()
   return (

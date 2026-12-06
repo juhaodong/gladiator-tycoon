@@ -53,7 +53,7 @@ import {
   strand,
   type Kind,
 } from './parts'
-import { buildWeapon } from './weapons'
+import { buildWeapon, drawBowString } from './weapons'
 
 export interface Limb {
   /** 肩 / 髋 */
@@ -282,23 +282,33 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
       p: [0, 0, -0.006],
     }).userData.bare = true
     const foot = joint(knee, side < 0 ? 'footL' : 'footR', [0, -shinLen, 0])
-    // 脚：楔形脚背 + 鞋底（凉鞋）
+    // 脚：小一号的楔形脚背（前脚掌收窄）+ 薄鞋底；脚背压低，露出脚踝
     part(
       foot,
       hull(
         mirrorPts([
-          [0.04, 0.05, -0.055],
-          [0.045, -footH + 0.008, -0.065],
-          [0.04, 0.055, 0.02],
-          [0.05, -footH + 0.008, 0.15],
-          [0.042, -0.025, 0.155],
+          [0.03, 0.02, -0.045],
+          [0.034, -footH + 0.008, -0.05],
+          [0.03, 0.03, 0.01],
+          [0.034, -footH + 0.008, 0.1],
+          [0.022, -0.035, 0.115],
         ]),
       ),
       skin,
     )
-    part(foot, new THREE.BoxGeometry(0.11, 0.02, 0.25), km.leather, {
-      p: [0, -footH + 0.006, 0.045],
+    part(foot, new THREE.BoxGeometry(0.078, 0.016, 0.185), km.leather, {
+      p: [0, -footH + 0.006, 0.03],
     })
+    // 凉鞋带：两道墨线横过脚背（三棱的细杆，省面）
+    for (const [z, y, w] of [
+      [0.07, -0.04, 0.072],
+      [0.015, -0.012, 0.074],
+    ] as const) {
+      part(foot, new THREE.CylinderGeometry(0.007, 0.007, w, 3, 1, true), km.ink, {
+        p: [0, y, z],
+        r: [0, 0, Math.PI / 2],
+      })
+    }
     return { root: hip, mid: knee, end: foot }
   })
 
@@ -440,6 +450,7 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
     setHand(h, holding ? 0 : 0.45)
   }
   bake(rig)
+  drawBowString(rig.held, null) // 箭收起来（烘焙时要是 0 缩放，绑定矩阵就求不了逆）
   mats.dispose()
   return rig
 }
@@ -454,16 +465,16 @@ export const THIGH_P = (B: number, F = false): [number, number][] => {
     [0.2, 0.102 * B * k],
     [0.45, 0.09 * B * k],
     [0.75, 0.07 * B * k],
-    [0.9, 0.06 * B * k],
-    [1, 0.056 * B * k],
+    [0.9, 0.058 * B * k],
+    [1, 0.049 * B * k],
   ]
 }
 export const SHIN_P = (B: number): [number, number][] => [
-  [0, 0.058 * B],
-  [0.18, 0.07 * B],
-  [0.36, 0.067 * B],
-  [0.7, 0.046 * B],
-  [1, 0.037 * B],
+  [0, 0.05 * B],
+  [0.24, 0.074 * B],
+  [0.42, 0.066 * B],
+  [0.72, 0.044 * B],
+  [1, 0.033 * B],
 ]
 export const UPPER_P = (B: number, F = false): [number, number][] => {
   const k = F ? 0.84 : 1
@@ -480,7 +491,6 @@ export const FORE_P = (B: number, F = false): [number, number][] => {
   return [
     [0, 0.056 * B * k],
     [0.2, 0.064 * B * k],
-    [0.45, 0.056 * B * k],
     [0.8, 0.042 * B * k],
     [1, 0.037 * B * k],
   ]

@@ -9,7 +9,7 @@ import * as THREE from 'three'
 
 import type { WeaponType } from '../../data/weapons'
 import { emblem, type KitCtx } from './kit'
-import { band, curvedBoard, cyl, part } from './parts'
+import { band, curvedBoard, cyl, hull, part } from './parts'
 import type { Rig } from './rig'
 
 type M = KitCtx['m']
@@ -18,20 +18,36 @@ type M = KitCtx['m']
 function sword(m: M, bladeLen: number, gripLen: number, guardW: number, w: number): THREE.Group {
   const g = new THREE.Group()
   const y0 = gripLen / 2 + 0.02
-  part(g, new THREE.BoxGeometry(w, bladeLen, 0.016), m.iron, { p: [0, y0 + bladeLen / 2, 0] })
-  // 剑脊：一道细线，让刃面有个转折
-  part(g, new THREE.BoxGeometry(w * 0.18, bladeLen * 0.9, 0.022), m.iron, {
-    p: [0, y0 + bladeLen * 0.47, 0],
+  // 刃：菱形截面的一整块，钢色；最后一段收窄成尖（不是箭头那种倒刺形）
+  const t = 0.012
+  const shoulder = y0 + bladeLen * 0.8
+  const tipY = y0 + bladeLen + w * 0.9
+  part(
+    g,
+    hull([
+      [-w / 2, y0, 0],
+      [w / 2, y0, 0],
+      [0, y0, t],
+      [0, y0, -t],
+      [-w * 0.44, shoulder, 0],
+      [w * 0.44, shoulder, 0],
+      [0, shoulder, t],
+      [0, shoulder, -t],
+      [0, tipY, 0],
+    ]),
+    m.iron,
+  )
+  // 血槽：沿刃中线一道暗槽（一块薄板穿过刃脊，两面都露出来）
+  part(g, new THREE.BoxGeometry(w * 0.12, bladeLen * 0.62, t * 1.7), m.dark, {
+    p: [0, y0 + bladeLen * 0.38, 0],
   })
-  const tip = part(g, new THREE.ConeGeometry(w * 0.72, w * 1.8, 4), m.iron, {
-    p: [0, y0 + bladeLen + w * 0.9, 0],
-    r: [0, Math.PI / 4, 0],
+  // 护手短一些、圆柄头
+  part(g, new THREE.BoxGeometry(guardW * 0.7, 0.032, 0.046), m.metal, {
+    p: [0, gripLen / 2 + 0.005, 0],
   })
-  tip.scale.set(1, 1, 0.26)
-  part(g, new THREE.BoxGeometry(guardW, 0.035, 0.05), m.metal, { p: [0, gripLen / 2 + 0.005, 0] })
   part(g, new THREE.CylinderGeometry(0.02, 0.022, gripLen, 6), m.leather)
-  part(g, new THREE.IcosahedronGeometry(0.034, 0), m.metal, { p: [0, -gripLen / 2 - 0.02, 0] })
-  tipAt(g, [0, y0 + bladeLen + w * 1.6, 0])
+  part(g, new THREE.OctahedronGeometry(0.032), m.metal, { p: [0, -gripLen / 2 - 0.022, 0] })
+  tipAt(g, [0, tipY, 0])
   return g
 }
 
@@ -142,11 +158,32 @@ function recurveBow(m: M): THREE.Group {
       r: [0, 0, 0],
     })
   }
-  // 弓弦：连着两头的弓梢
-  part(g, new THREE.CylinderGeometry(0.006, 0.006, L * 2, 4), m.linen, {
-    p: [0, 0.05, 0],
+  // 弓弦：两半，各挂在一头弓梢的关节上（关节在中间时是一根直弦；拉弓时两半一起转向拉弦的手）
+  for (const s of [-1, 1]) {
+    const pv = new THREE.Group()
+    pv.name = 'string'
+    pv.position.set(0, 0.05, s * L)
+    pv.userData.side = s
+    g.add(pv)
+    part(pv, new THREE.CylinderGeometry(0.006, 0.006, L, 4), m.linen, {
+      p: [0, 0, (-s * L) / 2],
+      r: [Math.PI / 2, 0, 0],
+    })
+  }
+  // 搭在弦上的箭：关节在握把，烘焙完缩成 0 看不见（drawBowString(held, null)）；拉弓时箭杆从握把指向拉弦的手
+  const ar = new THREE.Group()
+  ar.name = 'arrow'
+  ar.position.set(0, -0.06, 0)
+  g.add(ar)
+  part(ar, new THREE.CylinderGeometry(0.007, 0.007, 0.8, 4), m.wood, {
+    p: [0, 0, 0.3],
     r: [Math.PI / 2, 0, 0],
   })
+  part(ar, new THREE.ConeGeometry(0.02, 0.07, 4), m.iron, {
+    p: [0, 0, -0.13],
+    r: [-Math.PI / 2, 0, 0],
+  })
+  part(ar, new THREE.BoxGeometry(0.004, 0.035, 0.09), m.cloth, { p: [0, 0, 0.64] })
   // 握把
   part(g, new THREE.CylinderGeometry(0.03, 0.03, 0.12, 6), m.leather, {
     p: [0, -0.06, 0],
@@ -301,5 +338,48 @@ function buildWeaponParts(rig: Rig, type: WeaponType, ctx: KitCtx, m: M): void {
       rig.hips.add(q)
       break
     }
+  }
+}
+
+const BOW_L = 0.6
+const sv = new THREE.Vector3()
+const sq = new THREE.Quaternion()
+
+/**
+ * 拉弓：两半弓弦从弓梢指向 target（世界坐标，拉弦的手）；target 为空 = 松弦（直的）。
+ * 只在弓（rig.held 是弓）上起作用。
+ */
+export function drawBowString(
+  held: THREE.Object3D | null | undefined,
+  target: THREE.Vector3 | null,
+): void {
+  if (!held) return
+  for (const pv of held.children) {
+    if (pv.name === 'arrow') {
+      if (!target) {
+        pv.scale.setScalar(0)
+        continue
+      }
+      held.updateWorldMatrix(true, false)
+      sv.copy(target)
+      held.worldToLocal(sv).sub(pv.position).normalize()
+      pv.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), sv)
+      pv.scale.setScalar(1)
+      continue
+    }
+    if (pv.name !== 'string') continue
+    const s = pv.userData.side as number
+    if (!target) {
+      pv.quaternion.identity()
+      pv.scale.set(1, 1, 1)
+      continue
+    }
+    held.updateWorldMatrix(true, false)
+    sv.copy(target)
+    held.worldToLocal(sv).sub(pv.position)
+    const len = sv.length()
+    sq.setFromUnitVectors(new THREE.Vector3(0, 0, -s), sv.normalize())
+    pv.quaternion.copy(sq)
+    pv.scale.set(1, 1, len / BOW_L)
   }
 }
