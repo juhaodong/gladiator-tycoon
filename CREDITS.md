@@ -19,6 +19,7 @@
 - 本项目的修改：
   - 贴图缩到 ≤1024px（法线贴图 ≤512px），不透明的转成 JPEG。
   - 隐藏的现代服装贴图和缩略图换成占位图。
+  - 身体贴图：小腿上画的靴子、蝴蝶结和鞋底涂回皮肤色（`scripts/vrm/unsock.py`）。
   - 运行时隐藏服装网格，换上代码生成的角斗士装备（`src/scene/vrm/kit.ts`）。
 
 ### `public/models/HairSample_Male.vrm`
