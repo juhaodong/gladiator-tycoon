@@ -12,7 +12,7 @@ import { useI18n } from '../hooks/useI18n'
 import { FighterModel } from '../scene/FighterModel'
 import { HERO_OVERRIDE } from '../scene/fighter/hero'
 import type { FighterLook } from '../scene/fighter/look'
-import { IDLE_POSE, type ActionKind, type PoseState } from '../scene/fighter/pose'
+import { IDLE_POSE, slowMoDeath, type ActionKind, type PoseState } from '../scene/fighter/pose'
 import { sampleLook } from '../scene/samples'
 import { SceneCanvas } from '../scene/SceneCanvas'
 import { sandTexture } from '../scene/textures'
@@ -37,8 +37,11 @@ const CYCLE: Record<Anim, number> = {
   hit: 1.4,
   unsteady: 2.4,
   down: 3,
-  death: 3.5,
+  death: 4,
 }
+
+/** 一招多少秒（actionT 0→1） */
+const attackDur = (w: WeaponType) => (w === 'Arrow' ? 1.2 : 0.8)
 
 /** 工坊里的动作循环播放；time 是秒 */
 function loopPose(anim: Anim, weapon: WeaponType, time: number): PoseState {
@@ -52,7 +55,7 @@ function loopPose(anim: Anim, weapon: WeaponType, time: number): PoseState {
       return {
         ...s,
         action: attackKind(weapon),
-        actionT: local / (weapon === 'Arrow' ? 1.2 : 0.8),
+        actionT: local / attackDur(weapon),
         swingDir: Math.floor(time / cyc) % 2 ? -1 : 1,
       }
     case 'hit': {
@@ -64,18 +67,31 @@ function loopPose(anim: Anim, weapon: WeaponType, time: number): PoseState {
     case 'down':
       return { ...s, down: clamp01(local / 0.7) }
     case 'death': {
-      const dead = clamp01(local / 0.9)
+      const dead = slowMoDeath(local)
       return {
         ...s,
         dead,
         flash: 1 - clamp01(local * 4),
-        fade: clamp01((local - 1.6) / 1.2) * 0.45,
+        fade: clamp01((local - 2.4) / 1.2) * 0.45,
       }
     }
     default:
       return s
   }
 }
+
+declare global {
+  interface Window {
+    __wsTime?: number
+  }
+}
+
+/** 截图取景：?far=1.3 镜头退远、?tz=0.4 画面中心往斗士前方挪（看出手扑出去的那一截） */
+const FAR = Number(new URLSearchParams(window.location.search).get('far') ?? 1)
+const TZ = Number(new URLSearchParams(window.location.search).get('tz') ?? 0)
+
+/** 列队同时出手（?sync=1）：七个人的时间不再错开 */
+const SYNC = new URLSearchParams(window.location.search).get('sync') === '1'
 
 /** 地址栏参数：?weapon=Long&anim=attack&t=0.3&view=side —— 截图、对比时把画面钉住 */
 function param(name: string): string | null {
@@ -216,7 +232,13 @@ export default function WorkshopPage() {
     const t = param('t')
     return t === null ? null : clamp01(Number(t))
   })
-  const timeOf = (time: number) => (scrub === null ? time : scrub * CYCLE[anim])
+  // 逐帧截图：脚本把 window.__wsTime 设成秒数，画面就钉在那个时刻（GIF、慢放帧都这么拍）
+  const timeOf = (time: number) =>
+    typeof window.__wsTime === 'number'
+      ? window.__wsTime
+      : scrub === null
+        ? time
+        : scrub * CYCLE[anim]
   // 阵营色（?team=blue|red）与剪影测试（?silhouette=1）只走地址栏，截图验收用
   const team: 'blue' | 'red' = param('team') === 'red' ? 'red' : 'blue'
   const silhouette = param('silhouette') === '1'
@@ -254,7 +276,11 @@ export default function WorkshopPage() {
             mode === 'single'
               ? FACE_VIEW(view)
                 ? [SINGLE_CAM[view][0], 1.74 * single.height, SINGLE_CAM[view][2]]
-                : SINGLE_CAM[view]
+                : (SINGLE_CAM[view].map((v, i) => (i === 2 ? v * FAR + TZ : v * FAR)) as [
+                    number,
+                    number,
+                    number,
+                  ])
               : lineupCam(battleCam)
           }
           target={[
@@ -268,7 +294,7 @@ export default function WorkshopPage() {
               : battleCam
                 ? 0.3
                 : 0.95,
-            0,
+            mode === 'single' ? TZ : 0,
           ]}
           minDistance={FACE_VIEW(view) ? 0.5 : 1.5}
           maxDistance={mode === 'single' ? 9 : 24}
@@ -280,6 +306,7 @@ export default function WorkshopPage() {
               weapon={weapon}
               poseAt={(time) => loopPose(anim, weapon, timeOf(time))}
               hero={FACE_VIEW(view) ? 'portrait' : anim === 'hero'}
+              fx={anim === 'attack' ? { dur: attackDur(weapon), impact: true } : undefined}
             />
           ) : (
             lineup.map((f, i) => (
@@ -288,8 +315,13 @@ export default function WorkshopPage() {
                 look={f.look}
                 weapon={f.weapon}
                 {...arcSpot(i, lineup.length)}
-                poseAt={(time) => loopPose(anim, f.weapon, timeOf(time) + i * 0.23)}
+                poseAt={(time) => loopPose(anim, f.weapon, timeOf(time) + (SYNC ? 0 : i * 0.23))}
                 hero={anim === 'hero'}
+                fx={
+                  anim === 'attack'
+                    ? { dur: attackDur(f.weapon), impact: SYNC && i === 3 }
+                    : undefined
+                }
               />
             ))
           )}

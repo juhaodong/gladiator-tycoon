@@ -17,6 +17,7 @@ import * as THREE from 'three'
 
 import type { WeaponType } from '../../data/weapons'
 import type { Rig } from './rig'
+import { drawBowString } from './weapons'
 
 export type ActionKind = 'none' | 'strike' | 'shoot' | 'throw' | 'hit'
 
@@ -611,7 +612,25 @@ const MOVES: Partial<Record<WeaponType, Moves>> = {
  *   45% ~ 53%  命中顿帧：定住（挨打的一方同时闪白后仰，镜头震）
  *   53% ~ 100% 收招：先带过头（C→O，缓出），再弹回架势
  */
-export const STRIKE = { windup: 0.35, hit: 0.45, hitstopEnd: 0.53, overshoot: 0.66 } as const
+export const STRIKE = {
+  windupPeak: 0.29,
+  windup: 0.35,
+  hit: 0.45,
+  hitstopEnd: 0.54,
+  overshoot: 0.66,
+} as const
+
+/**
+ * 慢动作死亡：给「死了多少秒」，返回 dead 进度 0~1。
+ * 跪下那一段照常快（0.35 秒）；往侧面倒的那一段放慢到约 1/3 速（1.1 秒）—— 看清武器脱手；
+ * 落地翻身恢复正常速度。总长 1.85 秒。
+ */
+export function slowMoDeath(sec: number): number {
+  if (sec <= 0) return 0
+  if (sec < 0.35) return sec
+  if (sec < 1.45) return 0.35 + ((sec - 0.35) / 1.1) * 0.35
+  return Math.min(1, 0.7 + ((sec - 1.45) / 0.4) * 0.3)
+}
 
 interface Frame {
   t: number
@@ -623,7 +642,9 @@ const easeIn3 = (u: number) => u * u * u
 
 const STANDARD: Frame[] = [
   { t: 0, key: 'G', ease: (u) => u },
-  { t: STRIKE.windup, key: 'W', ease: easeInOut },
+  // 蓄力到顶后定住 2~3 帧（实战 0.8 秒一招 ≈ 50ms）—— 观众的眼睛在这里「咯噔」一下
+  { t: STRIKE.windupPeak, key: 'W', ease: easeInOut },
+  { t: STRIKE.windup, key: 'W', ease: () => 0 },
   { t: STRIKE.hit, key: 'C', ease: easeIn3 },
   { t: STRIKE.hitstopEnd, key: 'C', ease: () => 0 },
   { t: STRIKE.overshoot, key: 'O', ease: easeOut },
@@ -636,7 +657,8 @@ const COMBO: Frame[] = [
   { t: 0.1, key: mirror(PUNCH.W), ease: easeOut },
   { t: 0.17, key: mirror(PUNCH.C), ease: easeIn3 },
   { t: 0.25, key: 'G', ease: easeOut },
-  { t: STRIKE.windup, key: HOOK.W, ease: easeInOut },
+  { t: STRIKE.windupPeak, key: HOOK.W, ease: easeInOut },
+  { t: STRIKE.windup, key: HOOK.W, ease: () => 0 },
   { t: STRIKE.hit, key: HOOK.C, ease: easeIn3 },
   { t: STRIKE.hitstopEnd, key: HOOK.C, ease: () => 0 },
   { t: STRIKE.overshoot, key: HOOK.O, ease: easeOut },
@@ -729,7 +751,7 @@ function applyMove(a: Angles, moves: Moves, t: number, mirrored: boolean, frames
 }
 
 /** 弓：举弓 → 拉满 → 松弦（右手往后一甩）→ 放下 */
-function applyShoot(a: Angles, t: number): void {
+function applyShoot(a: Angles, t: number): number {
   // 举弓 0~12% → 拉满 ~30% → 拉满停住到 42%（约 0.2 秒）→ 松弦（出手）→ 顿帧 → 放下
   const up =
     easeInOut(clamp01(t / 0.12)) *
@@ -755,6 +777,7 @@ function applyShoot(a: Angles, t: number): void {
   a.footL += 0.08 * up
   // 松弦的后坐
   a.lunge -= 0.04 * release
+  return draw * up
 }
 
 // ── 持续的小噪声：几条不同频率的正弦叠加，看着不规律但完全确定 ──
@@ -826,12 +849,18 @@ function applySprings(rig: Rig, time: number): void {
     const vz = (tmp.z - last.z) / dt
     const vy = (tmp.y - last.y) / dt
     for (const sp of rig.springs) {
-      const target = sp.rest + sp.gain * (vz * 0.9 - vy * 0.25)
+      // 风：头发、飘带、披风一直有一点慢慢的起伏（各件错开相位）
+      const wind =
+        sp.node.name === 'crest' || sp.node.name === 'flap'
+          ? 0
+          : (0.06 + 0.04 * Math.sin(time * 0.7 + sp.rest * 9)) *
+            (1 + Math.sin(time * 1.9 + sp.node.id * 1.3))
+      const target = sp.rest + wind + sp.gain * (vz * 0.9 - vy * 0.25)
       const acc = 140 * (target - sp.angle) - 11 * sp.vel
       sp.vel += acc * dt
       // 垂着的东西（披风、长发）只能往后飘，往前会穿进身体；盔缨左右都行但幅度小
       const hangs = sp.node.name !== 'crest'
-      sp.angle = Math.max(hangs ? 0 : -0.5, Math.min(hangs ? 0.8 : 0.5, sp.angle + sp.vel * dt))
+      sp.angle = Math.max(hangs ? 0 : -0.5, Math.min(0.5, sp.angle + sp.vel * dt))
       // 前襟挂在腿前面：往前甩，不往回穿进大腿
       const n = sp.node.name
       sp.node.rotation.x =
@@ -922,9 +951,10 @@ export function applyPose(rig: Rig, s: PoseState): void {
   // ── 出手 ──
   const t = s.actionT
   let held = true
+  let drawn = 0
   if (t >= 0 && t <= 1) {
     if (s.action === 'shoot') {
-      applyShoot(a, t)
+      drawn = applyShoot(a, t)
     } else if (s.action === 'strike' || s.action === 'throw') {
       const moves = MOVES[rig.weapon]
       if (moves) {
@@ -1135,6 +1165,14 @@ export function applyPose(rig: Rig, s: PoseState): void {
       w.position.copy(rest.p)
       w.quaternion.copy(rest.q)
     }
+  }
+
+  // 弓：拉开一半以上，弦就跟着右手走、箭搭在弦上；松弦后弦回直
+  if (rig.weapon === 'Arrow' && rig.held) {
+    if (drawn > 0.3) {
+      rig.root.updateMatrixWorld(true)
+      drawBowString(rig.held, rig.armR.end.getWorldPosition(tmp))
+    } else drawBowString(rig.held, null)
   }
 
   applySprings(rig, s.time)

@@ -248,3 +248,17 @@ export function applyHero(rig: Rig, portrait = false, cam?: THREE.Vector3): void
     rig.head.rotation.set(pitch - 0.2, yaw, h.head[2] * 0.8, 'YXZ')
   }
 }
+
+/**
+ * 亮相时的待机：在定格姿势上叠呼吸（胸口起伏、肩一耸、头慢半拍跟上）。
+ * 头发、飘带、披风的摆动由 pose.ts 的弹簧照常跑。
+ */
+export function heroBreath(rig: Rig, time: number): void {
+  const b = Math.sin(time * 2.4)
+  const lag = Math.sin((time - 0.18) * 2.4)
+  rig.spine.rotation.x += b * 0.03
+  rig.armL.root.rotation.z -= b * 0.03
+  rig.armR.root.rotation.z += b * 0.03
+  rig.head.rotation.x -= lag * 0.02
+  rig.hips.position.y -= (1 - Math.abs(Math.sin(time * 1.2))) * 0.006
+}
