@@ -1,11 +1,6 @@
 // Google 一键登录 + 当前用户订阅。详见 docs/08 §9。
 
-import {
-  onAuthStateChanged,
-  signInWithPopup,
-  signOut as fbSignOut,
-  type User,
-} from 'firebase/auth'
+import { onAuthStateChanged, signInWithPopup, signOut as fbSignOut, type User } from 'firebase/auth'
 
 import { auth, googleProvider } from '../lib/firebase'
 

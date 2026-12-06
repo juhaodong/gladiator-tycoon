@@ -11,14 +11,17 @@ import { PALETTE } from '../palette'
 import type { Rig } from './rig'
 
 export interface WeaponMats {
+  /** 阵营主色（没有阵营时是文化布色） */
   cloth: THREE.Material
+  /** 文化色镶边 */
+  trim: THREE.Material
   bronze: THREE.Material
   iron: THREE.Material
   leather: THREE.Material
   wood: THREE.Material
   dark: THREE.Material
   accent: THREE.Material
-  mats(color: string, kind?: 'matte' | 'metal' | 'cloth'): THREE.Material
+  mats(color: string, kind?: 'matte' | 'metal' | 'cloth' | 'skin'): THREE.Material
 }
 
 function add(
@@ -84,13 +87,14 @@ function scutum(m: WeaponMats): THREE.Group {
   const h = 0.92
   const board = new THREE.CylinderGeometry(R, R, h, 10, 1, true, -arc / 2, arc)
   board.translate(0, 0, -R)
-  const face = new THREE.Mesh(board, m.mats(PALETTE.blood, 'cloth'))
+  // 盾面 = 阵营色，中间一道文化色横条
+  const face = new THREE.Mesh(board, m.cloth)
   face.castShadow = true
   g.add(face)
   // 盾面用文化色画一道横条，看得出是谁家的
   const band = new THREE.CylinderGeometry(R + 0.004, R + 0.004, 0.12, 10, 1, true, -arc / 2, arc)
   band.translate(0, 0, -R)
-  const bandMesh = new THREE.Mesh(band, m.cloth)
+  const bandMesh = new THREE.Mesh(band, m.trim)
   g.add(bandMesh)
   const rim = new THREE.CylinderGeometry(R + 0.006, R + 0.006, 0.03, 10, 1, true, -arc / 2, arc)
   rim.translate(0, 0, -R)
@@ -164,7 +168,7 @@ function quiver(m: WeaponMats, javelins: boolean): THREE.Group {
  */
 function inRightHand(rig: Rig, obj: THREE.Object3D, tilt = Math.PI / 2): void {
   obj.name = 'weapon'
-  obj.position.set(0, -0.045, 0.0)
+  obj.position.set(0, -0.07, 0.0)
   obj.rotation.set(tilt, 0, 0)
   rig.armR.end.add(obj)
   rig.held = obj
@@ -175,8 +179,8 @@ export function buildWeapon(rig: Rig, type: WeaponType, m: WeaponMats): void {
     case 'BareHand': {
       // 拳套（cestus）：两只手都缠上皮条
       for (const arm of [rig.armL, rig.armR]) {
-        add(arm.end, new THREE.BoxGeometry(0.085, 0.1, 0.08), m.leather, [0, -0.04, 0])
-        add(arm.end, new THREE.BoxGeometry(0.09, 0.025, 0.085), m.bronze, [0, -0.075, 0])
+        add(arm.end, new THREE.BoxGeometry(0.12, 0.13, 0.115), m.leather, [0, -0.06, 0])
+        add(arm.end, new THREE.BoxGeometry(0.125, 0.035, 0.12), m.bronze, [0, -0.11, 0])
       }
       break
     }
@@ -193,7 +197,7 @@ export function buildWeapon(rig: Rig, type: WeaponType, m: WeaponMats): void {
       // 盾的握把横在盾凸后面，前臂就是盾面的法线：
       // 盾挂在手前方一点，盾面朝前臂指的方向；盾的"高"沿前臂的 +Z（前臂平端时朝上）
       s.rotation.set(Math.PI / 2, 0, 0)
-      s.position.set(0.0, -0.33, 0.0)
+      s.position.set(0.0, -0.36, 0.0)
       rig.armL.mid.add(s)
       break
     }
@@ -204,7 +208,7 @@ export function buildWeapon(rig: Rig, type: WeaponType, m: WeaponMats): void {
       // 举过肩的握法：枪身顺着前臂，枪尖朝肘的方向 —— 手在耳边时就指向前方
       inRightHand(rig, pole(m, 1.4, 0.55, 0.016, 0.14), 0.1)
       const q = quiver(m, true)
-      q.position.set(0.08, 0.3, -0.13)
+      q.position.set(0.1, 0.32, -0.22)
       q.rotation.set(0.15, 0, -0.35)
       rig.spine.add(q)
       break
@@ -212,11 +216,11 @@ export function buildWeapon(rig: Rig, type: WeaponType, m: WeaponMats): void {
     case 'Arrow': {
       const b = bow(m)
       b.name = 'weapon'
-      b.position.set(0, -0.045, 0)
+      b.position.set(0, -0.07, 0)
       rig.armL.end.add(b)
       rig.held = b
       const q = quiver(m, false)
-      q.position.set(-0.08, 0.32, -0.13)
+      q.position.set(-0.1, 0.34, -0.22)
       q.rotation.set(0.12, 0, 0.4)
       rig.spine.add(q)
       break

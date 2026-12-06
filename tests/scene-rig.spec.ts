@@ -56,8 +56,8 @@ describe('scene/fighter rig + pose', () => {
   it('投枪出手后手里是空的，收势后再拿回来', () => {
     const rig = buildRig(sampleLook({ seed: 5 }), 'Spire')
     applyPose(rig, { ...IDLE_POSE, action: 'throw', actionT: 0.5 })
-    expect(rig.held?.visible).toBe(false)
+    expect(rig.held?.scale.x).toBeLessThan(0.01)
     applyPose(rig, { ...IDLE_POSE, action: 'throw', actionT: 0.95 })
-    expect(rig.held?.visible).toBe(true)
+    expect(rig.held?.scale.x).toBe(1)
   })
 })

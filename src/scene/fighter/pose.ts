@@ -661,15 +661,12 @@ function wobble(t: number, seed: number): number {
 }
 
 // ── 腿：两段式 IK，让脚踩在地上 ────────────────────────────────
-const THIGH = 0.44
-const SHIN = 0.42
-
 /** 给定髋→脚踝的前后（dz）、上下（dy，向下为负）距离，解出髋和膝的角度 */
-function legIK(dz: number, dy: number): [number, number] {
-  const D = Math.min(THIGH + SHIN - 0.001, Math.max(0.1, Math.hypot(dz, dy)))
-  const cosK = (THIGH * THIGH + SHIN * SHIN - D * D) / (2 * THIGH * SHIN)
+function legIK(T: number, S: number, dz: number, dy: number): [number, number] {
+  const D = Math.min(T + S - 0.001, Math.max(0.1, Math.hypot(dz, dy)))
+  const cosK = (T * T + S * S - D * D) / (2 * T * S)
   const knee = Math.PI - Math.acos(Math.max(-1, Math.min(1, cosK)))
-  const cosA = (THIGH * THIGH + D * D - SHIN * SHIN) / (2 * THIGH * D)
+  const cosA = (T * T + D * D - S * S) / (2 * T * D)
   const alpha = Math.acos(Math.max(-1, Math.min(1, cosA)))
   const beta = Math.atan2(dz, -dy)
   // 绕 X 转负角 = 大腿往前抬；膝盖正角 = 小腿往后折
@@ -687,19 +684,19 @@ const BLACK = new THREE.Color(0, 0, 0)
 
 /** 受击泛红、死者淡出 —— 改的是这个斗士独占的材质，值没变就不碰 */
 function applyTint(rig: Rig, flash: number, fade: number): void {
+  const { body, outline } = rig.materials
   if (rig.tint.flash !== flash) {
-    for (const m of rig.materials) {
-      m.emissive.copy(BLACK).lerp(FLASH, flash)
-      m.emissiveIntensity = flash * 0.55
-    }
+    body.emissive.copy(BLACK).lerp(FLASH, flash)
+    body.emissiveIntensity = flash * 0.55
     rig.tint.flash = flash
   }
   if (rig.tint.fade !== fade) {
-    for (const m of rig.materials) {
+    for (const m of [body, outline]) {
       m.transparent = fade > 0
       m.opacity = 1 - fade
       m.depthWrite = fade === 0
     }
+    outline.uniforms.uOpacity.value = 1 - fade
     rig.tint.fade = fade
   }
 }
@@ -873,13 +870,16 @@ export function applyPose(rig: Rig, s: PoseState): void {
   rig.head.rotation.set(a.headX, a.headY - a.spineY * 0.6, a.headZ - a.spineZ * 0.5, 'YXZ')
   setArm(rig.armL, a.shL, a.elL, a.wrL)
   setArm(rig.armR, a.shR, a.elR, a.wrR)
-  if (rig.held) rig.held.visible = held
+  // 整个人是一个蒙皮网格，藏起一件东西 = 把它的关节缩成一个点
+  if (rig.held) rig.held.scale.setScalar(held ? 1 : 1e-4)
 
   // 腿：脚踝目标在地面上。骨盆往前冲时后脚钉在原地，前脚跨出去
-  const hipY = rig.hipsY - a.drop - 0.04
-  const ankle = 0.06
-  const [hipL, kneeL] = legIK(a.footL - a.lunge * 0.4, ankle + a.liftL - hipY)
-  const [hipR, kneeR] = legIK(a.footR - a.lunge, ankle + a.liftR - hipY)
+  const hipY = rig.hipsY - a.drop + rig.hipOffset
+  const ankle = rig.ankle
+  const T = rig.thigh
+  const S = rig.shin
+  const [hipL, kneeL] = legIK(T, S, a.footL - a.lunge * 0.4, ankle + a.liftL - hipY)
+  const [hipR, kneeR] = legIK(T, S, a.footR - a.lunge, ankle + a.liftR - hipY)
   rig.legL.root.rotation.set(hipL, 0, a.spread)
   rig.legR.root.rotation.set(hipR, 0, -a.spread)
   rig.legL.mid.rotation.set(kneeL, 0, 0)

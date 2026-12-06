@@ -33,6 +33,8 @@ export interface FighterLook {
   phase: number
   /** 精神头 0~1：蛮族、高卢人站不住，东方人、希腊人稳如山 */
   energy: number
+  /** 阵营：我方蓝、敌方红。空 = 不分阵营（用文化布色） */
+  team?: 'blue' | 'red'
 }
 
 /** 各文化的精神头（纯表现）。没列的取 0.5 */

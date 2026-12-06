@@ -11,10 +11,10 @@ import { WEAPONS, type WeaponType } from '../data/weapons'
 import { useI18n } from '../hooks/useI18n'
 import { FighterModel } from '../scene/FighterModel'
 import { IDLE_POSE, type ActionKind, type PoseState } from '../scene/fighter/pose'
-import { PALETTE } from '../scene/palette'
 import { sampleLook } from '../scene/samples'
 import { SceneCanvas } from '../scene/SceneCanvas'
 import { sandTexture } from '../scene/textures'
+import { SILHOUETTE } from '../scene/toon'
 import { useGraphicsStore } from '../store/graphics'
 
 type Anim = 'idle' | 'walk' | 'attack' | 'hit' | 'unsteady' | 'down' | 'death'
@@ -79,12 +79,30 @@ function param(name: string): string | null {
   return new URLSearchParams(window.location.search).get(name)
 }
 
+// 剪影测试：整页只在加载时读一次（切换要刷新），材质里的全局开关跟着它
+if (param('silhouette') === '1') SILHOUETTE.value = 1
+
 type View = 'q' | 'front' | 'side'
 const VIEWS: View[] = ['q', 'front', 'side']
+/** 单人：低机位（镜头在腰高）、FOV 30 的仰拍 —— 人显得高大 */
 const SINGLE_CAM: Record<View, [number, number, number]> = {
-  q: [1.4, 1.6, 3.1],
-  front: [0, 1.5, 3.8],
-  side: [3.6, 1.5, 0.2],
+  q: [2.3, 1.0, 4.9],
+  front: [0, 1.0, 5.4],
+  side: [5.4, 1.0, 0.3],
+}
+/** 列队：选人界面式的半圆；battle = 战斗距离的 45° 俯视 */
+function lineupCam(battle: boolean): [number, number, number] {
+  // 竖屏装不下半圆，镜头退远一点
+  const narrow = window.innerWidth < window.innerHeight
+  if (battle) return narrow ? [0, 11, 11] : [0, 8.5, 8.5]
+  return narrow ? [0, 2.4, 15] : [0, 1.9, 10]
+}
+
+/** 7 个流派站成半圆，都朝着镜头 */
+function arcSpot(i: number, n: number): { position: [number, number, number]; rotationY: number } {
+  const a = ((i - (n - 1) / 2) / (n - 1)) * 1.9
+  const R = 4
+  return { position: [Math.sin(a) * R, 0, R * 0.55 - Math.cos(a) * R], rotationY: -a * 0.6 }
 }
 
 function Ground() {
@@ -97,7 +115,8 @@ function Ground() {
   return (
     <mesh rotation-x={-Math.PI / 2} receiveShadow>
       <circleGeometry args={[12, 48]} />
-      <meshStandardMaterial map={tex} roughness={1} color={PALETTE.sandLight} />
+      {/* 沙地降饱和，给人物让出色相；阴影的冷紫来自天光 */}
+      <meshLambertMaterial map={tex} />
     </mesh>
   )
 }
@@ -167,25 +186,30 @@ export default function WorkshopPage() {
     return t === null ? null : clamp01(Number(t))
   })
   const timeOf = (time: number) => (scrub === null ? time : scrub * CYCLE[anim])
+  // 阵营色（?team=blue|red）与剪影测试（?silhouette=1）只走地址栏，截图验收用
+  const team: 'blue' | 'red' = param('team') === 'red' ? 'red' : 'blue'
+  const silhouette = param('silhouette') === '1'
+  const battleCam = param('cam') === 'battle'
 
   const single = useMemo(
-    () => sampleLook({ seed, culture, rare, female }),
-    [seed, culture, rare, female],
+    () => ({ ...sampleLook({ seed, culture, rare, female }), team }),
+    [seed, culture, rare, female, team],
   )
   const lineup = useMemo(
     () =>
       WEAPONS.map((w, i) => ({
         weapon: w.type,
-        look: sampleLook({
-          seed: seed * 31 + i,
-          rare: RARES[(seed + i) % RARES.length].type,
-          female: (seed + i) % 4 === 0,
-        }),
+        look: {
+          ...sampleLook({
+            seed: seed * 31 + i,
+            rare: RARES[(seed + i) % RARES.length].type,
+            female: (seed + i) % 4 === 0,
+          }),
+          team,
+        },
       })),
-    [seed],
+    [seed, team],
   )
-
-  const lineupCam: [number, number, number] = [0, 3.4, 7.5]
 
   return (
     <main className="flex h-dvh flex-col bg-sand-950 text-parchment-100 lg:flex-row">
@@ -193,11 +217,13 @@ export default function WorkshopPage() {
         <SceneCanvas
           key={`${mode}-${view}`}
           quality={quality}
-          camera={mode === 'single' ? SINGLE_CAM[view] : lineupCam}
-          target={[0, mode === 'single' ? 1.0 : 0.9, 0]}
-          maxDistance={mode === 'single' ? 7 : 16}
+          silhouette={silhouette}
+          fov={mode === 'single' ? 30 : battleCam ? 40 : 35}
+          camera={mode === 'single' ? SINGLE_CAM[view] : lineupCam(battleCam)}
+          target={[0, mode === 'single' ? 1.05 : battleCam ? 0.3 : 0.95, 0]}
+          maxDistance={mode === 'single' ? 9 : 24}
         >
-          <Ground />
+          {!silhouette && <Ground />}
           {mode === 'single' ? (
             <FighterModel
               look={single}
@@ -210,8 +236,7 @@ export default function WorkshopPage() {
                 key={i}
                 look={f.look}
                 weapon={f.weapon}
-                // 两排：前排 4 个、后排 3 个，手机竖屏也装得下
-                position={i < 4 ? [(i - 1.5) * 1.25, 0, 0.7] : [(i - 5) * 1.25, 0, -0.9]}
+                {...arcSpot(i, lineup.length)}
                 poseAt={(time) => loopPose(anim, f.weapon, timeOf(time) + i * 0.23)}
               />
             ))

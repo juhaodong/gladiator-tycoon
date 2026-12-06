@@ -1,11 +1,5 @@
 export type { Manager } from './Manager'
-export type {
-  Fighter,
-  FighterStatus,
-  StrategistType,
-  Gender,
-  StoryRef,
-} from './Fighter'
+export type { Fighter, FighterStatus, StrategistType, Gender, StoryRef } from './Fighter'
 export type {
   Side,
   Pos,

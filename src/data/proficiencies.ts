@@ -23,12 +23,4 @@ export const PROF = {
 
 export type ProficiencyIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6
 
-export type ProficiencyVector = readonly [
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-]
+export type ProficiencyVector = readonly [number, number, number, number, number, number, number]
