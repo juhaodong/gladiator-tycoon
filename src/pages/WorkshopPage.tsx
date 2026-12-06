@@ -153,6 +153,12 @@ const SINGLE_CAM: Record<View, [number, number, number]> = {
 }
 const VRM_VIEW = (v: View) => v === 'vrm' || v === 'vrmface' || v === 'vrmface34'
 const VRM_FACE_Y = 1.13
+/** VRM 循环出招（?attack=1）：每招之间留一段架势 */
+const VRM_ATTACK_ON = param('attack') === '1'
+const VRM_CYCLE = 2.0
+/** 列队出招时整排转向（弧度，?ry=）：侧过身往右出手，脸还看得到 */
+const VRM_RY = Number(param('ry') ?? (VRM_ATTACK_ON ? 0.8 : 0))
+const vrmTime = (clock: number) => (typeof window.__wsTime === 'number' ? window.__wsTime : clock)
 /** 底模文件：单字母 = AvatarSample_X，其余是文件名 */
 /** 七人排：男底模穿这四个流派，其余女底模 */
 const LINEUP_MALE: VrmGear[] = ['murmillo', 'barbarian', 'hoplo', 'pugil']
@@ -362,7 +368,7 @@ export default function WorkshopPage() {
           <AutoFrame
             enabled={
               mode === 'single'
-                ? !URL_VIEW(view) && anim !== 'hero'
+                ? (!URL_VIEW(view) && anim !== 'hero') || (VRM_VIEW(view) && VRM_ATTACK_ON)
                 : battleCam || anim === 'attack'
             }
           />
@@ -375,7 +381,43 @@ export default function WorkshopPage() {
                     gear={g}
                     url={vrmUrl(LINEUP_MALE.includes(g) ? 'HairSample_Male' : 'E')}
                     team={i % 2 ? '#E8343A' : '#2F6BFF'}
-                    position={[(i - (LINEUP_GEARS.length - 1) / 2) * 0.95, 0, 0]}
+                    position={[
+                      (i - (LINEUP_GEARS.length - 1) / 2) * (VRM_ATTACK_ON ? 1.35 : 0.95),
+                      0,
+                      0,
+                    ]}
+                    rotationY={VRM_RY}
+                    attack={
+                      VRM_ATTACK_ON
+                        ? {
+                            cycle: VRM_CYCLE,
+                            offset: SYNC ? 0 : -i * 0.27,
+                            impact: i === Math.floor(LINEUP_GEARS.length / 2),
+                            time: vrmTime,
+                          }
+                        : undefined
+                    }
+                  />
+                ))}
+              </>
+            ) : param('vs') === '1' ? (
+              // 对打（手机 GIF）：两人面对面，轮流出手
+              <>
+                {LINEUP_GEARS.slice(0, 2).map((g, i) => (
+                  <VrmFighter
+                    key={g}
+                    gear={g}
+                    url={vrmUrl(LINEUP_MALE.includes(g) ? 'HairSample_Male' : 'E')}
+                    team={i ? '#E8343A' : '#2F6BFF'}
+                    position={[i ? 0.7 : -0.7, 0, i ? -0.1 : 0.1]}
+                    rotationY={i ? -Math.PI / 2 + 0.35 : Math.PI / 2 - 0.35}
+                    attack={{
+                      cycle: VRM_CYCLE,
+                      offset: -i * (VRM_CYCLE / 2),
+                      impact: true,
+                      push: i === 0,
+                      time: vrmTime,
+                    }}
                   />
                 ))}
               </>
@@ -393,6 +435,10 @@ export default function WorkshopPage() {
                 url={vrmUrl(param('base') ?? 'E')}
                 team={team === 'red' ? '#E8343A' : '#2F6BFF'}
                 gear={(param('gear') as VrmGear | null) ?? 'murmillo'}
+                rotationY={Number(param('ry') ?? 0)}
+                attack={
+                  VRM_ATTACK_ON ? { cycle: VRM_CYCLE, impact: true, time: vrmTime } : undefined
+                }
               />
             )
           ) : mode === 'single' && ANIME_VIEW(view) ? (

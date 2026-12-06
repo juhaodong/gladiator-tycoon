@@ -4,7 +4,7 @@
 // 只读 data/ 的类型，不碰 store / services / domain。
 
 import { useFrame, useThree } from '@react-three/fiber'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {
@@ -16,8 +16,10 @@ import {
   type VRMHumanBoneName,
 } from '@pixiv/three-vrm'
 
-import { buildVrmKit } from './kit'
-import { applyVrmPose, VRM_HERO, type VrmGear } from './pose'
+import { EXTRA_HEADS, LIVE_BOXES } from '../stage'
+import { buildVrmKit, type VrmKit } from './kit'
+import { applyVrmPose, vrmAttackPose, VRM_ATTACK, VRM_HERO, type VrmGear } from './pose'
+import { VrmAttackFx } from './VrmFx'
 
 /** 藏掉的现代服装（材质名里带这些字的网格） */
 const HIDE = ['Tops_', 'Bottoms_', 'Shoes_', 'Onepice_', 'Accessory_']
@@ -175,6 +177,18 @@ export interface VrmFighterProps {
   rotationY?: number
   expression?: Partial<Record<string, number>>
   gear?: VrmGear
+  /**
+   * 循环出招（工坊用）：每 cycle 秒出一招，offset 错开几个人；impact = 这个人的命中管冲击帧和推镜。
+   * 时间读 time()（秒）：工坊逐帧截图时钉在 window.__wsTime。
+   */
+  attack?: {
+    cycle: number
+    offset?: number
+    impact?: boolean
+    /** 推镜（同屏只能一个人管） */
+    push?: boolean
+    time: (clock: number) => number
+  }
 }
 
 export function VrmFighter({
@@ -184,8 +198,11 @@ export function VrmFighter({
   rotationY = 0,
   expression,
   gear = 'murmillo',
+  attack,
 }: VrmFighterProps) {
   const [vrm, setVrm] = useState<VRM | null>(null)
+  const [kit, setKit] = useState<VrmKit | null>(null)
+  const tRef = useRef<number | null>(null)
   // 冷峻：女 angry 0.3 + 眯眼；男只压眉、眯眼、闭嘴、嘴角略下压（整脸 angry 会咧嘴）
   const face =
     expression ??
@@ -207,6 +224,8 @@ export function VrmFighter({
         buildVrmKit(v, team, gear, VRM_HERO[gear], { female: !url.includes('Male') })
         v.scene.userData.kit = true
       }
+      v.scene.userData.fighter = true
+      setKit((v.scene.userData.vrmKit as VrmKit | undefined) ?? null)
       ;(window as unknown as { __vrm?: VRM }).__vrm = v
       setVrm(v)
     })
@@ -214,18 +233,89 @@ export function VrmFighter({
       live = false
     }
   }, [url, team, camera, gear])
-  useFrame((_, dt) => {
+  // 出招时：拟声字躲这个人的脸；自动取景框住整招的包围盒（整招采样一遍，镜头不跟着晃）
+  useEffect(() => {
+    if (!vrm || !kit || !attack) return
+    const head = vrm.humanoid.getNormalizedBoneNode('head')!
+    EXTRA_HEADS.add(head)
+    const local = new THREE.Box3()
+    const h = vrm.humanoid
+    const pts: THREE.Vector3[] = []
+    const spec = VRM_ATTACK[gear]
+    for (let i = 0; i <= 25; i++) {
+      const pose = vrmAttackPose(gear, i / 25)
+      applyVrmPose(vrm, pose)
+      kit.update(pose)
+      vrm.scene.updateMatrixWorld(true)
+      for (const n of ['head', 'leftHand', 'rightHand', 'leftFoot', 'rightFoot', 'hips'] as const)
+        pts.push(h.getNormalizedBoneNode(n)!.getWorldPosition(new THREE.Vector3()))
+      pts.push(h.getNormalizedBoneNode('head')!.getWorldPosition(new THREE.Vector3()).setY(-1))
+      if (kit.weapon) pts.push(kit.tip(new THREE.Vector3()))
+      if (kit.weapon) {
+        const b = new THREE.Box3().setFromObject(kit.weapon)
+        pts.push(b.min, b.max)
+      }
+    }
+    // 头顶（盔缨）往上 0.3m、脚底；飞行物飞到的命中点
+    for (const p of pts) local.expandByPoint(vrm.scene.worldToLocal(p.clone()))
+    local.max.y += 0.3
+    local.min.y = Math.max(0, local.min.y)
+    if (spec.kind === 'throw' || spec.kind === 'shoot') local.max.z += 1.5
+    const fit = (box: THREE.Box3) => {
+      vrm.scene.updateMatrixWorld(true)
+      box.union(local.clone().applyMatrix4(vrm.scene.matrixWorld))
+    }
+    LIVE_BOXES.add(fit)
+    return () => {
+      EXTRA_HEADS.delete(head)
+      LIVE_BOXES.delete(fit)
+    }
+  }, [vrm, kit, attack, gear])
+  useFrame(({ clock }, dt) => {
     if (!vrm) return
-    applyVrmPose(vrm, VRM_HERO[gear])
+    let pose = VRM_HERO[gear]
+    tRef.current = null
+    if (attack && kit) {
+      const spec = VRM_ATTACK[gear]
+      const time = attack.time(clock.elapsedTime) + (attack.offset ?? 0)
+      const local = ((time % attack.cycle) + attack.cycle) % attack.cycle
+      const t = local / spec.dur
+      if (t <= 1) {
+        tRef.current = t
+        pose = vrmAttackPose(gear, t)
+      }
+    }
+    applyVrmPose(vrm, pose)
+    if (attack) kit?.update(pose)
     const em = vrm.expressionManager
     if (em) for (const [k, v] of Object.entries(face)) em.setValue(k, v ?? 0)
     vrm.update(dt)
   })
   if (!vrm) return null
   return (
-    <group position={position} rotation-y={rotationY}>
-      <primitive object={vrm.scene} />
-    </group>
+    <>
+      <group position={position} rotation-y={rotationY}>
+        <primitive object={vrm.scene} />
+      </group>
+      {attack && kit && (
+        <VrmAttackFx
+          vrm={vrm}
+          kit={kit}
+          gear={gear}
+          spec={VRM_ATTACK[gear]}
+          at={() => tRef.current}
+          poseAt={(t) => {
+            const p = vrmAttackPose(gear, t)
+            applyVrmPose(vrm, p)
+            kit.update(p)
+            vrm.scene.updateMatrixWorld(true)
+          }}
+          team={team}
+          impact={attack.impact}
+          push={attack.push ?? attack.impact}
+        />
+      )}
+    </>
   )
 }
 

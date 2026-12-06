@@ -8,7 +8,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useRef } from 'react'
 import * as THREE from 'three'
 
-import { LIVE_RIGS } from './stage'
+import { LIVE_BOXES, LIVE_RIGS } from './stage'
 
 const MARGIN = 0.1
 const v = new THREE.Vector3()
@@ -24,7 +24,7 @@ export function AutoFrame({ enabled = true }: { enabled?: boolean }) {
   const env = useRef<Env | null>(null)
   const last = useRef(0)
   useFrame(({ clock }) => {
-    if (!enabled || LIVE_RIGS.size === 0) return
+    if (!enabled || LIVE_RIGS.size + LIVE_BOXES.size === 0) return
     const { camera, controls, size } = get()
     const ctl = controls as unknown as { target: THREE.Vector3; update?: () => void } | null
     if (!ctl?.target) return
@@ -52,6 +52,7 @@ export function AutoFrame({ enabled = true }: { enabled?: boolean }) {
       r.root.getWorldPosition(v)
       box.expandByPoint(v)
     }
+    for (const f of LIVE_BOXES) f(box)
     if (box.isEmpty()) return
     // 长得快、缩得慢
     const dt = Math.min(0.1, Math.max(0, clock.elapsedTime - last.current))

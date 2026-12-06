@@ -30,6 +30,15 @@ export interface VrmPose {
   /** 手指弯曲 0..1 */
   leftGrip?: number
   rightGrip?: number
+  /**
+   * 手持物的指向（规范方向：刃尖 / 枪尖朝哪）和权重：0 = 亮相时挂上去的样子（跟着手腕），
+   * 1 = 完全按这个方向。出招时用它让剑尖、枪尖跟着招式走。
+   */
+  leftTip?: V3
+  rightTip?: V3
+  tipW?: number
+  /** 弓弦拉开程度 0..1（弦中点拉到右手） */
+  bowDraw?: number
 }
 
 /** 工坊调姿势用：?vp={json} 浅合并覆盖 */
@@ -266,15 +275,15 @@ export const VRM_HERO: Record<VrmGear, VrmPose> = {
   ),
   barbarian: withHands(
     MURMILLO_HERO,
-    // 左手握拳在前；右手把大剑扛在右肩上，剑身斜指身后
+    // 左手握拳在前；右拳收在右锁骨前（胸口高），大剑平扛在右肩上，剑尖朝后上方
     { to: [0.2, 1.0, 0.4], pole: [0.8, -0.6, -0.2] },
-    { to: [-0.16, 1.28, 0.1], pole: [-1.0, -0.4, 0.2] },
+    { to: [-0.16, 0.95, 0.22], pole: [-1.0, -0.6, 0.1] },
   ),
   hoplo: withHands(
     MURMILLO_HERO,
-    // 盾护在胸前；右手过肩反握长枪，枪尖朝前下方，随时刺出
+    // 盾护在胸前；右肘往外上抬，拳头在头侧，枪杆贴着头旁边、高过肩线往前平指，随时刺出
     { to: [0.2, 0.86, 0.32], pole: [1.0, -0.4, 0.0] },
-    { to: [-0.26, 1.3, 0.0], pole: [-1.0, 0.4, -0.5] },
+    { to: [-0.36, 1.42, -0.02], pole: [-1.0, 0.9, -0.3] },
   ),
   veles: withHands(
     MURMILLO_HERO,
@@ -294,5 +303,345 @@ export const VRM_HERO: Record<VrmGear, VrmPose> = {
     // 高位护架：双拳举到脸前两侧，中间留缝露出眼睛
     { to: [0.12, 1.1, 0.34], pole: [1.0, -0.9, 0.0] },
     { to: [-0.13, 1.07, 0.31], pole: [-1.0, -0.9, 0.0] },
+  ),
+}
+
+// ══ 出招（I1）══════════════════════════════════════════════════════════
+//
+// 一招 = 几个关键姿势按进度 t（0..1）插值：架势 → 蓄力（身体反向拧 20~30°、重心后坐）→ 定住 2~3 帧
+// → 出手（很快，带过前脚）→ 命中顿帧 → 再带过去一点 → 慢慢回到架势。
+// 时间只看 t，不读时钟：逐帧截图、慢放、回放都一样。
+
+export interface VrmAttack {
+  /** 一招多少秒 */
+  dur: number
+  /** 命中时刻（t） */
+  hit: number
+  /** 顿帧结束 */
+  hitstopEnd: number
+  /** 刀光 / 速度线开始采样（出手起点） */
+  strikeFrom: number
+  /** 刀光采样到这里为止（带过头的终点） */
+  strikeTo: number
+  /** 飞出去的：出手（松弦 / 脱手）时刻；之后手里那支藏起来，到 reload 再出现 */
+  release?: number
+  reload?: number
+  kind: 'slash' | 'thrust' | 'punch' | 'throw' | 'shoot'
+  keys: [number, VrmPose][]
+}
+
+const lerp = (a: number, b: number, w: number) => a + (b - a) * w
+const lerp3 = (a: V3 | undefined, b: V3 | undefined, w: number): V3 | undefined =>
+  a && b ? [lerp(a[0], b[0], w), lerp(a[1], b[1], w), lerp(a[2], b[2], w)] : (b ?? a)
+const lerpLimb = (a: Limb | undefined, b: Limb | undefined, w: number): Limb | undefined =>
+  a && b ? { to: lerp3(a.to, b.to, w)!, pole: lerp3(a.pole, b.pole, w)! } : (b ?? a)
+
+/** 两个姿势插值（缺的项按 0 / 另一边） */
+export function lerpPose(a: VrmPose, b: VrmPose, w: number): VrmPose {
+  const fk: Partial<Record<VRMHumanBoneName, V3>> = {}
+  const names = new Set([...Object.keys(a.fk ?? {}), ...Object.keys(b.fk ?? {})])
+  for (const n of names) {
+    const k = n as VRMHumanBoneName
+    fk[k] = lerp3(a.fk?.[k] ?? [0, 0, 0], b.fk?.[k] ?? [0, 0, 0], w)
+  }
+  return {
+    hipsOffset: lerp3(a.hipsOffset ?? [0, 0, 0], b.hipsOffset ?? [0, 0, 0], w),
+    fk,
+    leftHand: lerpLimb(a.leftHand, b.leftHand, w),
+    rightHand: lerpLimb(a.rightHand, b.rightHand, w),
+    leftFoot: lerpLimb(a.leftFoot, b.leftFoot, w),
+    rightFoot: lerpLimb(a.rightFoot, b.rightFoot, w),
+    leftGrip: lerp(a.leftGrip ?? 0, b.leftGrip ?? 0, w),
+    rightGrip: lerp(a.rightGrip ?? 0, b.rightGrip ?? 0, w),
+    leftTip: lerp3(a.leftTip, b.leftTip, w),
+    rightTip: lerp3(a.rightTip, b.rightTip, w),
+    tipW: lerp(a.tipW ?? 0, b.tipW ?? 0, w),
+    bowDraw: lerp(a.bowDraw ?? 0, b.bowDraw ?? 0, w),
+  }
+}
+
+const smooth = (x: number) => x * x * (3 - 2 * x)
+
+/** 出招第 t（0..1）时的姿势。段内缓动：出手段用「快出慢收」，其余平滑 */
+export function vrmAttackPose(gear: VrmGear, t: number): VrmPose {
+  const { keys } = VRM_ATTACK[gear]
+  if (t <= keys[0][0]) return keys[0][1]
+  for (let i = 1; i < keys.length; i++) {
+    const [t1, p1] = keys[i]
+    const [t0, p0] = keys[i - 1]
+    if (t <= t1) {
+      const x = (t - t0) / Math.max(1e-6, t1 - t0)
+      // 出手段（到命中为止）：一出去就很快（ease-out 三次）
+      const w = t1 === VRM_ATTACK[gear].hit ? 1 - Math.pow(1 - x, 3) : smooth(x)
+      return lerpPose(p0, p1, w)
+    }
+  }
+  return keys[keys.length - 1][1]
+}
+
+/** 身体的三个关键姿势（在亮相的低重心弓步上改） */
+const H = MURMILLO_HERO
+const BODY = {
+  stance: { hipsOffset: H.hipsOffset, fk: H.fk, leftFoot: H.leftFoot, rightFoot: H.rightFoot },
+  // 蓄力：胯和胸一起往回拧约 28°、上身后仰、重心坐到后腿
+  wind: {
+    hipsOffset: [-0.1, -0.16, -0.13] as V3,
+    fk: {
+      hips: [0.02, -0.74, -0.12],
+      spine: [0.04, 0.0, 0.06],
+      chest: [0.02, 0.06, 0.04],
+      upperChest: [0.0, 0.06, 0.02],
+      neck: [-0.08, 0.3, 0.03],
+      head: [0.0, 0.3, 0.1],
+    } as VrmPose['fk'],
+    leftFoot: H.leftFoot,
+    rightFoot: H.rightFoot,
+  },
+  // 出手：胯拧回正前、上身扑出去，前脚再跨出一步，重心压到前腿
+  strike: {
+    hipsOffset: [0.0, -0.22, 0.14] as V3,
+    fk: {
+      hips: [0.16, 0.12, -0.04],
+      spine: [0.3, 0.22, 0.04],
+      chest: [0.16, 0.2, 0.02],
+      upperChest: [0.06, 0.12, 0.0],
+      neck: [-0.3, -0.2, 0.0],
+      head: [-0.12, -0.16, 0.06],
+    } as VrmPose['fk'],
+    leftFoot: { to: [0.34, 0.1, 0.62], pole: [1.0, 0.5, 1.0] } as Limb,
+    rightFoot: { to: [-0.22, 0.09, -0.3], pole: [-0.3, 0.5, 1.0] } as Limb,
+  },
+  // 带过头：再往前送一点
+  follow: {
+    hipsOffset: [0.02, -0.23, 0.18] as V3,
+    fk: {
+      hips: [0.18, 0.24, -0.02],
+      spine: [0.34, 0.26, 0.02],
+      chest: [0.18, 0.22, 0.0],
+      upperChest: [0.06, 0.12, 0.0],
+      neck: [-0.34, -0.26, 0.0],
+      head: [-0.14, -0.2, 0.06],
+    } as VrmPose['fk'],
+    leftFoot: { to: [0.34, 0.1, 0.62], pole: [1.0, 0.5, 1.0] } as Limb,
+    rightFoot: { to: [-0.2, 0.09, -0.26], pole: [-0.3, 0.5, 1.0] } as Limb,
+  },
+}
+
+type Hands = Pick<
+  VrmPose,
+  'leftHand' | 'rightHand' | 'leftTip' | 'rightTip' | 'tipW' | 'leftGrip' | 'rightGrip' | 'bowDraw'
+>
+const L = (to: V3, pole: V3): Limb => ({ to, pole })
+
+/**
+ * 标准一招：架势 0 → 蓄力 0.36 → 定住到 0.44 → 出手命中 0.54 → 顿帧到 0.6 → 带过头 0.68 → 回架势 1。
+ * 回到架势前多停一下在「收招」位（明显回架）。
+ */
+function melee(
+  gear: VrmGear,
+  kind: VrmAttack['kind'],
+  wind: Hands,
+  strike: Hands,
+  follow: Hands,
+  dur = 0.9,
+): VrmAttack {
+  const stance = VRM_HERO[gear]
+  const s: VrmPose = { ...stance, ...BODY.stance, tipW: 0 }
+  const tipStance = { leftTip: wind.leftTip, rightTip: wind.rightTip }
+  return {
+    dur,
+    kind,
+    hit: 0.54,
+    hitstopEnd: 0.6,
+    strikeFrom: 0.455,
+    strikeTo: 0.68,
+    keys: [
+      [0, { ...s, ...tipStance }],
+      [0.36, { ...stance, ...BODY.wind, ...wind, tipW: 1 }],
+      [0.44, { ...stance, ...BODY.wind, ...wind, tipW: 1 }],
+      [0.54, { ...stance, ...BODY.strike, ...strike, tipW: 1 }],
+      [0.6, { ...stance, ...BODY.strike, ...strike, tipW: 1 }],
+      [0.68, { ...stance, ...BODY.follow, ...follow, tipW: 1 }],
+      [0.86, { ...s, ...tipStance, tipW: 0.3 }],
+      [1, { ...s, ...tipStance }],
+    ],
+  }
+}
+
+/** 投掷 / 射箭：蓄力长一点，出手（脱手 / 松弦）后人回架势，东西自己飞 */
+function ranged(
+  gear: VrmGear,
+  kind: 'throw' | 'shoot',
+  wind: Hands,
+  release: Hands,
+  dur: number,
+): VrmAttack {
+  const stance = VRM_HERO[gear]
+  const s: VrmPose = { ...stance, ...BODY.stance, tipW: 0 }
+  const tipStance = { leftTip: wind.leftTip, rightTip: wind.rightTip }
+  // 弓手身体拧得少（要瞄），投枪的照常
+  const bodyW = kind === 'shoot' ? lerpPose(s, { ...s, ...BODY.wind }, 0.4) : { ...s, ...BODY.wind }
+  const bodyS =
+    kind === 'shoot' ? lerpPose(s, { ...s, ...BODY.strike }, 0.25) : { ...s, ...BODY.strike }
+  return {
+    dur,
+    kind,
+    release: kind === 'shoot' ? 0.49 : 0.53,
+    hit: 0.62,
+    hitstopEnd: 0.68,
+    strikeFrom: 0.44,
+    strikeTo: 0.6,
+    reload: 0.92,
+    keys: [
+      [0, { ...s, ...tipStance }],
+      [0.4, { ...bodyW, ...wind, tipW: 1 }],
+      [0.48, { ...bodyW, ...wind, tipW: 1 }],
+      [0.54, { ...bodyS, ...release, tipW: 1 }],
+      [0.72, { ...bodyS, ...release, tipW: 1 }],
+      [1, { ...s, ...tipStance }],
+    ],
+  }
+}
+
+const SHIELD_PUSH = L([0.3, 1.04, 0.52], [1.0, -0.3, 0.1])
+const SHIELD_WIND = L([0.16, 0.98, 0.3], [1.0, -0.25, 0.05])
+
+export const VRM_ATTACK: Record<VrmGear, VrmAttack> = {
+  // 鱼盔：剑收到腰后，盾往外一推，剑从盾的右下侧直刺出去
+  murmillo: melee(
+    'murmillo',
+    'thrust',
+    {
+      leftHand: SHIELD_WIND,
+      rightHand: L([-0.36, 0.98, -0.3], [-1, -0.2, -0.4]),
+      rightTip: [0.05, 0.12, 1],
+    },
+    {
+      leftHand: SHIELD_PUSH,
+      rightHand: L([0.06, 0.94, 0.86], [-1, -0.4, -0.2]),
+      rightTip: [0.04, 0.02, 1],
+    },
+    {
+      leftHand: SHIELD_PUSH,
+      rightHand: L([0.08, 0.92, 0.94], [-1, -0.4, -0.2]),
+      rightTip: [0.06, -0.02, 1],
+    },
+  ),
+  // 色雷斯：弯刀举到右肩后，从右上往左下斜劈
+  thraex: melee(
+    'thraex',
+    'slash',
+    {
+      leftHand: SHIELD_WIND,
+      rightHand: L([-0.4, 1.4, -0.16], [-1, 0.5, -0.3]),
+      rightTip: [-0.35, 0.75, -0.55],
+    },
+    {
+      leftHand: SHIELD_PUSH,
+      rightHand: L([0.12, 0.98, 0.72], [-0.6, -0.8, 0.2]),
+      rightTip: [0.45, -0.35, 0.82],
+    },
+    {
+      leftHand: SHIELD_PUSH,
+      rightHand: L([0.26, 0.8, 0.6], [-0.6, -0.8, 0.2]),
+      rightTip: [0.6, -0.65, 0.45],
+    },
+  ),
+  // 蛮族：大剑举过头，剑尖垂到背后，整个人压下去当头劈
+  barbarian: melee(
+    'barbarian',
+    'slash',
+    {
+      leftHand: L([-0.04, 1.5, -0.12], [1, 0.4, 0]),
+      rightHand: L([-0.14, 1.56, -0.16], [-1, 0.4, 0]),
+      rightTip: [-0.1, 0.2, -1],
+    },
+    {
+      leftHand: L([0.06, 1.02, 0.7], [1, -0.5, 0]),
+      rightHand: L([-0.04, 1.06, 0.66], [-1, -0.5, 0]),
+      rightTip: [0.02, -0.4, 1],
+    },
+    {
+      leftHand: L([0.08, 0.82, 0.64], [1, -0.5, 0]),
+      rightHand: L([-0.02, 0.86, 0.6], [-1, -0.5, 0]),
+      rightTip: [0.02, -0.85, 0.5],
+    },
+    1.0,
+  ),
+  // 重装枪：肘往后拉、枪杆贴着头侧，盾一推，枪尖往前下方扎出去
+  hoplo: melee(
+    'hoplo',
+    'thrust',
+    {
+      leftHand: SHIELD_WIND,
+      rightHand: L([-0.44, 1.44, -0.3], [-1, 0.9, -0.3]),
+      rightTip: [0.04, -0.12, 1],
+    },
+    {
+      leftHand: SHIELD_PUSH,
+      rightHand: L([-0.12, 1.32, 0.64], [-1, 0.6, -0.2]),
+      rightTip: [0.06, -0.22, 1],
+    },
+    {
+      leftHand: SHIELD_PUSH,
+      rightHand: L([-0.08, 1.28, 0.74], [-1, 0.6, -0.2]),
+      rightTip: [0.06, -0.24, 1],
+    },
+  ),
+  // 投枪：左手前指瞄准，右手把枪拉到身后，整个人转过来甩出去
+  veles: ranged(
+    'veles',
+    'throw',
+    {
+      leftHand: L([0.3, 1.3, 0.5], [0.6, -1, -0.3]),
+      rightHand: L([-0.46, 1.36, -0.36], [-1, 0.3, -0.4]),
+      rightTip: [0.1, 0.12, 1],
+      leftGrip: 0,
+    },
+    {
+      leftHand: L([0.36, 0.96, 0.1], [0.6, -1, -0.3]),
+      rightHand: L([-0.02, 1.22, 0.6], [-1, -0.3, 0]),
+      rightTip: [0.05, 0.02, 1],
+      leftGrip: 0,
+    },
+    0.95,
+  ),
+  // 弓：左臂平举把弓推出去，右手拉弦到下巴，松弦后右手往后一甩张开
+  archer: ranged(
+    'archer',
+    'shoot',
+    {
+      leftHand: L([0.18, 1.3, 0.56], [1, -0.6, -0.3]),
+      rightHand: L([-0.1, 1.32, 0.02], [-1, 0.3, -0.6]),
+      leftTip: [0.0, 1, 0.08],
+      rightGrip: 0.6,
+      bowDraw: 1,
+    },
+    {
+      leftHand: L([0.18, 1.3, 0.58], [1, -0.6, -0.3]),
+      rightHand: L([-0.3, 1.3, -0.14], [-1, 0.3, -0.6]),
+      leftTip: [0.0, 1, 0.08],
+      rightGrip: 0,
+      bowDraw: 0,
+    },
+    1.3,
+  ),
+  // 拳斗士：右拳往回收、肩膀拧开，一记直拳打穿前脚
+  pugil: melee(
+    'pugil',
+    'punch',
+    {
+      leftHand: L([0.14, 1.12, 0.36], [1, -0.9, 0]),
+      rightHand: L([-0.22, 1.04, -0.02], [-1, -0.9, -0.2]),
+    },
+    {
+      leftHand: L([0.16, 1.08, 0.22], [1, -0.9, 0]),
+      rightHand: L([0.0, 1.16, 0.8], [-1, -0.3, 0]),
+    },
+    {
+      leftHand: L([0.16, 1.08, 0.22], [1, -0.9, 0]),
+      rightHand: L([0.02, 1.16, 0.88], [-1, -0.3, 0]),
+    },
+    0.7,
   ),
 }

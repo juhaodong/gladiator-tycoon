@@ -11,7 +11,7 @@ import * as THREE from 'three'
 import type { WeaponType } from '../data/weapons'
 import type { Rig } from './fighter/rig'
 import { STRIKE, type PoseState } from './fighter/pose'
-import { LIVE_RIGS } from './stage'
+import { EXTRA_HEADS, LIVE_RIGS } from './stage'
 import { SILHOUETTE } from './toon'
 
 /** 0~1 的确定性伪随机（同一个 i 永远同一个数） */
@@ -450,7 +450,13 @@ export function AttackFx({ rig, pose, dur, team, impact = false }: FxProps) {
 }
 
 /** Sparks 的命中点是会变的（每一招刃尖落点不同）：包一层，每帧读最新的 */
-function SparksAt({ age, at }: { age: () => number | null; at: () => [number, number, number] }) {
+export function SparksAt({
+  age,
+  at,
+}: {
+  age: () => number | null
+  at: () => [number, number, number]
+}) {
   const group = useRef<THREE.Group>(null)
   useFrame(() => {
     const g = group.current
@@ -465,7 +471,7 @@ function SparksAt({ age, at }: { age: () => number | null; at: () => [number, nu
 
 // ── 拟声字 ──────────────────────────────────────────────────────────────
 
-interface WordHandle {
+export interface WordHandle {
   age: number | null
   /** 命中点（世界坐标） */
   at: THREE.Vector3
@@ -522,6 +528,9 @@ function wordTexture(text: string, team: string): THREE.CanvasTexture {
   return t
 }
 
+/** 正显示着的字（屏幕上的中心、半高），新字要躲开 */
+const WORDS_ON = new Map<object, { c: THREE.Vector2; half: number }>()
+
 const WORD_LIFE = 0.42
 const WORD_OUT = 0.12
 /** 字高占屏高 */
@@ -529,7 +538,7 @@ const WORD_SCREEN = 0.2
 /** 字在贴图里的占比 */
 const WORD_FILL = 0.62
 
-function Onomatopoeia({
+export function Onomatopoeia({
   handle,
   text,
   team,
@@ -553,6 +562,12 @@ function Onomatopoeia({
     [text, team],
   )
   useEffect(() => () => mat.dispose(), [mat])
+  useEffect(
+    () => () => {
+      WORDS_ON.delete(handle)
+    },
+    [handle],
+  )
   // 落点只在一招里算一次（之后只做小漂移），不然字会跟着刃尖乱跳
   const placed = useRef<{ ndc: THREE.Vector2; z: number; dir: THREE.Vector2 } | null>(null)
   useFrame(({ camera, size }) => {
@@ -563,6 +578,7 @@ function Onomatopoeia({
     m.visible = a !== null && a >= 0 && a < WORD_LIFE + WORD_OUT
     if (!m.visible || a === null) {
       placed.current = null
+      WORDS_ON.delete(handle)
       return
     }
     const cam = camera as THREE.PerspectiveCamera
@@ -590,26 +606,54 @@ function Onomatopoeia({
         faces.push(new THREE.Vector2(p.x * aspect, p.y))
         faces.push(new THREE.Vector2(Math.abs(q.y - p.y) * 2.1, 0))
       }
-      for (let it = 0; it < 8; it++) {
-        let moved = false
-        for (let k = 0; k < faces.length; k += 2) {
-          const f = faces[k]
-          const fr = faces[k + 1].x
-          const d = c.clone().sub(f)
-          const need = half * 0.95 + fr
-          const len = d.length()
-          if (len < need) {
-            if (len < 1e-4) d.copy(dir)
-            c.copy(f).addScaledVector(d.normalize(), need)
-            moved = true
-          }
-        }
-        // 不出屏幕
-        const edge = half * 1.35 // 弹到 120% 时也不出画
-        c.x = THREE.MathUtils.clamp(c.x, -aspect + edge, aspect - edge)
-        c.y = THREE.MathUtils.clamp(c.y, -1 + edge, 1 - edge)
-        if (!moved) break
+      for (const hd of EXTRA_HEADS) {
+        const hp = hd.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.07, 0))
+        const top = hp.clone().add(new THREE.Vector3(0, 0.13, 0))
+        const p = hp.project(cam)
+        const q = top.project(cam)
+        if (p.z > 1) continue
+        faces.push(new THREE.Vector2(p.x * aspect, p.y))
+        faces.push(new THREE.Vector2(Math.abs(q.y - p.y) * 1.6, 0))
       }
+      // 别的正显示着的字也当障碍（同屏几个人先后出手时字不叠在一起）
+      for (const [o, w] of WORDS_ON)
+        if (o !== handle) {
+          faces.push(w.c)
+          faces.push(new THREE.Vector2(w.half * 0.95, 0))
+        }
+      const edge = half * 1.35 // 弹到 120% 时也不出画
+      const clampC = (v: THREE.Vector2) => {
+        v.x = THREE.MathUtils.clamp(v.x, -aspect + edge, aspect - edge)
+        v.y = THREE.MathUtils.clamp(v.y, -1 + edge, 1 - edge)
+        return v
+      }
+      const overlap = (v: THREE.Vector2) => {
+        let worst = 0
+        for (let k = 0; k < faces.length; k += 2)
+          worst = Math.max(worst, half * 0.95 + faces[k + 1].x - v.distanceTo(faces[k]))
+        return worst
+      }
+      // 候选：出手方向外侧，然后逐步往斜上 / 正上挪；取第一个不压脸的，都压就取压得最少的
+      const hit2 = new THREE.Vector2(hit.x * aspect, hit.y)
+      const cands: THREE.Vector2[] = [clampC(c.clone())]
+      for (const k of [1.1, 1.6, 2.1, 2.6, 3.1])
+        for (const sx of [Math.sign(dir.x) || 1, 0, -(Math.sign(dir.x) || 1)])
+          cands.push(clampC(hit2.clone().add(new THREE.Vector2(sx * half * 0.9, half * k))))
+      let best = cands[0]
+      let bestO = Infinity
+      for (const v of cands) {
+        const o = overlap(v)
+        if (o <= 0) {
+          best = v
+          break
+        }
+        if (o < bestO) {
+          bestO = o
+          best = v
+        }
+      }
+      c.copy(best)
+      WORDS_ON.set(handle, { c: c.clone(), half })
       placed.current = { ndc: new THREE.Vector2(c.x / aspect, c.y), z: hit.z, dir }
     }
     const P = placed.current
@@ -755,7 +799,7 @@ export function ImpactFrame({ age }: { age: () => number | null }) {
 
 // ── 推镜：命中后镜头往前一推（变焦 +6%），0.25 秒回来 ──
 
-function CameraPush({ age }: { age: () => number | null }) {
+export function CameraPush({ age }: { age: () => number | null }) {
   const get = useThree((s) => s.get)
   useFrame(() => {
     const cam = get().camera as THREE.PerspectiveCamera

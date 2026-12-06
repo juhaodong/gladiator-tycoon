@@ -597,28 +597,39 @@ function quiltTex(): THREE.Texture {
   return QUILT
 }
 
-/** 毛皮：棕灰底、顺毛的短笔触、下沿一圈深色 */
+/**
+ * 毛皮：二分色，根部深、梢部亮（loft 的 v：0 = 根、1 = 边缘；画布上方对应边缘）。
+ * 亮暗交界是一簇簇往上翘的毛尖剪影，再加几道顺毛的深色笔触。
+ */
 let FUR: THREE.Texture | null = null
 function furTex(): THREE.Texture {
   if (FUR) return FUR
   const [c, g] = canvas(256, 128)
-  g.fillStyle = '#8A6A4C'
+  g.fillStyle = '#5A3A26'
   g.fillRect(0, 0, 256, 128)
-  for (let i = 0; i < 600; i++) {
-    const x = (i * 97) % 256
-    const y = (i * 53) % 128
-    g.strokeStyle = i % 3 ? 'rgba(60,40,28,0.5)' : 'rgba(200,170,130,0.5)'
-    g.lineWidth = 1.5
+  // 亮色毛梢：上半截整片亮，往下伸出一簇簇尖
+  g.fillStyle = '#D8B486'
+  g.fillRect(0, 0, 256, 44)
+  for (let i = 0; i < 24; i++) {
+    const x = i * 10.67 + ((i * 37) % 5)
+    const len = 26 + ((i * 53) % 30)
+    g.beginPath()
+    g.moveTo(x - 6, 40)
+    g.quadraticCurveTo(x - 1, 40 + len * 0.6, x + 2 + ((i * 7) % 5) - 2, 40 + len)
+    g.quadraticCurveTo(x + 3, 40 + len * 0.5, x + 7, 40)
+    g.fill()
+  }
+  // 顺毛笔触（深）
+  g.strokeStyle = 'rgba(40,24,14,0.55)'
+  g.lineWidth = 2
+  for (let i = 0; i < 40; i++) {
+    const x = (i * 61) % 256
+    const y = 10 + ((i * 29) % 100)
     g.beginPath()
     g.moveTo(x, y)
-    g.lineTo(x + 2, y + 9)
+    g.quadraticCurveTo(x + 2, y + 6, x + 1, y + 14)
     g.stroke()
   }
-  const grd = g.createLinearGradient(0, 0, 0, 30)
-  grd.addColorStop(0, 'rgba(40,26,18,0.8)')
-  grd.addColorStop(1, 'rgba(40,26,18,0)')
-  g.fillStyle = grd
-  g.fillRect(0, 0, 256, 30)
   FUR = tex(c, 3)
   return FUR
 }
@@ -757,6 +768,25 @@ function javelin(L: number, arrow = false): THREE.Group {
   return g
 }
 
+const STRING_PAINT: Paint = { base: '#EFE9DC', shade: '#A49CA6' }
+
+/** 摆弓弦：nock = 弦中点要到的位置（弓的局部坐标），null = 松弦（直的） */
+function setBowString(bow: THREE.Object3D, nock: THREE.Vector3 | null) {
+  const st = bow.userData.string as {
+    top: THREE.Vector3
+    bot: THREE.Vector3
+    segs: THREE.Object3D[]
+  }
+  const mid = nock ?? st.top.clone().lerp(st.bot, 0.5)
+  for (const [i, end] of [st.top, st.bot].entries()) {
+    const seg = st.segs[i]
+    const d = end.clone().sub(mid)
+    seg.position.copy(mid).addScaledVector(d, 0.5)
+    seg.scale.set(1, d.length(), 1)
+    seg.quaternion.setFromUnitVectors(Y, d.normalize())
+  }
+}
+
 /** 反曲弓：弓臂在 YZ 平面里往 +Z（前）鼓、两头反翘，弦在后面；原点在握把 */
 function bow(): THREE.Group {
   const g = new THREE.Group()
@@ -778,8 +808,14 @@ function bow(): THREE.Group {
   const grip = part(new THREE.CylinderGeometry(0.018, 0.018, 0.1, 8), LEATHER, 1)
   grip.position.z = 0.09
   g.add(grip)
-  const string = new THREE.TubeGeometry(new THREE.LineCurve3(pts[0], pts[16]), 1, 0.002, 3)
-  g.add(part(string, { base: '#EFE9DC', shade: '#A49CA6' }, 0))
+  // 弦：上下两段细圆柱，拉弓时中点被拉到右手（每帧由 setBowString 摆）
+  const segs = [0, 1].map(() => {
+    const m = part(new THREE.CylinderGeometry(0.0025, 0.0025, 1, 4), STRING_PAINT, 0)
+    g.add(m)
+    return m
+  })
+  g.userData.string = { top: pts[16].clone(), bot: pts[0].clone(), segs }
+  setBowString(g, null)
   return g
 }
 
@@ -807,20 +843,69 @@ function glove(team: Paint): THREE.Group {
 
 const FUR_PAINT: Paint = { base: '#ffffff', shade: '#7A6A80' }
 
-/** 把 loft 出来的网格最后一圈做成锯齿：隔一个点往上一圈收 k（毛皮 / 兽皮的参差边） */
-function jag(g: THREE.BufferGeometry, sectors: number, rings: number, k: number, arc = false) {
-  const cols = arc ? sectors + 1 : sectors
+/**
+ * 毛皮的参差边：边上的点三个一簇，中间那根往外伸成毛尖（长短不一），两边往里收（深浅不一），
+ * 剪影是一撮撮的毛，不是规整的锯齿。pairs = [边上的点, 往里一圈的同列点]。
+ */
+function tuftEdge(g: THREE.BufferGeometry, pairs: [number, number][], k: number) {
   const p = g.getAttribute('position')
-  const last = rings * cols
-  const prev = (rings - 1) * cols
-  for (let j = 0; j < cols; j += 2) {
-    const a = new THREE.Vector3().fromBufferAttribute(p, last + j)
-    const b = new THREE.Vector3().fromBufferAttribute(p, prev + j)
-    a.lerp(b, k)
-    p.setXYZ(last + j, a.x, a.y, a.z)
+  const a = new THREE.Vector3()
+  const b = new THREE.Vector3()
+  const hash = (n: number) => {
+    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453
+    return x - Math.floor(x)
   }
+  pairs.forEach(([e, i], n) => {
+    a.fromBufferAttribute(p, e)
+    b.fromBufferAttribute(p, i)
+    const r = hash(n)
+    if (n % 3 === 1) a.addScaledVector(a.clone().sub(b), 0.25 + 0.55 * r)
+    else a.lerp(b, k * (0.45 + 0.55 * r))
+    p.setXYZ(e, a.x, a.y, a.z)
+  })
   p.needsUpdate = true
   g.computeVertexNormals()
+}
+
+/** loft 网格最后一圈做成毛簇（arc：弧形 loft / 球面，每圈多一列）；sides：弧的两端也做 */
+function jag(
+  g: THREE.BufferGeometry,
+  sectors: number,
+  rings: number,
+  k: number,
+  arc = false,
+  sides = false,
+) {
+  const cols = arc ? sectors + 1 : sectors
+  const pairs: [number, number][] = []
+  for (let j = 0; j < cols; j++) pairs.push([rings * cols + j, (rings - 1) * cols + j])
+  if (sides)
+    for (let i = 1; i < rings; i++) {
+      pairs.push([i * cols, i * cols + 1])
+      pairs.push([i * cols + sectors, i * cols + sectors - 1])
+    }
+  tuftEdge(g, pairs, k)
+}
+
+/** 刃尖（枪尖、箭尖、拳面）在主武器局部 +Y 上的位置 */
+const TIP_Y: Record<VrmGear, number> = {
+  murmillo: 0.46,
+  thraex: 0.44,
+  barbarian: 0.95,
+  hoplo: 1.9 * 0.6 + 0.2,
+  veles: 1.25 * 0.65 + 0.11,
+  archer: 0.62 * 0.65 + 0.04,
+  pugil: 0.1,
+}
+
+/** 挂好的装备：出招时每帧摆手持物，特效从这里读刃尖 */
+export interface VrmKit {
+  update: (pose: VrmPose) => void
+  weapon?: THREE.Object3D
+  tip: (out: THREE.Vector3) => THREE.Vector3
+  grip: (out: THREE.Vector3) => THREE.Vector3
+  /** 会飞出去的那支（箭 / 投枪） */
+  missile?: THREE.Object3D
 }
 
 type HeldMode = 'shield' | 'blade' | 'pole' | 'bow' | 'glove'
@@ -1596,26 +1681,29 @@ export function buildVrmKit(
       }
     }
     if (gear === 'barbarian') {
-      // 兽皮：一整张从左肩披到背后，下沿锯齿（剪影上是「一张皮」，不是一圈）
-      const a = UP(chest, 0.16)
-      const pelt = loft(pts, a, UP(chest, -0.2), {
+      // 左肩搭一小张兽皮：沿肩头（肩关节 → 三角肌外）做一段弧，跟着上臂走，从胸前翻过肩顶垂到背后，前后两边和外沿都是毛簇
+      const lsh = at('leftUpperArm')
+      const ha = new THREE.Vector3(lsh.x - 0.03, lsh.y - 0.01, lsh.z)
+      const hb = new THREE.Vector3(lsh.x + 0.14, lsh.y - 0.03, lsh.z)
+      const hide = loft(pts, ha, hb, {
         t0: 0,
         t1: 1,
-        rings: 5,
-        sectors: 16,
-        pad: 0.03,
-        rMax: 0.2,
-        flare: 0.3,
-        arc: Math.PI * 1.1,
-        front: new THREE.Vector3(0.8, 0, -0.6),
+        rings: 4,
+        sectors: 18,
+        pad: 0.022,
+        rMax: 0.12,
+        flare: 0.05,
+        arc: Math.PI * 1.2,
+        front: new THREE.Vector3(0, 1, 0),
       })
-      jag(pelt, 16, 5, 0.6, true)
-      attach('upperChest', part(shell(pelt, 0.01), FUR_PAINT, 1.4, furTex()), a)
-      const lsh = at('leftUpperArm')
-      const cap2 = new THREE.SphereGeometry(0.1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.1)
-      cap2.scale(1.2, 0.65, 1.1)
-      jag(cap2, 16, 8, 0.5, true)
-      attach('leftUpperArm', part(shell(cap2, 0.01), FUR_PAINT, 1.3, furTex()), UP(lsh, 0.03))
+      jag(hide, 18, 4, 0.55, true, true)
+      // 毛色二分按「离肩顶多远」走：肩顶是根（深），垂下来的边是梢（亮）
+      const huv = hide.getAttribute('uv')
+      for (let n = 0; n < huv.count; n++) {
+        const u = huv.getX(n)
+        huv.setXY(n, huv.getY(n) * 0.6, Math.abs(u * 2 - 1))
+      }
+      attach('leftUpperArm', part(shell(hide, 0.012), FUR_PAINT, 1.3, furTex()), ha)
       // 脸上的阵营色战纹：两颊各两道斜杠
       const faceZ = (x: number, y: number) => {
         let z = -1
@@ -1764,10 +1852,10 @@ export function buildVrmKit(
       obj: sword(0.95, 1.7, 0.22),
       hand: 'rightHand',
       mode: 'pole',
-      hint: [-0.7, 0.55, -0.45],
+      hint: [-0.35, 0.55, -0.75],
     })
   if (gear === 'hoplo')
-    held.push({ obj: spear(1.9), hand: 'rightHand', mode: 'pole', hint: [0.12, -0.45, 1] })
+    held.push({ obj: spear(1.9), hand: 'rightHand', mode: 'pole', hint: [0.05, -0.18, 1] })
   if (gear === 'veles')
     held.push({ obj: javelin(1.25), hand: 'rightHand', mode: 'pole', hint: [0.15, 0.3, 1] })
   if (gear === 'archer') {
@@ -1840,5 +1928,77 @@ export function buildVrmKit(
     obj.updateMatrix()
     obj.matrixWorld.copy(obj.matrix)
     bone(hand).attach(obj)
+    obj.userData.rest = { p: obj.position.clone(), q: obj.quaternion.clone() }
   }
+
+  // ── 出招时每帧摆手持物：先回到挂上去时的样子（跟着手腕），再按姿势给的指向转过去 ──
+  const bowObj = held.find((e) => e.mode === 'bow')?.obj
+  const nockObj = gear === 'archer' ? held.find((e) => e.hand === 'rightHand')?.obj : undefined
+  const fistW = (left: boolean) =>
+    wp(left ? 'leftHand' : 'rightHand').lerp(
+      wp(left ? 'leftMiddleProximal' : 'rightMiddleProximal'),
+      0.8,
+    )
+  const qa = new THREE.Quaternion()
+  const qb = new THREE.Quaternion()
+  const update = (pose: VrmPose) => {
+    vrm.scene.updateMatrixWorld(true)
+    const sq = vrm.scene.getWorldQuaternion(new THREE.Quaternion())
+    if (S < 0) sq.multiply(new THREE.Quaternion().setFromAxisAngle(Y, Math.PI))
+    const w = pose.tipW ?? 0
+    for (const { obj, hand } of held) {
+      const r = obj.userData.rest as { p: THREE.Vector3; q: THREE.Quaternion }
+      obj.position.copy(r.p)
+      obj.quaternion.copy(r.q)
+      if (w <= 0) continue
+      obj.updateMatrixWorld(true)
+      const left = hand === 'leftHand'
+      let want: THREE.Vector3 | null = null
+      if (obj === nockObj && bowObj) {
+        // 箭：从右手指向弓把
+        want = bowObj.getWorldPosition(new THREE.Vector3()).sub(fistW(false)).normalize()
+      } else {
+        const tip = left ? pose.leftTip : pose.rightTip
+        if (tip) want = new THREE.Vector3(...tip).normalize().applyQuaternion(sq)
+      }
+      if (!want) continue
+      const fist = fistW(left)
+      const pw = obj.getWorldPosition(new THREE.Vector3())
+      obj.getWorldQuaternion(qa)
+      const axis = Y.clone().applyQuaternion(qa)
+      qb.setFromUnitVectors(axis, want)
+      const turn = new THREE.Quaternion().slerp(qb, w)
+      const nq = turn.clone().multiply(qa)
+      const np = pw.sub(fist).applyQuaternion(turn).add(fist)
+      // 世界 → 骨骼局部
+      const parent = obj.parent!
+      parent.getWorldQuaternion(qa)
+      obj.quaternion.copy(qa.invert().multiply(nq))
+      obj.position.copy(parent.worldToLocal(np))
+    }
+    if (bowObj) {
+      const d = pose.bowDraw ?? 0
+      bowObj.updateMatrixWorld(true)
+      if (d > 0.01) {
+        const st = bowObj.userData.string as { top: THREE.Vector3; bot: THREE.Vector3 }
+        const mid = st.top.clone().lerp(st.bot, 0.5)
+        const nock = bowObj.worldToLocal(fistW(false))
+        setBowString(bowObj, mid.lerp(nock, d))
+      } else setBowString(bowObj, null)
+    }
+  }
+
+  // 主武器（刀光、命中点用）：刃尖在武器局部坐标里的位置
+  const main = held.find((e) => e.hand === 'rightHand') ?? held.find((e) => e.mode === 'bow')
+  const tipLocal = new THREE.Vector3(0, TIP_Y[gear], 0)
+  const kit: VrmKit = {
+    update,
+    weapon: main?.obj,
+    tip: (out: THREE.Vector3) =>
+      main ? out.copy(tipLocal).applyMatrix4(main.obj.matrixWorld) : out.set(0, 0, 0),
+    grip: (out: THREE.Vector3) => (main ? main.obj.getWorldPosition(out) : out.set(0, 0, 0)),
+    missile: gear === 'archer' || gear === 'veles' ? main?.obj : undefined,
+  }
+  vrm.scene.userData.vrmKit = kit
+  return kit
 }
