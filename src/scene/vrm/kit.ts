@@ -678,7 +678,17 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
       const t = i / N
       const y = THREE.MathUtils.lerp(armpit + 0.03, hips.y + 0.1, t)
       const ang = THREE.MathUtils.lerp(-0.75, 1.15, t)
-      path.push(surf(y, ang, 0.016))
+      path.push(surf(y, ang, 0.022))
+    }
+    // 拉普拉斯平滑几遍（两端不动），胸前那段顺着身体成一条平滑弧线，不跟着上衣边缘折角
+    for (let pass = 0; pass < 4; pass++) {
+      const prev = path.map((v) => v.clone())
+      for (let i = 2; i < path.length - 1; i++)
+        path[i]
+          .copy(prev[i - 1])
+          .add(prev[i + 1])
+          .multiplyScalar(0.25)
+          .addScaledVector(prev[i], 0.5)
     }
     const sg = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), 48, 0.012, 6)
     attach('upperChest', part(sg, LEATHER, 1), new THREE.Vector3())
@@ -732,7 +742,7 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
     const sw = (girth / n) * 1.4
     for (let i = 0; i < n; i++) {
       const ang = -Math.PI + ((i + 0.5) / n) * Math.PI * 2
-      if (Math.abs(ang) < 0.55) continue // 正前方留给阵营色前片
+      if (Math.abs(ang) < 0.46) continue // 正前方留给阵营色前片
       const p0 = surf(yTop, ang, 0.034, 0.02, 0.25)
       const strip = new THREE.Group()
       const leather = part(new THREE.BoxGeometry(sw, len, 0.006), LEATHER, 0.9)
@@ -753,7 +763,7 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
     }
     // 前片：阵营色，从腰带垂到垂片下沿，下端略收，金色滚边
     const flapL = len + 0.03
-    const flap = new THREE.PlaneGeometry(0.13, flapL, 1, 4)
+    const flap = new THREE.PlaneGeometry(0.18, flapL, 1, 4)
     const fp = flap.getAttribute('position')
     for (let i = 0; i < fp.count; i++) {
       const y = fp.getY(i)
@@ -1206,7 +1216,7 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
       const fore = fist.clone().sub(elbowW).normalize()
       const n = dirW(0.64, 0, 0.77)
       // 只去掉法线里沿前臂的那一小部分（前臂贴盾背），盾仍保持竖直、朝前外侧
-      n.sub(fore.clone().multiplyScalar(n.dot(fore) * 0.5)).normalize()
+      n.sub(fore.clone().multiplyScalar(n.dot(fore) * 0.6)).normalize()
       n.y = 0
       n.normalize()
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n)
@@ -1215,15 +1225,13 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
       const want = new THREE.Vector3(0, 1, 0).sub(n.clone().multiplyScalar(n.y)).normalize()
       const tw = new THREE.Quaternion().setFromUnitVectors(up, want)
       obj.quaternion.copy(tw.multiply(q))
-      // 手握在盾背把手上（把手略高于盾心，盾往下多垂一点，好护住躯干又不挡脸）
-      obj.position
-        .copy(fist)
-        .lerp(elbowW, 0.35)
-        .add(n.multiplyScalar(0.09))
-        .addScaledVector(want, -0.04)
+      // 拳头握在盾心后面的把手上，前臂贴在盾背后
+      obj.position.copy(fist).add(n.multiplyScalar(0.06))
     } else {
-      // 剑举在右肩后待发：剑尖朝后上方
-      const d = dirW(-0.4, 0.62, -0.68)
+      // 蓄力要劈：手腕往后扣，剑身和前臂成 90°，剑尖朝后下方
+      const foreR = fist.clone().sub(wp('rightLowerArm')).normalize()
+      const d = dirW(-0.7, -0.35, -0.6)
+      d.sub(foreR.clone().multiplyScalar(d.dot(foreR))).normalize()
       obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d)
       obj.position.copy(fist).add(d.multiplyScalar(0.06))
     }

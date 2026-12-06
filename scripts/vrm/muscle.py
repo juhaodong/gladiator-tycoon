@@ -57,6 +57,18 @@ for im in j['images']:
         v = P([(cx(80), 380), (cx(60), 425), (cx(36), 446)])
         ds.line(v, fill=110, width=int(10 * s))
         dl.line(v, fill=200, width=int(2 * s))
+    # 胸大肌下缘的硬阴影（不糊开）+ 三角肌和胸之间的分界线：让胸比肚子宽、比肚子厚
+    hard = Image.new('L', (W, H), 0)
+    dh = ImageDraw.Draw(hard)
+    for m in (1, -1):
+        cx = lambda x: 512 + m * x
+        top = [(cx(18), 292), (cx(60), 300), (cx(110), 292), (cx(150), 268), (cx(172), 238)]
+        bot = [(x, y + 16 - abs(x - 512) * 0.04) for x, y in top][::-1]
+        dh.polygon(P(top + bot), fill=255)
+        delt = P([(cx(172), 238), (cx(178), 214), (cx(176), 190), (cx(168), 168)])
+        dl.line(delt, fill=230, width=int(3 * s))
+        ds.line(delt, fill=150, width=int(14 * s))
+    hard = hard.filter(ImageFilter.GaussianBlur(1.2 * s))
     # 腹白线
     mid = P([(512, 300), (512, 404)])
     ds.line(mid, fill=90, width=int(8 * s))
@@ -67,6 +79,7 @@ for im in j['images']:
     ink = Image.new('RGB', (W, H), (120, 58, 46))
     img = Image.composite(dark, img, shade.point(lambda v: int(v * 0.5)))
     img = Image.composite(ink, img, lines.point(lambda v: int(v * 0.55)))
+    img = Image.composite(dark, img, hard.point(lambda v: int(v * 0.42)))
     out = io.BytesIO()
     img.save(out, 'JPEG', quality=90)
     im['mimeType'] = 'image/jpeg'
