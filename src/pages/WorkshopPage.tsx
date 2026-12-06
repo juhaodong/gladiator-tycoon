@@ -10,6 +10,8 @@ import { RARES, type RareType } from '../data/rares'
 import { WEAPONS, type WeaponType } from '../data/weapons'
 import { useI18n } from '../hooks/useI18n'
 import { AnimeHead } from '../scene/anime/AnimeHead'
+import { VrmFighter } from '../scene/vrm/VrmFighter'
+import { VRM_POSE_OVERRIDE } from '../scene/vrm/pose'
 import { AutoFrame } from '../scene/AutoFrame'
 import { FighterModel } from '../scene/FighterModel'
 import { HERO_OVERRIDE } from '../scene/fighter/hero'
@@ -109,7 +111,25 @@ try {
   HERO_OVERRIDE.value = {}
 }
 
-type View = 'q' | 'front' | 'side' | 'face' | 'face34' | 'hero' | 'anime' | 'anime34' | 'animeside'
+try {
+  VRM_POSE_OVERRIDE.value = param('vp') ? JSON.parse(param('vp')!) : null
+} catch {
+  VRM_POSE_OVERRIDE.value = null
+}
+
+type View =
+  | 'q'
+  | 'front'
+  | 'side'
+  | 'face'
+  | 'face34'
+  | 'hero'
+  | 'anime'
+  | 'anime34'
+  | 'animeside'
+  | 'vrm'
+  | 'vrmface'
+  | 'vrmface34'
 const VIEWS = ['q', 'front', 'side'] as const
 /** 单人：低机位（镜头在腰高）、FOV 30 的仰拍 —— 人显得高大 */
 const SINGLE_CAM: Record<View, [number, number, number]> = {
@@ -125,10 +145,19 @@ const SINGLE_CAM: Record<View, [number, number, number]> = {
   anime: [0, 1.72, 1.55],
   anime34: [0.95, 1.72, 1.25],
   animeside: [1.55, 1.72, 0.05],
+  // G1：VRM 底模（主视觉 / 脸部特写）
+  vrm: [0.95, 0.5, 3.25],
+  vrmface: [0.05, 1.15, 1.75],
+  vrmface34: [-0.95, 1.15, 1.45],
 }
+const VRM_VIEW = (v: View) => v === 'vrm' || v === 'vrmface' || v === 'vrmface34'
+const VRM_FACE_Y = 1.13
+/** 截图取景：?vcam=x,y,z&vt=目标高度 */
+const VCAM = param('vcam')?.split(',').map(Number) as [number, number, number] | undefined
+const VT = param('vt') ? Number(param('vt')) : undefined
 const ANIME_VIEW = (v: View) => v === 'anime' || v === 'anime34' || v === 'animeside'
 const FACE_VIEW = (v: View) => v === 'face' || v === 'face34' || ANIME_VIEW(v)
-const URL_VIEW = (v: View) => FACE_VIEW(v) || v === 'hero'
+const URL_VIEW = (v: View) => FACE_VIEW(v) || v === 'hero' || VRM_VIEW(v)
 /** 列队：选人界面式的半圆；battle = 战斗距离的 45° 俯视 */
 const ROW = param('row') === '1'
 /** 截图验收用：?hair=long|short|bun|braids|bald|mohawk、?beard=none|stubble|goatee|full 覆盖样本的发型胡子 */
@@ -278,32 +307,46 @@ export default function WorkshopPage() {
           key={`${mode}-${view}-${FACE_VIEW(view) ? single.height : 0}`}
           quality={quality}
           silhouette={silhouette}
-          fov={mode === 'single' ? (FACE_VIEW(view) ? 20 : 30) : battleCam ? 40 : 35}
-          camera={
+          fov={
             mode === 'single'
-              ? FACE_VIEW(view)
-                ? [SINGLE_CAM[view][0], 1.74 * single.height, SINGLE_CAM[view][2]]
-                : (SINGLE_CAM[view].map((v, i) => (i === 2 ? v * FAR + TZ : v * FAR)) as [
-                    number,
-                    number,
-                    number,
-                  ])
-              : lineupCam(battleCam)
+              ? FACE_VIEW(view) || view === 'vrmface' || view === 'vrmface34'
+                ? 20
+                : 30
+              : battleCam
+                ? 40
+                : 35
+          }
+          camera={
+            mode === 'single' && VRM_VIEW(view)
+              ? (VCAM ?? SINGLE_CAM[view])
+              : mode === 'single'
+                ? FACE_VIEW(view)
+                  ? [SINGLE_CAM[view][0], 1.74 * single.height, SINGLE_CAM[view][2]]
+                  : (SINGLE_CAM[view].map((v, i) => (i === 2 ? v * FAR + TZ : v * FAR)) as [
+                      number,
+                      number,
+                      number,
+                    ])
+                : lineupCam(battleCam)
           }
           target={[
             0,
             mode === 'single'
-              ? FACE_VIEW(view)
-                ? 1.72 * single.height
-                : view === 'hero'
-                  ? 1.2
-                  : 1.05
+              ? VRM_VIEW(view)
+                ? (VT ?? view === 'vrm')
+                  ? 0.72
+                  : VRM_FACE_Y
+                : FACE_VIEW(view)
+                  ? 1.72 * single.height
+                  : view === 'hero'
+                    ? 1.2
+                    : 1.05
               : battleCam
                 ? 0.3
                 : 0.95,
             mode === 'single' ? TZ : 0,
           ]}
-          minDistance={FACE_VIEW(view) ? 0.5 : 1.5}
+          minDistance={FACE_VIEW(view) || VRM_VIEW(view) ? 0.3 : 1.5}
           maxDistance={mode === 'single' ? 9 : 24}
         >
           {!silhouette && <Ground />}
@@ -314,7 +357,12 @@ export default function WorkshopPage() {
                 : battleCam || anim === 'attack'
             }
           />
-          {mode === 'single' && ANIME_VIEW(view) ? (
+          {mode === 'single' && VRM_VIEW(view) ? (
+            <VrmFighter
+              url={`${import.meta.env.BASE_URL}models/AvatarSample_${param('base') ?? 'E'}.vrm`}
+              team={team === 'red' ? '#E8343A' : '#2F6BFF'}
+            />
+          ) : mode === 'single' && ANIME_VIEW(view) ? (
             <AnimeHead y={1.72 * single.height} />
           ) : mode === 'single' ? (
             <FighterModel

@@ -125,6 +125,8 @@ src/
 ├── scene/          # 3D 画面（three.js + React Three Fiber）。纯表现层，只读 models/ data/ 和
 │   │               # domain 的类型；不碰 store / services / Firebase。所有模型都是代码拼的低多边形，
 │   │               # 没有外部模型或贴图文件（纹理在 textures.ts 里用 canvas 现画）。
+│   ├── vrm/        # G1 起的二次元底模：VrmFighter（加载 public/models 下的 CC0 VRM，见 CREDITS.md）、
+│   │               # kit.ts（按底模身体尺寸贴合的代码装备）、pose.ts（标准化骨骼 FK + 手脚 IK）
 │   ├── fighter/    # look.ts（Portrait + 档案 → 外观）、rig.ts（关节层级 + 零件）、
 │   │               # weapons.ts（7 种武器）、pose.ts（按进度 t 算关节角度，不读时钟）
 │   ├── SceneCanvas.tsx  # 共用画布：光照、环境反射、阴影、画质分档、触屏相机

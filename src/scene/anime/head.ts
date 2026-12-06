@@ -144,7 +144,7 @@ void main() {
 /** 太阳方向：和 SceneCanvas 的平行光一致（偏右上前） */
 const LIGHT = new THREE.Vector3(7.1, 5.7, 4.1).normalize()
 
-function toonMat(opts: {
+export function toonMat(opts: {
   base: string
   base2?: string
   shade: string
@@ -174,7 +174,7 @@ function toonMat(opts: {
   })
 }
 
-function outlineMat(ink: string, px: number): THREE.ShaderMaterial {
+export function outlineMat(ink: string, px: number): THREE.ShaderMaterial {
   const m = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     fog: true,

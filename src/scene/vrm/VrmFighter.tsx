@@ -1,0 +1,96 @@
+// G1：动漫底模（VRM）斗士。底模来自授权允许修改再分发的 VRoid 模型（见 CREDITS.md），
+// 现代服装藏掉，换上代码生成的角斗士装备；姿势直接写 VRM 的标准化人形骨骼。
+//
+// 只读 data/ 的类型，不碰 store / services / domain。
+
+import { useFrame } from '@react-three/fiber'
+import { useEffect, useState } from 'react'
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm'
+
+import { buildMurmilloKit } from './kit'
+import { applyVrmPose, MURMILLO_HERO } from './pose'
+
+/** 藏掉的现代服装（材质名里带这些字的网格） */
+const HIDE = ['Tops_', 'Bottoms_', 'Shoes_', 'Onepice_', 'Accessory_']
+
+const cache = new Map<string, Promise<VRM>>()
+function loadVrm(url: string): Promise<VRM> {
+  let p = cache.get(url)
+  if (!p) {
+    const loader = new GLTFLoader()
+    loader.register((parser) => new VRMLoaderPlugin(parser))
+    p = loader.loadAsync(url).then((gltf) => {
+      const vrm = gltf.userData.vrm as VRM
+      // VRM 0.x 面朝 −Z，转成和 1.0 一样面朝 +Z
+      VRMUtils.rotateVRM0(vrm)
+      VRMUtils.removeUnnecessaryVertices(gltf.scene)
+      VRMUtils.combineSkeletons(gltf.scene)
+      vrm.scene.traverse((o) => {
+        const m = o as THREE.Mesh
+        if (!m.isMesh) return
+        m.frustumCulled = false
+        m.castShadow = true
+        const mats = Array.isArray(m.material) ? m.material : [m.material]
+        if (
+          !new URLSearchParams(location.search).has('keep') &&
+          mats.some((x) => HIDE.some((h) => x.name.includes(h)))
+        )
+          m.visible = false
+      })
+      return vrm
+    })
+    cache.set(url, p)
+  }
+  return p
+}
+
+export interface VrmFighterProps {
+  url?: string
+  team?: string
+  position?: [number, number, number]
+  rotationY?: number
+  expression?: Partial<Record<string, number>>
+}
+
+export function VrmFighter({
+  url = `${import.meta.env.BASE_URL}models/AvatarSample_E.vrm`,
+  team = '#2F6BFF',
+  position,
+  rotationY = 0,
+  expression = { angry: 0.7 },
+}: VrmFighterProps) {
+  const [vrm, setVrm] = useState<VRM | null>(null)
+  useEffect(() => {
+    let live = true
+    loadVrm(url).then((v) => {
+      if (!live) return
+      // 装备只挂一次
+      if (!v.scene.userData.kit && !new URLSearchParams(location.search).has('nokit')) {
+        buildMurmilloKit(v, team, MURMILLO_HERO)
+        v.scene.userData.kit = true
+      }
+      ;(window as unknown as { __vrm?: VRM }).__vrm = v
+      setVrm(v)
+    })
+    return () => {
+      live = false
+    }
+  }, [url, team])
+  useFrame((_, dt) => {
+    if (!vrm) return
+    applyVrmPose(vrm, MURMILLO_HERO)
+    const em = vrm.expressionManager
+    if (em) for (const [k, v] of Object.entries(expression)) em.setValue(k, v ?? 0)
+    vrm.update(dt)
+  })
+  if (!vrm) return null
+  return (
+    <group position={position} rotation-y={rotationY}>
+      <primitive object={vrm.scene} />
+    </group>
+  )
+}
+
+export type { VRMHumanBoneName }
