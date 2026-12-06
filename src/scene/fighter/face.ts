@@ -321,14 +321,23 @@ function paintEye(g: CanvasRenderingContext2D, s: -1 | 1, p: FaceParams) {
   const flick: Pt = [(outA + (p.eye === 'winged' ? 0.2 : 0.13)) * s, cy + tilt - 0.002]
   brush(g, [[(inA - 0.03) * s, cy - 0.002], upPk, upOut, outer, flick], [5, 12, 15, 12, 0])
   if (F) {
-    // 睫毛：外眼角三笔往外上挑
-    for (let k = 0; k < 3; k++) {
-      const at = 0.62 + k * 0.1
+    // 上眼线外端拖成一撮尖睫毛：一根长的往外上挑，旁边两根短的
+    brush(
+      g,
+      [
+        [(outA - 0.04) * s, cy + tilt + 0.004],
+        [(outA + 0.08) * s, cy + tilt + 0.016],
+        [(outA + 0.2) * s, cy + tilt + 0.034],
+      ],
+      [9, 5, 0],
+    )
+    for (let k = 0; k < 2; k++) {
+      const at = 0.62 + k * 0.11
       brush(
         g,
         [
-          [at * s, cy + open * 0.9 + tilt * (0.5 + k * 0.2)],
-          [(at + 0.07) * s, cy + open * 0.9 + tilt + 0.012 + k * 0.002],
+          [at * s, cy + open * 0.9 + tilt * (0.5 + k * 0.3)],
+          [(at + 0.06) * s, cy + open * 0.9 + tilt + 0.014 + k * 0.004],
         ],
         [5, 0],
       )
@@ -345,7 +354,7 @@ function paintBrow(g: CanvasRenderingContext2D, s: -1 | 1, p: FaceParams) {
   const low = p.browLow * 0.006
   const F = p.female
   const cy = EYE_Y
-  const t = F ? 0.55 : 1
+  const t = F ? 0.45 : 1
   // 眉头压低、靠向鼻梁；眉峰在外 2/3，是一个尖角；眉尾往下收成尖
   const headB: Pt = [0.08 * s, cy + 0.024 - low]
   const headT: Pt = [0.07 * s, cy + 0.024 + 0.016 * t - low]
@@ -412,44 +421,43 @@ function farTexture(female: boolean): THREE.CanvasTexture | null {
   if (!cg) return null
   const [c, g] = cg
   for (const s of [-1, 1] as const) {
-    // 远侧脸颊：从鼻翼旁、眼下一路压到下颌，内沿是一道斜切的硬边（颧骨下沿），
-    // 边上一排排线过渡；女性收窄成颧骨下一道
-    const f = female ? 0.5 : 1
+    // 远侧：顺着颧骨下缘的一道弯月 + 下颌角的一个三角；里面是粗排线，只在最深处留一小块实墨
+    const crescent: Pt[] = [
+      [0.24 * s, 0.066],
+      [0.5 * s, 0.086],
+      [0.85 * s, 0.098],
+      [1.3 * s, 0.104],
+      [1.3 * s, 0.07],
+      [0.85 * s, 0.056],
+      [0.5 * s, 0.052],
+      [0.32 * s, 0.05],
+    ]
+    hatch(g, crescent, { gap: 0.0062, width: female ? 3 : 4, dir: -s })
     blob(
       g,
       [
-        [0.2 * s, EYE_Y - 0.03],
-        [0.42 * s, EYE_Y - 0.024],
-        [0.62 * s, EYE_Y - 0.02],
-        [1.35 * s, EYE_Y - 0.01],
-        [1.35 * s, -0.06],
-        [0.3 * s, -0.06],
-        [(0.36 - 0.06 * f) * s, 0.0],
-        [(0.3 - 0.04 * f) * s, 0.045],
+        [0.75 * s, 0.09],
+        [1.3 * s, 0.1],
+        [1.3 * s, 0.076],
+        [0.9 * s, 0.07],
       ],
       FACE_INK,
       true,
     )
-    hatch(
-      g,
-      [
-        [0.12 * s, EYE_Y - 0.03],
-        [0.22 * s, EYE_Y - 0.03],
-        [0.28 * s, 0.04],
-        [0.32 * s, -0.01],
-        [0.24 * s, -0.01],
-        [0.18 * s, 0.04],
-      ],
-      { gap: 0.0075, width: female ? 2.6 : 3.6, dir: -s },
-    )
-    // 太阳穴、眉骨外侧
+    const tri: Pt[] = [
+      [0.55 * s, -0.012],
+      [1.3 * s, 0.03],
+      [1.3 * s, -0.06],
+      [0.7 * s, -0.06],
+    ]
+    hatch(g, tri, { gap: 0.0062, width: female ? 3 : 4, dir: s })
     blob(
       g,
       [
-        [0.85 * s, 0.22],
-        [1.35 * s, 0.22],
-        [1.35 * s, EYE_Y],
-        [0.98 * s, EYE_Y + 0.01],
+        [0.95 * s, -0.01],
+        [1.3 * s, 0.01],
+        [1.3 * s, -0.06],
+        [1.0 * s, -0.06],
       ],
       FACE_INK,
       true,
@@ -664,15 +672,17 @@ export function faceTexture(p: FaceParams): FaceTextures | null {
     }
   }
 
-  // 嘴：上唇一条粗线（两头往下压，冷硬），下唇短一笔
+  // 嘴：一条有力的直线，嘴角往下压；上唇一道细线；女性涂一点暗玫瑰色
   if (F) {
     blob(
       g,
       [
-        [-0.15, 0.022],
-        [0, 0.031],
-        [0.15, 0.022],
-        [0, 0.007],
+        [-0.17, 0.018],
+        [-0.05, 0.03],
+        [0, 0.027],
+        [0.05, 0.03],
+        [0.17, 0.018],
+        [0, 0.004],
       ],
       p.lip,
     )
@@ -680,21 +690,24 @@ export function faceTexture(p: FaceParams): FaceTextures | null {
   brush(
     g,
     [
-      [-0.19, 0.015],
-      [-0.11, 0.022],
-      [0, 0.021],
-      [0.11, 0.022],
-      [0.19, 0.015],
+      [-0.27, 0.008],
+      [-0.2, 0.017],
+      [0, 0.019],
+      [0.2, 0.017],
+      [0.27, 0.008],
     ],
-    F ? [1, 4, 4, 4, 1] : [2, 7, 8, 7, 2],
+    F ? [1, 4, 5, 4, 1] : [2, 7, 8, 7, 2],
   )
   brush(
     g,
     [
-      [-0.07, 0.01],
-      [0.07, 0.01],
+      [-0.11, 0.031],
+      [-0.03, 0.034],
+      [0, 0.032],
+      [0.03, 0.034],
+      [0.11, 0.031],
     ],
-    F ? [0, 3, 0] : [0, 4, 0],
+    [0, 2, 2, 2, 0],
   )
   if (!F) {
     // 下巴的窝

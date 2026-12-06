@@ -116,8 +116,8 @@ export function kitMats(mats: Mats, look: FighterLook, teamHex: string): KitMats
     gold: mats.get(METAL.gold, 'polished'),
     padding: mats.get('#8C7A5C', 'cloth'),
     linen: mats.get('#BBA97E', 'cloth'),
-    fur: mats.get('#7A6A58', 'cloth'),
-    furTip: mats.get('#968671', 'cloth'),
+    fur: mats.get('#86684C', 'cloth'),
+    furTip: mats.get('#A3825F', 'cloth'),
     rope: mats.get('#8A7048', 'leather'),
     bone: mats.get('#D8C9A0', 'matte'),
     wood: mats.get(PALETTE.wood),
@@ -529,18 +529,63 @@ export function buildKit(ctx: KitCtx): void {
       break
     }
     case 'barbarian': {
-      // 毛皮只披在左肩（不对称）：几团大小不一的毛团挤在一侧肩上往下垂；右肩一块小金属肩甲
-      const blob = (
-        p: [number, number, number],
-        r: number,
-        sc: [number, number, number],
-        mat: THREE.Material,
-      ) => part(spine, new THREE.SphereGeometry(r, 8, 5), mat, { p, s: sc })
-      blob([-sx * 0.95, 0.44, 0.0], 0.11 * B, [1.15, 0.85, 1.15], m.fur)
-      blob([-sx * 0.5, 0.5, -0.05], 0.1 * B, [1.15, 0.8, 1.1], m.furTip)
-      blob([-sx * 1.05, 0.33, -0.02], 0.085 * B, [1.0, 1.0, 1.0], m.furTip)
-      blob([-sx * 0.4, 0.44, -0.12 * B], 0.1 * B, [1.4, 1.0, 0.7], m.fur)
-      blob([-0.05, 0.5, 0.08 * B], 0.06, [1, 0.8, 0.9], m.furTip)
+      // 毛皮只披在左肩（不对称）：一块贴着肩的毛皮底，外缘一圈往下垂的尖毛簇（锯齿剪影），暖灰褐色
+      {
+        const x0 = -sx
+        part(
+          spine,
+          hull([
+            [x0 * 1.3, 0.4, 0.1 * B],
+            [x0 * 1.3, 0.4, -0.1 * B],
+            [x0 * 1.05, 0.53, 0.0],
+            [x0 * 0.35, 0.55, 0.11 * B],
+            [x0 * 0.35, 0.55, -0.11 * B],
+            [x0 * 0.15, 0.46, 0.14 * B],
+            [x0 * 0.15, 0.46, -0.13 * B],
+            [x0 * 1.35, 0.3, 0.0],
+            [x0 * 0.7, 0.4, 0.15 * B],
+            [x0 * 0.7, 0.4, -0.15 * B],
+          ]),
+          m.fur,
+        )
+        // 外缘：从胸前绕过肩头到背后，一圈往外下方戳的毛簇
+        const rim: [number, number, number][] = [
+          [x0 * 0.15, 0.44, 0.15 * B],
+          [x0 * 0.5, 0.41, 0.16 * B],
+          [x0 * 0.9, 0.37, 0.13 * B],
+          [x0 * 1.3, 0.32, 0.06 * B],
+          [x0 * 1.38, 0.3, -0.04 * B],
+          [x0 * 1.2, 0.34, -0.12 * B],
+          [x0 * 0.8, 0.38, -0.16 * B],
+          [x0 * 0.4, 0.42, -0.15 * B],
+        ]
+        const ctr = new THREE.Vector3(x0 * 0.75, 0.52, 0)
+        rim.forEach((r, i) => {
+          const p = new THREE.Vector3(...r)
+          const out = p.clone().sub(ctr).setY(0).normalize()
+          const len = (0.075 + (i % 3) * 0.02) * B
+          const tip = p
+            .clone()
+            .addScaledVector(out, len * 0.55)
+            .add(new THREE.Vector3(0, -len, 0))
+          const side = new THREE.Vector3(-out.z, 0, out.x).multiplyScalar(0.04 * B)
+          part(
+            spine,
+            hull([
+              p.clone().add(side).toArray(),
+              p.clone().sub(side).toArray(),
+              p
+                .clone()
+                .add(new THREE.Vector3(0, 0.035, 0))
+                .addScaledVector(out, -0.03)
+                .toArray(),
+              p.clone().addScaledVector(out, 0.015).toArray(),
+              tip.toArray(),
+            ] as [number, number, number][]),
+            i % 2 ? m.furTip : m.fur,
+          )
+        })
+      }
       // 斜挎在胸前的皮带：毛皮从这里系住
       part(spine, new THREE.BoxGeometry(0.04, 0.55, 0.3 * B), m.leather, {
         p: [0.0, 0.27, 0],
