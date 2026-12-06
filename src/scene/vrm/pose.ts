@@ -193,8 +193,13 @@ export function applyVrmPose(vrm: VRM, base: VrmPose) {
         const n = h.getNormalizedBoneNode(`${sideName}${f}${seg}` as VRMHumanBoneName)
         if (n) n.quaternion.setFromEuler(e.set(0, 0, sgn * g * k * S, 'YXZ'))
       }
+    // 拇指：收到食指外侧压住（握拳，不翘）
     const th = h.getNormalizedBoneNode(`${sideName}ThumbProximal` as VRMHumanBoneName)
-    if (th) th.quaternion.setFromEuler(e.set(0, -sgn * 0.6 * g, 0, 'YXZ'))
+    if (th) th.quaternion.setFromEuler(e.set(0, -sgn * 0.75 * g, 0, 'YXZ'))
+    for (const seg of ['Intermediate', 'Distal'])
+      h.getNormalizedBoneNode(
+        `${sideName}Thumb${seg}` as VRMHumanBoneName,
+      )?.quaternion.setFromEuler(e.set(0, -sgn * 0.6 * g, 0, 'YXZ'))
   }
 }
 
@@ -214,8 +219,9 @@ export const MURMILLO_HERO: VrmPose = {
     // 头歪着、下巴微收，看镜头
     head: [0.12, 0.18, 0.16],
   },
-  leftHand: { to: [0.27, 0.8, 0.17], pole: [0.8, 1.0, -0.4] },
-  rightHand: { to: [-0.22, 1.04, 0.2], pole: [-0.8, 0.7, -0.5] },
+  // 持盾臂屈肘，前臂横在胸腹前，盾举到护住躯干；剑手握拳举到右肩后，待发
+  leftHand: { to: [0.08, 0.95, 0.26], pole: [0.9, 0.2, -0.5] },
+  rightHand: { to: [-0.3, 1.22, -0.1], pole: [-0.9, 0.8, 0.3] },
   // 承重腿伸直在身体正下方；前腿弯膝往外撇、脚尖朝外
   rightFoot: { to: [-0.12, 0.09, -0.1], pole: [-0.2, 0.5, 1.0] },
   leftFoot: { to: [0.34, 0.1, 0.2], pole: [1.0, 0.5, 0.7] },

@@ -6,7 +6,7 @@ export const scene = defineMessages({
   zh: {
     workshop: {
       title: '模型工坊',
-      subtitle: '所有 3D 模型都由代码生成。拖动旋转，双指或滚轮缩放。',
+      subtitle: '人物底模为 CC0 动漫模型，装备、场景和特效由代码生成。拖动旋转，双指或滚轮缩放。',
       single: '单人',
       lineup: '全阵容',
       culture: '文化',
@@ -42,7 +42,8 @@ export const scene = defineMessages({
   en: {
     workshop: {
       title: 'Model workshop',
-      subtitle: 'Every 3D model is generated in code. Drag to orbit, pinch or scroll to zoom.',
+      subtitle:
+        'Characters use CC0 anime base models; armour, scenery and effects are generated in code. Drag to orbit, pinch or scroll to zoom.',
       single: 'Single',
       lineup: 'Lineup',
       culture: 'Culture',
@@ -79,7 +80,7 @@ export const scene = defineMessages({
     workshop: {
       title: 'Modellwerkstatt',
       subtitle:
-        'Alle 3D-Modelle werden im Code erzeugt. Ziehen zum Drehen, Pinch oder Mausrad zum Zoomen.',
+        'Figuren nutzen CC0-Anime-Basismodelle; Rüstung, Kulisse und Effekte werden im Code erzeugt. Ziehen zum Drehen, Pinch oder Mausrad zum Zoomen.',
       single: 'Einzeln',
       lineup: 'Aufstellung',
       culture: 'Kultur',
