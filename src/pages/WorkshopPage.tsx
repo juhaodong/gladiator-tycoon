@@ -14,6 +14,7 @@ import { VrmFighter } from '../scene/vrm/VrmFighter'
 import * as THREE from 'three'
 import { Arena } from '../scene/arena/Arena'
 import { ArenaFit } from '../scene/arena/ArenaFit'
+import { BattleHarness } from './BattleHarness'
 import { cellToWorld, TEAM_BLUE, TEAM_RED } from '../scene/arena/layout'
 import { insideArena } from '../domain/combat/shape'
 import { GAME_CONSTANTS } from '../data/constants'
@@ -407,6 +408,11 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 export default function WorkshopPage() {
+  if (param('battle3d') === '1') return <BattleHarness />
+  return <Workshop />
+}
+
+function Workshop() {
   const i18n = useI18n()
   const { t } = i18n
   const quality = useGraphicsStore((s) => s.quality)

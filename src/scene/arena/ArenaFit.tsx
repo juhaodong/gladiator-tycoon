@@ -17,6 +17,7 @@ const FULL_WINDOW: FitWindow = { x: [0.1, 0.9], y: [0.1, 0.6] }
 const DUEL_WINDOW: FitWindow = { x: [0.2, 0.8], y: [0.12, 0.66] }
 
 const v = new THREE.Vector3()
+const Y = new THREE.Vector3(0, 1, 0)
 
 function corners(list: THREE.Box3[]) {
   const pts: THREE.Vector3[] = []
@@ -83,13 +84,26 @@ export function ArenaFit({
   focus,
   frame = FULL_WINDOW,
   duel = DUEL_WINDOW,
+  pitches,
+  allowed,
 }: {
   /** 全部存活斗士 */
   boxes: () => THREE.Box3[]
   /** 出招特写：攻防两人 + 推近的权重（已缓动） */
-  focus?: () => { boxes: THREE.Box3[]; w: number } | null
+  focus?: () => {
+    boxes: THREE.Box3[]
+    w: number
+    /** 镜头放在这里看这两人会不会被别人挡住；挡住就绕场地转（最多 ±30°）找一条看得清的视线 */
+    blocked?: (cam: THREE.Vector3) => boolean
+  } | null
   frame?: FitWindow
   duel?: FitWindow
+  /**
+   * 镜头被建筑挡住时换俯角：从低到高试这些俯角（弧度），第一个让 allowed(镜头位置) 成立的就用。
+   * 不给就保持镜头当前的方向。
+   */
+  pitches?: number[]
+  allowed?: (p: THREE.Vector3) => boolean
 }) {
   const get = useThree((s) => s.get)
   useFrame(() => {
@@ -99,13 +113,41 @@ export function ArenaFit({
     const ctl = controls as unknown as { target: THREE.Vector3 } | null
     if (!ctl?.target) return
     const cam = camera as THREE.PerspectiveCamera
-    const dir = cam.position.clone().sub(ctl.target).normalize()
-    const wide = solve(cam, dir, list, frame)
+    let dir = cam.position.clone().sub(ctl.target).normalize()
+    let wide = solve(cam, dir, list, frame)
+    if (pitches && allowed) {
+      // 方位角不动，俯角从低往高试
+      const az = Math.atan2(dir.x, dir.z)
+      for (const p of pitches) {
+        const d = new THREE.Vector3(
+          Math.sin(az) * Math.cos(p),
+          Math.sin(p),
+          Math.cos(az) * Math.cos(p),
+        )
+        const s = solve(cam, d, list, frame)
+        dir = d
+        wide = s
+        if (allowed(s.target.clone().addScaledVector(d, s.dist))) break
+      }
+    }
     const f = focus?.()
     if (f && f.w > 0.001) {
-      const near = solve(cam, dir, f.boxes, duel)
+      let fd = dir
+      let near = solve(cam, dir, f.boxes, duel)
+      if (f.blocked) {
+        for (const deg of [0, 12, -12, 22, -22, 30, -30]) {
+          const d = dir.clone().applyAxisAngle(Y, (deg * Math.PI) / 180)
+          const s = solve(cam, d, f.boxes, duel)
+          if (!f.blocked(s.target.clone().addScaledVector(d, s.dist))) {
+            fd = d
+            near = s
+            break
+          }
+        }
+      }
       wide.target.lerp(near.target, f.w)
       wide.dist += (near.dist - wide.dist) * f.w
+      dir = dir.clone().lerp(fd, f.w).normalize()
     }
     ctl.target.copy(wide.target)
     cam.position.copy(wide.target).addScaledVector(dir, wide.dist)

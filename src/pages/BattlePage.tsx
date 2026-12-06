@@ -7,11 +7,12 @@
 //
 // 页面不滚动，滚动只发生在纪事栏与对话框里。
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 
 import { REACTION_STYLES, getTicketPrice, moodBand } from '../data/audience'
 import { WEAPONS } from '../data/weapons'
 import { deriveVitals } from '../domain/combat'
+import { insideArena } from '../domain/combat/shape'
 import { BattleArena } from '../components/BattleArena'
 import { BattleEndModal } from '../components/BattleEndModal'
 import { FighterAvatar } from '../components/FighterAvatar'
@@ -32,6 +33,12 @@ import { matchService } from '../services'
 import { canAffordFuneral } from '../services/SaveService'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
+import { useGraphicsStore } from '../store/graphics'
+
+// 3D 沙场按需加载：three.js 和底模只在真要用时才下
+const Battle3D = lazy(() =>
+  import('../scene/battle/Battle3D').then((m) => ({ default: m.Battle3D })),
+)
 
 const EMPTY_EVENTS: readonly never[] = []
 const EMPTY_FIGHTERS: readonly FighterMark[] = []
@@ -48,6 +55,16 @@ export function BattlePage() {
   const [endModalDismissed, setEndModalDismissed] = useState(false)
   const [inspectId, setInspectId] = useState<string | null>(null)
   const [soundOn, setSoundOn] = useState(() => !isMuted())
+  const renderer = useGraphicsStore((s) => s.renderer)
+  const quality = useGraphicsStore((s) => s.quality)
+  const webgl = useGraphicsStore((s) => s.webgl)
+  const setRenderer = useGraphicsStore((s) => s.setRenderer)
+  const [portrait, setPortrait] = useState(() => window.innerHeight > window.innerWidth)
+  useEffect(() => {
+    const on = () => setPortrait(window.innerHeight > window.innerWidth)
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [])
   const i18n = useI18n()
   const { locale } = i18n
 
@@ -184,6 +201,14 @@ export function BattlePage() {
   const blue = session.fighters.filter((f) => f.side === 'blue')
   const red = session.fighters.filter((f) => f.side === 'red')
   const inspected = session.fighters.find((f) => f.id === inspectId)
+  // 3D 沙场只要位置、阵营、主武器流派、死活
+  const fighters3d = session.fighters.map((f) => ({
+    id: f.id,
+    side: f.side,
+    weapon: WEAPONS.find((w) => w.name === f.weaponName)?.type ?? ('BareHand' as const),
+    pos: f.pos,
+    alive: f.alive,
+  }))
 
   // 场地尺寸从 battle-begin 事件读 —— 它随竞技场等级变
   const begin = events.find((e) => e.type === 'battle-begin')
@@ -194,16 +219,31 @@ export function BattlePage() {
     <div className="relative h-screen w-screen overflow-hidden bg-sand-950">
       {/* ── 沙场 ─────────────────────────────── */}
       <div className="absolute inset-y-0 left-0 right-[25rem]">
-        <BattleArena
-          fighters={session.fighters}
-          events={session.visibleEvents}
-          width={gridW}
-          height={gridH}
-          activeId={session.activeFighterId}
-          attendance={battle.plan.attendance}
-          mood={currentMood}
-          cheerKey={cheerKey}
-        />
+        {renderer === '3d' ? (
+          <Suspense fallback={null}>
+            <Battle3D
+              fighters={fighters3d}
+              events={session.visibleEvents}
+              width={gridW}
+              height={gridH}
+              mood={currentMood}
+              quality={quality}
+              inside={(x, y) => insideArena(x, y, gridW, gridH)}
+              portrait={portrait}
+            />
+          </Suspense>
+        ) : (
+          <BattleArena
+            fighters={session.fighters}
+            events={session.visibleEvents}
+            width={gridW}
+            height={gridH}
+            activeId={session.activeFighterId}
+            attendance={battle.plan.attendance}
+            mood={currentMood}
+            cheerKey={cheerKey}
+          />
+        )}
       </div>
 
       {/* ── 顶部：两侧状态 ───────────────────── */}
@@ -329,6 +369,14 @@ export function BattlePage() {
           >
             {soundOn ? i18n.t('battle.soundOn') : i18n.t('battle.soundOff')}
           </Ctl>
+          {webgl && (
+            <Ctl
+              onClick={() => setRenderer(renderer === '3d' ? '2d' : '3d')}
+              title={i18n.t('battle.viewTitle')}
+            >
+              {renderer === '3d' ? i18n.t('battle.view2d') : i18n.t('battle.view3d')}
+            </Ctl>
+          )}
           <Ctl onClick={session.skipToEnd}>{i18n.t('battle.skipToEnd')}</Ctl>
           {ended && <Ctl onClick={session.reset}>{i18n.t('battle.replay')}</Ctl>}
         </div>
