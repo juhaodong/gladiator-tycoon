@@ -377,7 +377,7 @@ const SLASH: Moves = {
     elL: -0.5,
     spineY: 0.35,
     spineX: 0.05,
-    lunge: 0.32,
+    lunge: 0.45,
     drop: 0.02,
     step: 0.3,
   },
@@ -420,7 +420,7 @@ const CLEAVE: Moves = {
     spineX: 0.5,
     spineY: 0.1,
     headX: 0.1,
-    lunge: 0.38,
+    lunge: 0.52,
     drop: 0.12,
     step: 0.38,
   },
@@ -441,69 +441,77 @@ const CLEAVE: Moves = {
 
 /** 盾手：剑收到腰后 → 盾往前一顶的同时从盾侧直捅出去 */
 const SHIELD_STAB: Moves = {
+  // 蓄力：剑收到腰后，整个人拧 30° 缩到盾后面，重心压后脚
   W: {
-    shR: [0.4, 0, -0.35],
-    elR: -2.05,
+    shR: [0.7, 0, 0.35],
+    elR: -2.1,
     wrR: 0.35,
-    shL: [-0.35, 0.3, 0.1],
+    shL: [-0.45, 0.3, 0.05],
     elL: -1.3,
-    spineY: -0.35,
-    spineX: 0.2,
-    lunge: -0.06,
-    drop: 0.03,
+    spineY: -0.65,
+    spineX: 0.28,
+    lunge: -0.24,
+    drop: 0.08,
   },
+  // 出手：盾往外推开（左臂外展），剑从盾的右侧下方捅出去，不穿盾
   C: {
-    shR: [-1.55, 0.15, -0.05],
-    elR: -0.05,
-    wrR: 0.9,
-    shL: [-1.05, 0.35, 0.1],
-    elL: -0.55,
-    spineY: 0.4,
-    spineX: 0.3,
-    lunge: 0.4,
-    drop: 0.05,
+    shR: [-1.25, 0, 0.45],
+    elR: -0.1,
+    wrR: 1.05,
+    shL: [-1.0, 0.35, -0.45],
+    elL: -0.6,
+    spineY: 0.35,
+    spineX: 0.32,
+    lunge: 0.55,
+    drop: 0.08,
     step: 0.35,
   },
   O: {
-    shR: [-1.6, 0.2, -0.05],
+    shR: [-1.35, 0, 0.4],
     elR: -0.02,
-    wrR: 0.95,
-    shL: [-1.1, 0.35, 0.1],
-    elL: -0.5,
-    spineY: 0.45,
-    spineX: 0.32,
-    lunge: 0.45,
-    drop: 0.06,
+    wrR: 1.1,
+    shL: [-0.9, 0.35, -0.6],
+    elL: -0.55,
+    spineY: 0.5,
+    spineX: 0.36,
+    lunge: 0.6,
+    drop: 0.1,
     step: 0.38,
   },
 }
 
 /** 长枪：枪往后一收 → 弓步捅出，两手把枪送到最远 */
 const THRUST: Moves = {
+  // 蓄力：枪收到最后，上身往后拧 30°、后仰，重心全压在后脚
   W: {
-    shR: [0.3, 0, -0.2],
-    elR: -1.75,
-    shL: [-0.45, 0, 0.45],
-    elL: -0.95,
-    spineY: -0.55,
-    spineX: 0.05,
-    lunge: -0.14,
-    drop: 0.02,
+    shR: [0.65, 0, -0.3],
+    elR: -2.0,
+    wrR: -1.0,
+    shL: [-0.3, 0, 0.55],
+    elL: -1.2,
+    spineY: -0.8,
+    spineX: -0.18,
+    headX: 0.1,
+    lunge: -0.26,
+    drop: 0.06,
   },
+  // 出手：弓步捅出，骨盆冲过前脚
   C: {
     shR: [-1.45, 0, -0.1],
     elR: -0.25,
+    wrR: -0.35,
     shL: [-1.65, 0, 0.3],
     elL: -0.05,
-    spineY: 0.15,
-    spineX: 0.32,
-    lunge: 0.52,
-    drop: 0.08,
+    spineY: 0.2,
+    spineX: 0.38,
+    lunge: 0.68,
+    drop: 0.1,
     step: 0.5,
   },
   O: {
     shR: [-1.55, 0, -0.1],
     elR: -0.15,
+    wrR: -0.3,
     shL: [-1.7, 0, 0.28],
     elL: -0.02,
     spineY: 0.2,
@@ -564,10 +572,10 @@ const THROW: Moves = {
     wrR: 1.0,
     shL: [-1.5, -0.2, 0.2],
     elL: -0.05,
-    spineX: -0.3,
-    spineY: -0.7,
-    lunge: -0.14,
-    drop: 0.04,
+    spineX: -0.45,
+    spineY: -0.85,
+    lunge: -0.26,
+    drop: 0.06,
   },
   C: {
     // 手腕反压，抵消前臂的翻转 —— 出手前枪身一直平指前方
@@ -578,7 +586,7 @@ const THROW: Moves = {
     elL: -0.6,
     spineX: 0.4,
     spineY: 0.5,
-    lunge: 0.3,
+    lunge: 0.52,
     drop: 0.08,
     step: 0.4,
   },
@@ -617,7 +625,9 @@ export const STRIKE = {
   windup: 0.35,
   hit: 0.45,
   hitstopEnd: 0.54,
-  overshoot: 0.66,
+  overshoot: 0.64,
+  /** 回到架势（带一点回弹） */
+  settle: 0.84,
 } as const
 
 /**
@@ -639,6 +649,11 @@ interface Frame {
 }
 
 const easeIn3 = (u: number) => u * u * u
+/** 冲过终点一点再回来（收招落定） */
+const easeOutBack = (u: number) => {
+  const c = 1.9
+  return 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2)
+}
 
 const STANDARD: Frame[] = [
   { t: 0, key: 'G', ease: (u) => u },
@@ -648,7 +663,9 @@ const STANDARD: Frame[] = [
   { t: STRIKE.hit, key: 'C', ease: easeIn3 },
   { t: STRIKE.hitstopEnd, key: 'C', ease: () => 0 },
   { t: STRIKE.overshoot, key: 'O', ease: easeOut },
-  { t: 1, key: 'G', ease: easeInOut },
+  // 收招：从带过头的位置弹回架势（先冲过一点再落定），之后站稳
+  { t: STRIKE.settle, key: 'G', ease: easeOutBack },
+  { t: 1, key: 'G', ease: () => 0 },
 ]
 
 /** 拳斗士的两连击：左刺拳（快、不顿）→ 收回 → 右摆拳（走标准四段节奏） */
@@ -661,8 +678,9 @@ const COMBO: Frame[] = [
   { t: STRIKE.windup, key: HOOK.W, ease: () => 0 },
   { t: STRIKE.hit, key: HOOK.C, ease: easeIn3 },
   { t: STRIKE.hitstopEnd, key: HOOK.C, ease: () => 0 },
-  { t: STRIKE.overshoot, key: HOOK.O, ease: easeOut },
-  { t: 1, key: 'G', ease: easeInOut },
+  { t: STRIKE.overshoot, key: 'O', ease: easeOut },
+  { t: STRIKE.settle, key: 'G', ease: easeOutBack },
+  { t: 1, key: 'G', ease: () => 0 },
 ]
 
 /** 时间轴上 t 落在哪两帧之间：[前一帧, 后一帧, 缓动后的进度] */
@@ -699,6 +717,36 @@ function mirror(k: Key): Key {
 
 const EXAG = 1.2
 
+/** 带过头：过冲帧离命中帧的距离放大 1.8 倍 —— 武器明显甩过去，收招和命中一眼分得开 */
+const followCache = new WeakMap<Moves, Key>()
+function follow(m: Moves): Key {
+  const hit = followCache.get(m)
+  if (hit) return hit
+  const k = 1.8
+  const out: Key = { ...m.O }
+  const v3 = (c?: V3, o?: V3): V3 | undefined =>
+    c && o ? [c[0] + (o[0] - c[0]) * k, c[1] + (o[1] - c[1]) * k, c[2] + (o[2] - c[2]) * k] : o
+  const n = (c?: number, o?: number) => (c !== undefined && o !== undefined ? c + (o - c) * k : o)
+  out.shR = v3(m.C.shR, m.O.shR)
+  out.shL = v3(m.C.shL, m.O.shL)
+  for (const f of [
+    'elR',
+    'wrR',
+    'elL',
+    'wrL',
+    'spineX',
+    'spineY',
+    'spineZ',
+    'headX',
+    'lunge',
+    'drop',
+    'step',
+  ] as const)
+    out[f] = n(m.C[f], m.O[f])
+  followCache.set(m, out)
+  return out
+}
+
 /** 按关键帧把出手叠到姿势上 */
 function applyMove(a: Angles, moves: Moves, t: number, mirrored: boolean, frames = STANDARD): void {
   const g = {
@@ -711,7 +759,7 @@ function applyMove(a: Angles, moves: Moves, t: number, mirrored: boolean, frames
   }
   const keyOf = (k: Phase | Key): Key => {
     if (k === 'G') return {}
-    const key = typeof k === 'string' ? moves[k] : k
+    const key = k === 'O' ? follow(moves) : typeof k === 'string' ? moves[k] : k
     return mirrored ? mirror(key) : key
   }
   const [FA, FB, u] = framesAt(frames, t)

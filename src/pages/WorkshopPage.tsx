@@ -9,6 +9,7 @@ import { CULTURES } from '../data/cultures'
 import { RARES, type RareType } from '../data/rares'
 import { WEAPONS, type WeaponType } from '../data/weapons'
 import { useI18n } from '../hooks/useI18n'
+import { AutoFrame } from '../scene/AutoFrame'
 import { FighterModel } from '../scene/FighterModel'
 import { HERO_OVERRIDE } from '../scene/fighter/hero'
 import type { FighterLook } from '../scene/fighter/look'
@@ -300,6 +301,13 @@ export default function WorkshopPage() {
           maxDistance={mode === 'single' ? 9 : 24}
         >
           {!silhouette && <Ground />}
+          <AutoFrame
+            enabled={
+              mode === 'single'
+                ? !URL_VIEW(view) && anim !== 'hero'
+                : battleCam || anim === 'attack'
+            }
+          />
           {mode === 'single' ? (
             <FighterModel
               look={single}

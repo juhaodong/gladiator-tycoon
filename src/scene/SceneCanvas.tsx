@@ -90,6 +90,7 @@ export function SceneCanvas({
       {children}
       {!silhouette && <PostFX high={high} />}
       <OrbitControls
+        makeDefault
         target={target}
         enablePan={false}
         minDistance={minDistance}

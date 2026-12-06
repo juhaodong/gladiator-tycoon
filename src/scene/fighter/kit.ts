@@ -334,17 +334,20 @@ function flap(ctx: KitCtx, mat: THREE.Material, len = 0.26) {
  */
 function tails(ctx: KitCtx, len = 0.62, offset = 0) {
   const { B, waistX } = ctx.dims
-  const t = joint(ctx.rig.hips, 'ribbon', [offset, 0.05, -waistX * 0.95])
+  // 三节，每节一个弹簧关节（都叫 ribbon）：一节一节往后甩，不再像一根硬条
+  const root = joint(ctx.rig.hips, 'ribbon', [offset, 0.05, -waistX * 0.95])
   for (const s of [-1, 1]) {
-    const l = len * (s < 0 ? 1 : 0.82)
-    part(t, new THREE.BoxGeometry(0.075 * B, l, 0.012), ctx.m.cloth, {
-      p: [s * 0.045 * B, -l / 2, -0.01],
-      r: [0, 0, s * 0.06],
-    })
-    part(t, new THREE.BoxGeometry(0.078 * B, 0.02, 0.016), ctx.m.gold, {
-      p: [s * 0.045 * B + s * l * 0.06, -l + 0.03, -0.01],
-      r: [0, 0, s * 0.06],
-    })
+    const l = (len * (s < 0 ? 1 : 0.82)) / 3
+    let parent = root
+    for (let k = 0; k < 3; k++) {
+      const w = 0.075 * B * (1 - k * 0.12)
+      // 扁的四棱筒当布条（8 个面，比方盒省）
+      part(parent, new THREE.CylinderGeometry(0.7, 0.7, l, 4, 1, true), ctx.m.cloth, {
+        p: [s * 0.045 * B, -l / 2, -0.01],
+        s: [w, 1, 0.016],
+      })
+      if (k < 2) parent = joint(parent, 'ribbon', [0, -l, 0])
+    }
   }
 }
 
@@ -992,15 +995,19 @@ export function buildHelmet(head: THREE.Group, ctx: KitCtx): void {
         dome(head, m.metal, R * 1.16)
         helmetBands(ctx, head)
         for (const s of [-1, 1]) {
+          // 短而往前弯的牛角（原来的一对太大，像月牙）
           const c = new THREE.QuadraticBezierCurve3(
             new THREE.Vector3(s * 0.1, CY + 0.1, 0),
-            new THREE.Vector3(s * 0.24, CY + 0.14, 0.02),
-            new THREE.Vector3(s * 0.25, CY + 0.3, 0.05),
+            new THREE.Vector3(s * 0.17, CY + 0.13, 0.03),
+            new THREE.Vector3(s * 0.17, CY + 0.19, 0.11),
           )
-          part(head, new THREE.TubeGeometry(c, 8, 0.026, 6), m.bone)
-          part(head, new THREE.ConeGeometry(0.026, 0.07, 6), m.bone, {
-            p: [s * 0.25, CY + 0.33, 0.05],
+          part(head, new THREE.TubeGeometry(c, 6, 0.024, 6), m.bone)
+          const tip = c.getPoint(1)
+          const dir = c.getTangent(1)
+          const cone = part(head, new THREE.ConeGeometry(0.024, 0.06, 6), m.bone, {
+            p: [tip.x + dir.x * 0.03, tip.y + dir.y * 0.03, tip.z + dir.z * 0.03],
           })
+          cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir)
         }
       }
       break

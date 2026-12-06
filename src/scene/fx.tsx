@@ -11,6 +11,8 @@ import * as THREE from 'three'
 import type { WeaponType } from '../data/weapons'
 import type { Rig } from './fighter/rig'
 import { STRIKE, type PoseState } from './fighter/pose'
+import { LIVE_RIGS } from './stage'
+import { SILHOUETTE } from './toon'
 
 /** 0~1 的确定性伪随机（同一个 i 永远同一个数） */
 function rand(i: number): number {
@@ -180,13 +182,15 @@ export function Shake({
   return <group ref={ref}>{children}</group>
 }
 
-// ══ E3：出手的一整套特效 ═══════════════════════════════════════════════
+// ══ 出手的一整套特效（E4）═══════════════════════════════════════════════
 //
 //   蓄力   —— （姿势自己定住 2~3 帧）
-//   出手   —— 刀光：阵营色渐变的弧形光带、中间一道白芯；速度线：刃尖身后几道平行的细线
-//   命中   —— 反色冲击帧 1 帧 + 顿帧（姿势定住 70ms）+ 镜头往前一推；火花；
-//             拟声字（轰 / 锵 / 咚 / 嗖）从命中点斜着飞出来，0.4 秒后淡掉
-//   收招   —— 刀光拖尾跟到过冲那一截为止
+//   出手   —— 刀光：宽月牙，最宽处约人高 1/3，外缘阵营色、内芯白，边缘利落；
+//             速度线：刃尖身后 10 道墨色尖刺
+//   命中   —— 冲击帧：白底 + 所有人压成墨色剪影 + 放射集中线（1 帧），下一帧恢复；
+//             顿帧（姿势定住约 70ms）+ 推镜；火花；
+//             拟声字（轰 / 锵 / 咚 / 嗖）：屏高 1/5，放在命中点外侧、朝出手方向，躲开所有人的脸
+//   收招   —— 刀光 3~4 帧内收掉
 //
 // 时间全部按姿势的进度 actionT × 招式时长 dur 算，不读墙钟：逐帧截图、慢放、回放都一样。
 
@@ -201,11 +205,13 @@ const ONOMATOPOEIA: Record<WeaponType, string> = {
   Arrow: '嗖',
 }
 
-const RIBBON_N = 16
-const RIBBON_LIFE = 0.14
-const SPEED_N = 7
+const INK = new THREE.Color('#1A1420')
+const TRAIL_MAX = 24
+const SMOOTH = 28
+const RIBBON_FADE = 0.06
+const SPEED_N = 10
 
-const RIBBON_VERT = /* glsl */ `
+const COL_VERT = /* glsl */ `
 attribute vec4 aCol;
 varying vec4 vCol;
 void main() {
@@ -213,12 +219,21 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `
-const RIBBON_FRAG = /* glsl */ `
+const COL_FRAG = /* glsl */ `
 varying vec4 vCol;
 void main() {
   gl_FragColor = vCol;
 }
 `
+function colMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: COL_VERT,
+    fragmentShader: COL_FRAG,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  })
+}
 
 interface FxProps {
   rig: Rig
@@ -226,14 +241,13 @@ interface FxProps {
   /** 整个招式多少秒（actionT 0→1 的实际时长） */
   dur: number
   team: string
-  /** 这个斗士的命中要不要触发全屏冲击帧和推镜（同屏好几个人时只让一个人管） */
+  /** 这个斗士的命中要不要触发冲击帧和推镜（同屏好几个人时只让一个人管） */
   impact?: boolean
 }
 
 /** 命中点：刃的中段（弓 = 弓身） */
 function strikePoint(rig: Rig, out: THREE.Vector3): THREE.Vector3 {
   rig.root.updateMatrixWorld(true)
-  // 刃的中段（长兵器的尖常常甩出画面；字和火花要落在看得见的地方）
   if (rig.tip) {
     const grip = new THREE.Vector3().setFromMatrixPosition(rig.tip.parent!.matrixWorld)
     return out.setFromMatrixPosition(rig.tip.matrixWorld).lerp(grip, 0.45)
@@ -242,51 +256,56 @@ function strikePoint(rig: Rig, out: THREE.Vector3): THREE.Vector3 {
   return out.setFromMatrixPosition(rig.armR.end.matrixWorld)
 }
 
+interface Sample {
+  t: number
+  tip: THREE.Vector3
+  /** 刃的方向（握把 → 刃尖），单位向量 */
+  dir: THREE.Vector3
+}
+
 export function AttackFx({ rig, pose, dur, team, impact = false }: FxProps) {
   const teamCol = useMemo(() => new THREE.Color(team), [team])
-  // ── 刀光带：每个历史采样 3 个顶点（握把侧 → 中间 → 刃尖） ──
+  // ── 月牙刀光：沿轨迹 SMOOTH 个截面，每个截面 4 个顶点（外缘 → 白芯 → 白芯 → 内缘） ──
   const ribbon = useMemo(() => {
     const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(RIBBON_N * 3 * 3), 3))
-    g.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(RIBBON_N * 3 * 4), 4))
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SMOOTH * 4 * 3), 3))
+    g.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(SMOOTH * 4 * 4), 4))
     const idx: number[] = []
-    for (let i = 0; i < RIBBON_N - 1; i++) {
-      for (let j = 0; j < 2; j++) {
-        const a = i * 3 + j
-        idx.push(a, a + 1, a + 3, a + 1, a + 4, a + 3)
+    for (let i = 0; i < SMOOTH - 1; i++) {
+      for (let j = 0; j < 3; j++) {
+        const a = i * 4 + j
+        idx.push(a, a + 1, a + 4, a + 1, a + 5, a + 4)
       }
     }
     g.setIndex(idx)
     return g
   }, [])
-  const ribbonMat = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        vertexShader: RIBBON_VERT,
-        fragmentShader: RIBBON_FRAG,
-        transparent: true,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      }),
-    [],
-  )
-  // ── 速度线：刃尖身后的几道平行细线 ──
   const speed = useMemo(() => {
     const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPEED_N * 2 * 3), 3))
-    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(SPEED_N * 2 * 3), 3))
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPEED_N * 3 * 3), 3))
+    g.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(SPEED_N * 3 * 4), 4))
     return g
   }, [])
-  const hist = useRef<{ t: number; base: THREE.Vector3; tip: THREE.Vector3 }[]>([])
+  const ribbonMat = useMemo(() => colMaterial(), [])
+  const speedMat = useMemo(() => colMaterial(), [])
+  useEffect(
+    () => () => {
+      ribbonMat.dispose()
+      speedMat.dispose()
+      ribbon.dispose()
+      speed.dispose()
+    },
+    [ribbonMat, speedMat, ribbon, speed],
+  )
+  const hist = useRef<Sample[]>([])
   const hitPos = useRef(new THREE.Vector3())
   const ribbonRef = useRef<THREE.Mesh>(null)
-  const speedRef = useRef<THREE.LineSegments>(null)
+  const speedRef = useRef<THREE.Mesh>(null)
   const sparkAge = useRef<number | null>(null)
   const sparkAt = useRef<[number, number, number]>([0, 0, 0])
-  const word = useRef<OnomatopoeiaHandle>({ age: null, at: new THREE.Vector3() })
-  const chest = useMemo(() => new THREE.Vector3(), [])
+  const word = useRef<WordHandle>({ age: null, at: new THREE.Vector3(), from: new THREE.Vector3() })
 
-  useFrame(() => {
+  useFrame(({ camera }) => {
     const s = pose()
     const rm = ribbonRef.current
     const sm = speedRef.current
@@ -296,49 +315,63 @@ export function AttackFx({ rig, pose, dur, team, impact = false }: FxProps) {
     const tSec = at * dur
     const h = hist.current
     if (h.length && (tSec < h[h.length - 1].t || !acting)) h.length = 0
+    const H = rig.root.scale.y * 1.85 // 人高（米）
 
-    // 刀光：出手 → 过冲（弓 / 投枪不画刀光，只有拟声字和火花）
+    // 采样刃尖：蓄力结束 → 带过头
     const slashes = rig.weapon !== 'Arrow' && rig.weapon !== 'Spire'
     const on = acting && slashes && at >= STRIKE.windup - 0.01 && at <= STRIKE.overshoot
     if (on && rig.tip) {
       rig.root.updateMatrixWorld(true)
-      const tipW = new THREE.Vector3().setFromMatrixPosition(rig.tip.matrixWorld)
+      const tip = new THREE.Vector3().setFromMatrixPosition(rig.tip.matrixWorld)
       const grip = new THREE.Vector3().setFromMatrixPosition(rig.tip.parent!.matrixWorld)
-      const base = grip.lerp(tipW, rig.weapon === 'BareHand' ? 0.0 : 0.5)
-      if (!h.length || tSec > h[h.length - 1].t + 1e-4) h.push({ t: tSec, base, tip: tipW })
+      const dir = tip.clone().sub(grip).normalize()
+      if (!h.length || tSec > h[h.length - 1].t + 1e-4) h.push({ t: tSec, tip, dir })
+      while (h.length > TRAIL_MAX) h.shift()
     }
-    // 顿帧里拖尾不消失（时间停了）；之后按真实年龄淡掉
     const frozen = at >= STRIKE.hit && at <= STRIKE.hitstopEnd
-    const life = RIBBON_LIFE + (frozen ? 1 : 0)
-    while (h.length && (tSec - h[0].t > life || h.length > RIBBON_N)) h.shift()
-
-    rm.visible = h.length >= 2
-    if (rm.visible) {
+    // 最后一个采样之后 RIBBON_FADE 秒（约 3~4 帧）收掉；顿帧里不算时间
+    const lastT = h.length ? h[h.length - 1].t : 0
+    const since = frozen ? 0 : tSec - lastT
+    const alive = h.length >= 2 && since < RIBBON_FADE
+    rm.visible = alive
+    if (alive) {
+      const fade = 1 - since / RIBBON_FADE
+      const curve = new THREE.CatmullRomCurve3(h.map((e) => e.tip))
       const pos = rm.geometry.attributes.position as THREE.BufferAttribute
       const col = rm.geometry.attributes.aCol as THREE.BufferAttribute
-      const mid = new THREE.Vector3()
-      for (let i = 0; i < RIBBON_N; i++) {
-        const e = h[Math.min(i, h.length - 1)]
-        const ageK = frozen ? 1 - (i / Math.max(1, h.length)) * 0.0 : 1 - (tSec - e.t) / RIBBON_LIFE
-        // 越老越透明，尾巴最细
-        const k = Math.max(0, Math.min(1, ageK)) * (i < h.length ? 1 : 0)
-        const along = i / Math.max(1, h.length - 1)
-        mid.copy(e.base).lerp(e.tip, 0.72)
-        const base = e.base.clone().lerp(e.tip, 0.55 * (1 - along))
-        pos.setXYZ(i * 3, base.x, base.y, base.z)
-        pos.setXYZ(i * 3 + 1, mid.x, mid.y, mid.z)
-        pos.setXYZ(i * 3 + 2, e.tip.x, e.tip.y, e.tip.z)
-        const a = k * (0.25 + 0.75 * along)
-        col.setXYZW(i * 3, teamCol.r, teamCol.g, teamCol.b, 0)
-        col.setXYZW(i * 3 + 1, teamCol.r * 1.1, teamCol.g * 1.1, teamCol.b * 1.1, a * 0.85)
-        col.setXYZW(i * 3 + 2, 1, 1, 1, a)
+      // 拳头没有刃：刀光窄成一道拳风，不然一整片白会糊住自己的脸
+      const W = rig.weapon === 'BareHand' ? H / 12 : H / 3
+      const p = new THREE.Vector3()
+      const d = new THREE.Vector3()
+      for (let i = 0; i < SMOOTH; i++) {
+        const u = i / (SMOOTH - 1)
+        curve.getPoint(u, p)
+        // 刃的方向在相邻两个采样之间插值
+        const f = u * (h.length - 1)
+        const i0 = Math.floor(f)
+        const i1 = Math.min(h.length - 1, i0 + 1)
+        d.copy(h[i0].dir)
+          .lerp(h[i1].dir, f - i0)
+          .normalize()
+        // 月牙：两头尖、偏新的一头最宽
+        const w = W * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.75)), 0.9)
+        const outer = p.clone().addScaledVector(d, 0.04)
+        const core1 = p.clone().addScaledVector(d, -w * 0.22)
+        const core2 = p.clone().addScaledVector(d, -w * 0.62)
+        const inner = p.clone().addScaledVector(d, -w)
+        const pts = [outer, core1, core2, inner]
+        for (let j = 0; j < 4; j++) pos.setXYZ(i * 4 + j, pts[j].x, pts[j].y, pts[j].z)
+        const a = fade * (u < 0.08 ? u / 0.08 : 1)
+        col.setXYZW(i * 4, teamCol.r, teamCol.g, teamCol.b, a)
+        col.setXYZW(i * 4 + 1, 1, 1, 1, a)
+        col.setXYZW(i * 4 + 2, 1, 1, 1, a)
+        col.setXYZW(i * 4 + 3, teamCol.r, teamCol.g, teamCol.b, a * 0.9)
       }
       pos.needsUpdate = true
       col.needsUpdate = true
-      rm.geometry.setDrawRange(0, (h.length - 1) * 12)
     }
 
-    // 速度线：出手那一段（蓄力结束 → 命中），沿刃尖最近的运动方向往后拉
+    // 速度线：出手那一段，刃尖身后 10 道墨色尖刺（头粗尾尖），沿最近的运动方向往后拉
     const fast = acting && at >= STRIKE.windup && at < STRIKE.hitstopEnd && h.length >= 2
     sm.visible = fast
     if (fast) {
@@ -348,26 +381,30 @@ export function AttackFx({ rig, pose, dur, team, impact = false }: FxProps) {
       const len = dir.length()
       if (len > 1e-4) {
         dir.divideScalar(len)
-        const side = new THREE.Vector3(0, 1, 0).cross(dir)
-        if (side.lengthSq() < 1e-4) side.set(1, 0, 0)
-        side.normalize()
+        const view = camera.position.clone().sub(last.tip).normalize()
+        const side = dir.clone().cross(view).normalize()
         const up = dir.clone().cross(side).normalize()
         const pos = sm.geometry.attributes.position as THREE.BufferAttribute
-        const col = sm.geometry.attributes.color as THREE.BufferAttribute
+        const col = sm.geometry.attributes.aCol as THREE.BufferAttribute
         for (let i = 0; i < SPEED_N; i++) {
           const o = side
             .clone()
-            .multiplyScalar((rand(i + 3) - 0.5) * 0.7)
-            .addScaledVector(up, (rand(i + 17) - 0.5) * 0.7)
+            .multiplyScalar((rand(i + 3) - 0.5) * H * 0.55)
+            .addScaledVector(up, (rand(i + 17) - 0.5) * H * 0.2)
           const head = last.tip
             .clone()
             .add(o)
-            .addScaledVector(dir, -0.1 - rand(i + 5) * 0.2)
-          const tail = head.clone().addScaledVector(dir, -(0.5 + rand(i + 9) * 0.6))
-          pos.setXYZ(i * 2, head.x, head.y, head.z)
-          pos.setXYZ(i * 2 + 1, tail.x, tail.y, tail.z)
-          col.setXYZ(i * 2, 1, 1, 1)
-          col.setXYZ(i * 2 + 1, 0, 0, 0)
+            .addScaledVector(dir, -0.08 - rand(i + 5) * 0.25)
+          const tail = head.clone().addScaledVector(dir, -(0.6 + rand(i + 9) * 0.7) * H * 0.5)
+          const w = H * (0.008 + rand(i + 21) * 0.008)
+          const a = head.clone().addScaledVector(side, w)
+          const b = head.clone().addScaledVector(side, -w)
+          pos.setXYZ(i * 3, a.x, a.y, a.z)
+          pos.setXYZ(i * 3 + 1, b.x, b.y, b.z)
+          pos.setXYZ(i * 3 + 2, tail.x, tail.y, tail.z)
+          col.setXYZW(i * 3, INK.r, INK.g, INK.b, 0.9)
+          col.setXYZW(i * 3 + 1, INK.r, INK.g, INK.b, 0.9)
+          col.setXYZW(i * 3 + 2, INK.r, INK.g, INK.b, 0.0)
         }
         pos.needsUpdate = true
         col.needsUpdate = true
@@ -382,9 +419,8 @@ export function AttackFx({ rig, pose, dur, team, impact = false }: FxProps) {
     sparkAge.current = hitAge
     sparkAt.current = hitPos.current.toArray() as [number, number, number]
     word.current.age = hitAge
-    // 字贴着出手的人飞：从胸口往命中点方向最多 0.7 米（长兵器的尖常常在画面外）
-    rig.spine.getWorldPosition(chest)
-    word.current.at.copy(hitPos.current).sub(chest).clampLength(0, 0.7).add(chest)
+    word.current.at.copy(hitPos.current)
+    rig.spine.getWorldPosition(word.current.from)
   })
 
   return (
@@ -396,18 +432,17 @@ export function AttackFx({ rig, pose, dur, team, impact = false }: FxProps) {
         frustumCulled={false}
         renderOrder={6}
       />
-      <lineSegments ref={speedRef} geometry={speed} frustumCulled={false} renderOrder={6}>
-        <lineBasicMaterial
-          vertexColors
-          transparent
-          depthWrite={false}
-          blending={THREE.AdditiveBlending}
-        />
-      </lineSegments>
+      <mesh
+        ref={speedRef}
+        geometry={speed}
+        material={speedMat}
+        frustumCulled={false}
+        renderOrder={6}
+      />
       {rig.weapon !== 'Arrow' && rig.weapon !== 'Spire' && (
         <SparksAt age={() => sparkAge.current} at={() => sparkAt.current} />
       )}
-      <Onomatopoeia handle={word} text={ONOMATOPOEIA[rig.weapon]} team={team} seed={rig.phase} />
+      <Onomatopoeia handle={word} text={ONOMATOPOEIA[rig.weapon]} team={team} />
       {impact && <ImpactFrame age={() => word.current.age} />}
       {impact && <CameraPush age={() => word.current.age} />}
     </>
@@ -428,172 +463,290 @@ function SparksAt({ age, at }: { age: () => number | null; at: () => [number, nu
   )
 }
 
-// ── 拟声字：粗墨边、斜着、带一层「挤出」厚度，从命中点往外上方飞，0.4 秒后淡掉 ──
+// ── 拟声字 ──────────────────────────────────────────────────────────────
 
-interface OnomatopoeiaHandle {
+interface WordHandle {
   age: number | null
+  /** 命中点（世界坐标） */
   at: THREE.Vector3
+  /** 出手的人的胸口：命中点在它的哪一侧，字就往哪一侧放 */
+  from: THREE.Vector3
 }
 
 const wordTex = new Map<string, THREE.CanvasTexture>()
-/** 一个字的贴图：最外一圈黑墨、一圈阵营色、里面亮黄到白的竖向渐变；字是原创描法，不仿任何作品 */
-function wordTexture(text: string, team: string, layer: 'face' | 'side'): THREE.CanvasTexture {
-  const key = `${text}|${team}|${layer}`
+/**
+ * 一个字的贴图：错位的墨色投影 → 墨色粗描边 → 白描边 → 亮黄到橙的竖向渐变 + 一道斜高光。
+ * 字形用系统黑体最粗一档，描法是原创的，不仿任何作品。字占贴图约 62%。
+ */
+function wordTexture(text: string, team: string): THREE.CanvasTexture {
+  const key = `${text}|${team}`
   const hit = wordTex.get(key)
   if (hit) return hit
-  const S = 256
+  const S = 512
   const c = document.createElement('canvas')
   c.width = c.height = S
   const g = c.getContext('2d')!
   g.textAlign = 'center'
   g.textBaseline = 'middle'
-  g.font = `900 ${S * 0.72}px "Noto Sans SC","PingFang SC","Microsoft YaHei","WenQuanYi Zen Hei",sans-serif`
+  g.font = `900 ${S * 0.6}px "Noto Sans SC","PingFang SC","Microsoft YaHei","WenQuanYi Zen Hei",sans-serif`
   g.lineJoin = 'round'
-  const x = S / 2
-  const y = S / 2 + S * 0.03
-  if (layer === 'side') {
-    // 挤出的侧面：一整块深色（墨 + 一点阵营色）
-    g.strokeStyle = '#1A1420'
-    g.lineWidth = S * 0.16
-    g.strokeText(text, x, y)
-    g.fillStyle = '#1A1420'
-    g.fillText(text, x, y)
-  } else {
-    g.strokeStyle = '#1A1420'
-    g.lineWidth = S * 0.16
-    g.strokeText(text, x, y)
-    g.strokeStyle = team
-    g.lineWidth = S * 0.08
-    g.strokeText(text, x, y)
-    const grad = g.createLinearGradient(0, S * 0.15, 0, S * 0.85)
-    grad.addColorStop(0, '#FFFFFF')
-    grad.addColorStop(0.45, '#FFF27A')
-    grad.addColorStop(1, '#FFB21E')
-    g.fillStyle = grad
-    g.fillText(text, x, y)
-    // 一道斜的高光条
-    g.save()
-    g.globalCompositeOperation = 'source-atop'
-    g.fillStyle = 'rgba(255,255,255,0.7)'
-    g.translate(S * 0.5, S * 0.5)
-    g.rotate(-0.6)
-    g.fillRect(-S, -S * 0.32, S * 2, S * 0.07)
-    g.restore()
-  }
+  const x = S * 0.47
+  const y = S * 0.48
+  // 错位投影（右下）
+  g.fillStyle = '#1A1420'
+  g.strokeStyle = '#1A1420'
+  g.lineWidth = S * 0.1
+  g.strokeText(text, x + S * 0.05, y + S * 0.05)
+  g.fillText(text, x + S * 0.05, y + S * 0.05)
+  // 墨色粗描边
+  g.lineWidth = S * 0.1
+  g.strokeText(text, x, y)
+  // 白描边
+  g.strokeStyle = '#FFFFFF'
+  g.lineWidth = S * 0.05
+  g.strokeText(text, x, y)
+  // 阵营色细边贴着字
+  g.strokeStyle = team
+  g.lineWidth = S * 0.018
+  g.strokeText(text, x, y)
+  const grad = g.createLinearGradient(0, y - S * 0.3, 0, y + S * 0.3)
+  grad.addColorStop(0, '#FFFFFF')
+  grad.addColorStop(0.4, '#FFF06A')
+  grad.addColorStop(1, '#FF9F1C')
+  g.fillStyle = grad
+  g.fillText(text, x, y)
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
+  t.anisotropy = 4
   wordTex.set(key, t)
   return t
 }
 
-const WORD_LIFE = 0.4
-const WORD_DEPTH = 5
+const WORD_LIFE = 0.42
+const WORD_OUT = 0.12
+/** 字高占屏高 */
+const WORD_SCREEN = 0.2
+/** 字在贴图里的占比 */
+const WORD_FILL = 0.62
 
 function Onomatopoeia({
   handle,
   text,
   team,
-  seed,
 }: {
-  handle: React.RefObject<OnomatopoeiaHandle>
+  handle: React.RefObject<WordHandle>
   text: string
   team: string
-  seed: number
 }) {
-  const group = useRef<THREE.Group>(null)
-  const mats = useMemo(
+  const ref = useRef<THREE.Mesh>(null)
+  const geo = useMemo(() => new THREE.PlaneGeometry(1, 1), [])
+  const mat = useMemo(
     () =>
-      Array.from({ length: WORD_DEPTH }, (_, i) => {
-        const face = i === WORD_DEPTH - 1
-        return new THREE.MeshBasicMaterial({
-          map: wordTexture(text, team, face ? 'face' : 'side'),
-          transparent: true,
-          depthTest: false,
-          depthWrite: false,
-          toneMapped: false,
-        })
+      new THREE.MeshBasicMaterial({
+        map: wordTexture(text, team),
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+        fog: false,
       }),
     [text, team],
   )
-  useEffect(() => () => mats.forEach((m) => m.dispose()), [mats])
-  const geo = useMemo(() => new THREE.PlaneGeometry(1, 1), [])
-  const camDir = useMemo(() => new THREE.Vector3(), [])
-  useFrame(({ camera }) => {
-    const g = group.current
+  useEffect(() => () => mat.dispose(), [mat])
+  // 落点只在一招里算一次（之后只做小漂移），不然字会跟着刃尖乱跳
+  const placed = useRef<{ ndc: THREE.Vector2; z: number; dir: THREE.Vector2 } | null>(null)
+  useFrame(({ camera, size }) => {
+    const m = ref.current
     const h = handle.current
-    if (!g || !h) return
+    if (!m || !h) return
     const a = h.age
-    g.visible = a !== null && a >= 0 && a < WORD_LIFE + 0.12
-    if (!g.visible || a === null) return
-    // 往外上方飞：方向按这个斗士固定（左右各一半），速度先快后慢
-    const sx = rand(Math.floor(seed * 100)) < 0.5 ? -1 : 1
-    const fly = 1 - Math.pow(1 - Math.min(1, a / WORD_LIFE), 2)
-    g.position.copy(h.at)
-    const lift = Math.max(1, camera.position.distanceTo(h.at) / 5)
-    g.position.x += sx * 0.5 * fly * lift
-    g.position.y += (0.2 + 0.3 * fly) * lift
-    // 弹出：0.06 秒内放大到 1.35 倍再回到 1
-    const pop = a < 0.06 ? (a / 0.06) * 1.35 : 1.35 - Math.min(1, (a - 0.06) / 0.08) * 0.35
-    // 远景（战斗俯视、手机）里字不能跟着人一起缩成芝麻：超过 5 米按距离放大，屏幕上大小不变
-    const far = Math.max(1, camera.position.distanceTo(g.position) / 5)
-    const size = 0.55 * pop * far
-    g.scale.setScalar(size)
-    // 面向镜头，再斜一个角
-    g.quaternion.copy(camera.quaternion)
-    g.rotateZ(sx * 0.28)
-    // 挤出层：沿屏幕右下方错开，越后面越深
-    camera.getWorldDirection(camDir)
-    g.children.forEach((c, i) => {
-      const d = (WORD_DEPTH - 1 - i) * 0.018
-      c.position.set(d, -d, 0)
-      c.renderOrder = 10 + i
-    })
-    const fade = a < WORD_LIFE ? 1 : 1 - (a - WORD_LIFE) / 0.12
-    for (const c of g.children)
-      ((c as THREE.Mesh).material as THREE.Material).opacity = Math.max(0, fade)
+    m.visible = a !== null && a >= 0 && a < WORD_LIFE + WORD_OUT
+    if (!m.visible || a === null) {
+      placed.current = null
+      return
+    }
+    const cam = camera as THREE.PerspectiveCamera
+    const aspect = size.width / size.height
+    // 字在屏幕上的半高（NDC 单位，屏高 = 2）
+    const half = WORD_SCREEN
+    if (!placed.current) {
+      const hit = h.at.clone().project(cam)
+      const src = h.from.clone().project(cam)
+      // 出手方向（屏幕上从胸口指向命中点）；退化时往上
+      const dir = new THREE.Vector2((hit.x - src.x) * aspect, hit.y - src.y)
+      if (dir.lengthSq() < 1e-6) dir.set(0, 1)
+      dir.normalize()
+      // 放在命中点外侧：中心离命中点 1.1 个字宽
+      const c = new THREE.Vector2(hit.x * aspect, hit.y).addScaledVector(dir, half * 1.1)
+      // 躲脸：所有人的头（屏幕上半径约 0.9 个头高）不许被字盖住
+      const faces: THREE.Vector2[] = []
+      for (const r of LIVE_RIGS) {
+        const hp = new THREE.Vector3()
+        r.head.getWorldPosition(hp)
+        const top = hp.clone().add(new THREE.Vector3(0, 0.12 * r.root.scale.y, 0))
+        const p = hp.project(cam)
+        const q = top.project(cam)
+        if (p.z > 1) continue
+        faces.push(new THREE.Vector2(p.x * aspect, p.y))
+        faces.push(new THREE.Vector2(Math.abs(q.y - p.y) * 2.1, 0))
+      }
+      for (let it = 0; it < 8; it++) {
+        let moved = false
+        for (let k = 0; k < faces.length; k += 2) {
+          const f = faces[k]
+          const fr = faces[k + 1].x
+          const d = c.clone().sub(f)
+          const need = half * 0.95 + fr
+          const len = d.length()
+          if (len < need) {
+            if (len < 1e-4) d.copy(dir)
+            c.copy(f).addScaledVector(d.normalize(), need)
+            moved = true
+          }
+        }
+        // 不出屏幕
+        const edge = half * 1.35 // 弹到 120% 时也不出画
+        c.x = THREE.MathUtils.clamp(c.x, -aspect + edge, aspect - edge)
+        c.y = THREE.MathUtils.clamp(c.y, -1 + edge, 1 - edge)
+        if (!moved) break
+      }
+      placed.current = { ndc: new THREE.Vector2(c.x / aspect, c.y), z: hit.z, dir }
+    }
+    const P = placed.current
+    // 小漂移：沿出手方向慢慢飘 3% 屏高
+    const drift = Math.min(1, a / WORD_LIFE) * 0.06
+    const world = new THREE.Vector3(
+      P.ndc.x + (P.dir.x * drift) / aspect,
+      P.ndc.y + P.dir.y * drift,
+      P.z,
+    ).unproject(cam)
+    m.position.copy(world)
+    // 世界尺寸：让字高 = 屏高的 WORD_SCREEN
+    const dist = world.distanceTo(cam.position)
+    const worldH = (2 * dist * Math.tan((cam.fov * Math.PI) / 360)) / cam.zoom
+    // 弹出：0.08 秒放大到 120%，再 0.06 秒回到 100%
+    const pop = a < 0.08 ? 0.3 + 0.9 * (a / 0.08) : a < 0.14 ? 1.2 - 0.2 * ((a - 0.08) / 0.06) : 1
+    m.scale.setScalar(((worldH * WORD_SCREEN) / WORD_FILL) * pop)
+    m.quaternion.copy(cam.quaternion)
+    m.rotateZ(-0.23) // 往右斜约 13°
+    ;(m.material as THREE.MeshBasicMaterial).opacity =
+      a < WORD_LIFE ? 1 : Math.max(0, 1 - (a - WORD_LIFE) / WORD_OUT)
   })
-  return (
-    <group ref={group} renderOrder={10}>
-      {mats.map((m, i) => (
-        <mesh key={i} geometry={geo} material={m} frustumCulled={false} />
-      ))}
-    </group>
-  )
+  return <mesh ref={ref} geometry={geo} material={mat} frustumCulled={false} renderOrder={20} />
 }
 
-// ── 反色冲击帧：命中那一下全屏反色一帧 ──
+// ── 冲击帧：白底 + 所有人压成墨色剪影 + 放射集中线，只这一帧；下一帧恢复 ──
+
+let focusTex: THREE.CanvasTexture | null = null
+/** 集中线：从画面四周往中心戳的墨色细刺，中间留一个椭圆空白 */
+function focusLinesTexture(): THREE.CanvasTexture {
+  if (focusTex) return focusTex
+  const S = 1024
+  const c = document.createElement('canvas')
+  c.width = c.height = S
+  const g = c.getContext('2d')!
+  g.fillStyle = '#1A1420'
+  const N = 140
+  for (let i = 0; i < N; i++) {
+    const th = (i / N) * Math.PI * 2 + rand(i + 400) * 0.03
+    const r0 = S * (0.3 + rand(i + 500) * 0.16)
+    const r1 = S * 0.75
+    const w = (0.004 + rand(i + 600) * 0.014) * Math.PI
+    g.beginPath()
+    g.moveTo(S / 2 + Math.cos(th) * r0, S / 2 + Math.sin(th) * r0)
+    g.lineTo(S / 2 + Math.cos(th - w) * r1, S / 2 + Math.sin(th - w) * r1)
+    g.lineTo(S / 2 + Math.cos(th + w) * r1, S / 2 + Math.sin(th + w) * r1)
+    g.closePath()
+    g.fill()
+  }
+  focusTex = new THREE.CanvasTexture(c)
+  focusTex.colorSpace = THREE.SRGBColorSpace
+  return focusTex
+}
 
 export function ImpactFrame({ age }: { age: () => number | null }) {
   const camera = useThree((s) => s.camera)
   const scene = useThree((s) => s.scene)
   const ref = useRef<THREE.Mesh>(null)
+  const prev = useRef<number | null>(null)
+  const hidden = useRef<THREE.Object3D[]>([])
+  const saved = useRef<{
+    bg: THREE.Color | THREE.Texture | null
+    fog: [number, number] | null
+  } | null>(null)
+  const white = useMemo(() => new THREE.Color('#FFFFFF'), [])
+  const get = useThree((s) => s.get)
   useEffect(() => {
     // 默认相机不在场景树里，挂在它身上的东西不会画：先把相机放进场景
     if (!camera.parent) scene.add(camera)
   }, [camera, scene])
-  const prev = useRef<number | null>(null)
   useFrame(() => {
     const m = ref.current
     if (!m) return
+    const { scene, camera, size } = get()
+    // 先把上一帧压掉的东西放回来
+    if (saved.current) {
+      for (const o of hidden.current) o.visible = true
+      hidden.current = []
+      for (const r of LIVE_RIGS) for (const d of r.decals) d.visible = true
+      SILHOUETTE.value = 0
+      scene.background = saved.current.bg as THREE.Color
+      if (saved.current.fog && scene.fog instanceof THREE.Fog) {
+        scene.fog.near = saved.current.fog[0]
+        scene.fog.far = saved.current.fog[1]
+      }
+      saved.current = null
+    }
     const a = age()
-    // 只反一帧：命中后画出来的第一帧（帧率再低也不会漏掉），或者钉帧截图时正好落在命中后 1/60 秒内
+    // 命中后画出来的第一帧（帧率再低也不会漏），或者钉帧截图时正好落在命中后 1/60 秒内
     const first = prev.current === null || prev.current < 0 || prev.current > (a ?? 0)
-    m.visible = a !== null && a >= 0 && (a < 1 / 60 || first)
+    const on = a !== null && a >= 0 && (a < 1 / 60 || first)
     prev.current = a
+    m.visible = on
+    if (!on) return
+    // 集中线铺满画面
+    const cam = camera as THREE.PerspectiveCamera
+    const hgt = (2 * 0.2 * Math.tan((cam.fov * Math.PI) / 360)) / cam.zoom
+    m.scale.set(hgt * (size.width / size.height) * 1.02, hgt * 1.02, 1)
+    // 除了斗士和这层集中线，场上别的都藏起来；斗士压成纯墨色
+    const walk = (o: THREE.Object3D) => {
+      if (o.userData.fighter || o === m || o === camera) return
+      if (
+        (o as THREE.Mesh).isMesh ||
+        (o as THREE.Sprite).isSprite ||
+        (o as THREE.Line).isLine ||
+        (o as THREE.Points).isPoints
+      ) {
+        if (o.visible) {
+          o.visible = false
+          hidden.current.push(o)
+        }
+      }
+      for (const c of o.children) walk(c)
+    }
+    walk(scene)
+    for (const r of LIVE_RIGS) for (const d of r.decals) d.visible = false
+    SILHOUETTE.value = 1
+    saved.current = {
+      bg: scene.background as THREE.Color | null,
+      fog: scene.fog instanceof THREE.Fog ? [scene.fog.near, scene.fog.far] : null,
+    }
+    scene.background = white
+    if (scene.fog instanceof THREE.Fog) {
+      scene.fog.near = 1e4
+      scene.fog.far = 1e5
+    }
   })
-  // 贴在镜头前面，盖满整个画面；颜色 = 1 - 底下的颜色
   return createPortal(
-    <mesh ref={ref} position={[0, 0, -0.2]} scale={10} frustumCulled={false} renderOrder={1000}>
-      <planeGeometry args={[2, 2]} />
+    <mesh ref={ref} position={[0, 0, -0.2]} frustumCulled={false} renderOrder={1000}>
+      <planeGeometry args={[1, 1]} />
       <meshBasicMaterial
-        color="#FFFFFF"
-        blending={THREE.CustomBlending}
-        blendEquation={THREE.AddEquation}
-        blendSrc={THREE.OneMinusDstColorFactor}
-        blendDst={THREE.ZeroFactor}
+        map={focusLinesTexture()}
+        transparent
         depthTest={false}
         depthWrite={false}
         toneMapped={false}
+        fog={false}
       />
     </mesh>,
     camera,

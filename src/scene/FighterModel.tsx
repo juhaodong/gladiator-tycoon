@@ -11,6 +11,7 @@ import { applyHero, heroBreath } from './fighter/hero'
 import { applyPose, type PoseState } from './fighter/pose'
 import { buildRig, disposeRig, setHatch, TEAM_COLOR } from './fighter/rig'
 import { AttackFx } from './fx'
+import { LIVE_RIGS } from './stage'
 import { contactShadowTexture, SILHOUETTE } from './toon'
 
 const wp = new THREE.Vector3()
@@ -31,7 +32,13 @@ interface Props {
 export function FighterModel({ look, weapon, poseAt, position, rotationY = 0, hero, fx }: Props) {
   const last = useRef<PoseState | null>(null)
   const rig = useMemo(() => buildRig(look, weapon), [look, weapon])
-  useEffect(() => () => disposeRig(rig), [rig])
+  useEffect(() => {
+    LIVE_RIGS.add(rig)
+    return () => {
+      LIVE_RIGS.delete(rig)
+      disposeRig(rig)
+    }
+  }, [rig])
   useFrame(({ clock, camera, size }) => {
     const s = poseAt(clock.elapsedTime)
     last.current = s

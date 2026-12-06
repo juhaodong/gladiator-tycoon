@@ -244,6 +244,7 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
 
   const root = new THREE.Group()
   root.name = 'fighter'
+  root.userData.fighter = true // 冲击帧把它压成剪影、不藏
   root.scale.setScalar(look.height)
   const body = joint(root, 'body', [0, 0, 0])
 
@@ -437,7 +438,13 @@ export function buildRig(look: FighterLook, weapon: WeaponType): Rig {
     const n = o.name
     if (n === 'crest') rig.springs.push({ node: o, rest: 0, gain: 0.6, angle: 0, vel: 0 })
     else if (n === 'hair' || n === 'ribbon')
-      rig.springs.push({ node: o, rest: 0.1, gain: n === 'ribbon' ? 1.0 : 0.6, angle: 0, vel: 0 })
+      rig.springs.push({
+        node: o,
+        rest: n === 'ribbon' ? 0.06 : 0.1,
+        gain: n === 'ribbon' ? 1.6 : 0.6,
+        angle: 0,
+        vel: 0,
+      })
     else if (n === 'cape') rig.springs.push({ node: o, rest: 0, gain: 0.5, angle: 0, vel: 0 })
     else if (n === 'flap') rig.springs.push({ node: o, rest: 0, gain: 0.25, angle: 0, vel: 0 })
   }
