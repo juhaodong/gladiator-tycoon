@@ -65,8 +65,8 @@ for im in j['images']:
     lines = lines.filter(ImageFilter.GaussianBlur(0.8 * s))
     dark = Image.new('RGB', (W, H), (150, 78, 60))
     ink = Image.new('RGB', (W, H), (120, 58, 46))
-    img = Image.composite(dark, img, shade.point(lambda v: int(v * 0.35)))
-    img = Image.composite(ink, img, lines.point(lambda v: int(v * 0.4)))
+    img = Image.composite(dark, img, shade.point(lambda v: int(v * 0.5)))
+    img = Image.composite(ink, img, lines.point(lambda v: int(v * 0.55)))
     out = io.BytesIO()
     img.save(out, 'JPEG', quality=90)
     im['mimeType'] = 'image/jpeg'

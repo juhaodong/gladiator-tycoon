@@ -1205,7 +1205,10 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { 
       const elbowW = wp('leftLowerArm')
       const fore = fist.clone().sub(elbowW).normalize()
       const n = dirW(0.64, 0, 0.77)
-      n.sub(fore.clone().multiplyScalar(n.dot(fore))).normalize()
+      // 只去掉法线里沿前臂的那一小部分（前臂贴盾背），盾仍保持竖直、朝前外侧
+      n.sub(fore.clone().multiplyScalar(n.dot(fore) * 0.5)).normalize()
+      n.y = 0
+      n.normalize()
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n)
       // 让盾的「高」（局部 Z）尽量朝上
       const up = new THREE.Vector3(0, 0, 1).applyQuaternion(q)
