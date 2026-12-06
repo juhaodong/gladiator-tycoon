@@ -91,15 +91,19 @@ const SINGLE_CAM: Record<View, [number, number, number]> = {
   side: [5.4, 1.0, 0.3],
 }
 /** 列队：选人界面式的半圆；battle = 战斗距离的 45° 俯视 */
+const ROW = param('row') === '1'
+
 function lineupCam(battle: boolean): [number, number, number] {
   // 竖屏装不下半圆，镜头退远一点
   const narrow = window.innerWidth < window.innerHeight
   if (battle) return narrow ? [0, 11, 11] : [0, 8.5, 8.5]
+  if (ROW) return narrow ? [0, 1.6, 26] : [0, 1.3, 13.5]
   return narrow ? [0, 2.4, 15] : [0, 1.9, 10]
 }
 
-/** 7 个流派站成半圆，都朝着镜头 */
+/** 7 个流派站成半圆，都朝着镜头；?row=1 时一字排开、全朝正前（剪影测试、流派对照图用） */
 function arcSpot(i: number, n: number): { position: [number, number, number]; rotationY: number } {
+  if (ROW) return { position: [(i - (n - 1) / 2) * 1.25, 0, 0], rotationY: 0 }
   const a = ((i - (n - 1) / 2) / (n - 1)) * 1.9
   const R = 4
   return { position: [Math.sin(a) * R, 0, R * 0.55 - Math.cos(a) * R], rotationY: -a * 0.6 }

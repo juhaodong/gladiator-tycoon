@@ -1,7 +1,7 @@
 // 风格化卡通渲染的材质：分段光照 + 色调偏移 + 菲涅尔边缘光 + 金属硬高光 + 反向外壳描边。
 //
 // 全部在 shader 里现算，不加载任何贴图文件：
-//   · 光照分三段（代码生成的 3 格 ramp，NearestFilter），暗部偏冷紫、亮部偏暖黄、交界带一点红
+//   · 光照分三段（暗 / 中 / 亮，按法线与太阳夹角硬分界），暗部偏冷紫、亮部偏暖黄、交界带一点红
 //     —— 假的次表面散射，皮肤一下就有「肉」的感觉
 //   · 边缘光是一项 fresnel，任何角度都有，比再加一盏灯便宜
 //   · 金属（青铜、铁、金）：一条 step 过的硬高光带 + 按法线朝向的明暗（相当于代码画的 matcap）
@@ -24,14 +24,10 @@ export const RIM_COLOR = new THREE.Color('#9FC4FF')
 
 let ramp: THREE.DataTexture | null = null
 
-/**
- * 三段光照：暗 / 中 / 亮，最近邻采样 = 硬分界。
- * three 按 dotNL*0.5+0.5 取样，8 格里前 4 格（背光到正好侧光）都是暗段 ——
- * 这样人身上大约 35~40% 落在暗段里，明暗交界清楚。
- */
+/** MeshToonMaterial 要一张 ramp；真正的分段在 TOON_FRAGMENT 里按法线重算，这张只是占位的三格 */
 export function toonRamp(): THREE.DataTexture {
   if (ramp) return ramp
-  const v = [40, 40, 40, 40, 150, 150, 255, 255]
+  const v = [60, 150, 255]
   const data = new Uint8Array(v.flatMap((x) => [x, x, x, 255]))
   ramp = new THREE.DataTexture(data, v.length, 1, THREE.RGBAFormat)
   ramp.minFilter = THREE.NearestFilter
@@ -69,7 +65,7 @@ export function fighterMaterials(): FighterMaterials {
       )
       .replace('#include <opaque_fragment>', TOON_FRAGMENT + '\n#include <opaque_fragment>')
   }
-  body.customProgramCacheKey = () => 'gt-toon-1'
+  body.customProgramCacheKey = () => 'gt-toon-2'
 
   const outline = new THREE.ShaderMaterial({
     vertexColors: true,
@@ -87,43 +83,46 @@ export function fighterMaterials(): FighterMaterials {
   return { body, outline }
 }
 
-// outgoingLight 已经是三段光照的结果；这里按它相对本色的亮度重新上色
-// outgoingLight 已经是分段光照的结果；这里按它相对本色的亮度重新上色。
-// 三档的整体亮度故意压低（中间档 ≈ 本色 × 0.5，线性空间）：人物的中间调要比沙地暗 25% 以上，灰度图里才不融进地面
+// 光照分段直接按法线和太阳方向算（人身上不接收投影，自阴影的锯齿会把 ramp 打成一圈圈色带）：
+//   暗（背光，冷紫）· 中 · 亮（正对太阳，暖）三段，外加交界处一条窄的偏红带。
+// 三档整体压暗（中间档 ≈ 本色 × 0.5，线性空间）：人物中间调要比沙地暗 25% 以上，灰度图里才不融进地面。
+// 皮肤、布、皮革没有任何镜面高光；只有金属有一块小而硬的高光，颜色按金属种类（vMetal：1 铁 2 青铜 3 金 4 发光纹）。
 const TOON_FRAGMENT = /* glsl */ `
 {
   vec3 N = normalize(normal);
   vec3 V = normalize(vViewPosition);
   vec3 base = diffuseColor.rgb;
-  float baseLum = max(dot(base, vec3(0.299, 0.587, 0.114)), 1e-3);
-  float k = dot(outgoingLight, vec3(0.299, 0.587, 0.114)) / baseLum;
-  // k 的几档（实测，太阳 5.5 / 天光 2.2）：投影里 ~0.3、暗段 ~0.4、中段 ~0.82、亮段 ~1.18
-  float litT = smoothstep(0.56, 0.68, k);
-  vec3 dark = base * vec3(0.27, 0.24, 0.38);
-  vec3 lit = base * vec3(0.53, 0.47, 0.4);
-  vec3 col = mix(dark, lit, litT);
-  col *= 1.0 + 0.2 * smoothstep(1.0, 1.08, k);
   float dl = 0.0;
+  vec3 L = vec3(0.0, 1.0, 0.0);
   #if NUM_DIR_LIGHTS > 0
-    dl = dot(N, directionalLights[0].direction);
-    // 明暗交界：一条偏红的暖带（假的次表面散射）
-    float term = smoothstep(-0.12, 0.0, dl) * (1.0 - smoothstep(0.0, 0.16, dl)) * litT;
-    col += base * vec3(0.28, 0.05, 0.0) * term;
+    L = directionalLights[0].direction;
+    dl = dot(N, L);
   #endif
+  float litT = smoothstep(0.0, 0.04, dl);
+  float hiT = smoothstep(0.58, 0.62, dl);
+  vec3 dark = base * vec3(0.27, 0.24, 0.38);
+  vec3 mid = base * vec3(0.49, 0.43, 0.37);
+  vec3 col = mix(dark, mid, litT) * (1.0 + 0.14 * hiT);
+  // 明暗交界：一条窄的偏红暖带（假的次表面散射）
+  float term = smoothstep(-0.02, 0.02, dl) * (1.0 - smoothstep(0.08, 0.13, dl));
+  col += base * vec3(0.22, 0.04, 0.0) * term;
   if (vMetal > 0.5) {
     // 代码画的 matcap：法线朝上亮、朝下暗
     float env = smoothstep(-0.35, 0.55, N.y);
-    col *= mix(0.6, 1.35, env);
-    #if NUM_DIR_LIGHTS > 0
-      vec3 H = normalize(directionalLights[0].direction + V);
-      float sp = step(0.9, dot(N, H));
-      col += sp * mix(base * 2.0, vec3(1.0, 0.94, 0.8), 0.6);
-    #endif
+    col *= mix(0.7, 1.3, env);
+    vec3 spec = vMetal < 1.5 ? vec3(0.79, 0.85, 0.91)
+      : vMetal < 2.5 ? vec3(1.0, 0.69, 0.25)
+      : vec3(1.0, 0.87, 0.43);
+    vec3 H = normalize(L + V);
+    float sp = smoothstep(0.975, 0.985, dot(N, H)) * litT;
+    col = mix(col, spec, sp * 0.85);
+    if (vMetal > 3.5) col = base * 1.6; // 众神化身的发光纹：亮过阈值，Bloom 会让它泛光
   }
-  // 边缘光：只在背光一侧和上缘，冷色
-  float fr = smoothstep(0.6, 0.74, 1.0 - clamp(dot(N, V), 0.0, 1.0));
-  float side = max(1.0 - smoothstep(-0.15, 0.25, dl), smoothstep(0.35, 0.75, N.y));
-  col += uRim * 0.7 * fr * side;
+  // 边缘光：背光一侧一条细线，天光色
+  float fr = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.5);
+  float line = smoothstep(0.5, 0.62, fr);
+  float back = 1.0 - smoothstep(-0.1, 0.25, dl);
+  col += uRim * 0.35 * line * back;
   outgoingLight = mix(col, vec3(0.0), uSil);
 }
 `

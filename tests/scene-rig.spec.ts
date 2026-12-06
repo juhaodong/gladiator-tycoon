@@ -3,6 +3,7 @@
 
 import * as THREE from 'three'
 
+import { RARES } from '../src/data/rares'
 import { WEAPONS } from '../src/data/weapons'
 import { IDLE_POSE, applyPose, type PoseState } from '../src/scene/fighter/pose'
 import { buildRig, disposeRig } from '../src/scene/fighter/rig'
@@ -20,11 +21,11 @@ const POSES: PoseState[] = [
   { ...IDLE_POSE, dead: 1, fade: 0.4 },
 ]
 
-/** 关节快照。盔缨、披风、长发是带状态的弹簧装饰件，不参与比较 */
+/** 关节快照。盔缨、披风、长发、飘带、前襟是带状态的弹簧装饰件，不参与比较 */
 function snapshot(root: THREE.Object3D): number[] {
   const out: number[] = []
   const walk = (o: THREE.Object3D) => {
-    if (['crest', 'hair', 'cape'].includes(o.name)) return
+    if (['crest', 'hair', 'cape', 'ribbon', 'flap'].includes(o.name)) return
     out.push(o.rotation.x, o.rotation.y, o.rotation.z, o.position.x, o.position.y, o.position.z)
     o.children.forEach(walk)
   }
@@ -60,4 +61,19 @@ describe('scene/fighter rig + pose', () => {
     applyPose(rig, { ...IDLE_POSE, action: 'throw', actionT: 0.95 })
     expect(rig.held?.scale.x).toBe(1)
   })
+
+  it.each(WEAPONS.map((w) => w.type))(
+    '%s：每个稀有度都在面数预算内（≤ 4000 三角面，含武器）',
+    (weapon) => {
+      for (const r of RARES) {
+        for (const female of [false, true]) {
+          const look = { ...sampleLook({ seed: 9, rare: r.type, female }), team: 'red' as const }
+          const rig = buildRig(look, weapon)
+          const tris = rig.mesh!.geometry.attributes.position.count / 3
+          expect(tris).toBeLessThanOrEqual(4000)
+          disposeRig(rig)
+        }
+      }
+    },
+  )
 })

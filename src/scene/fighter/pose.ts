@@ -123,10 +123,11 @@ const STYLE: Record<WeaponType, Style> = {
   BareHand: {
     base: {
       // 拳在胸前、不挡脸；下巴内收、肩耸
-      shL: [-0.6, 0.15, 0.32],
-      shR: [-0.42, -0.1, -0.32],
-      elL: -1.55,
-      elR: -1.7,
+      // 两只大拳套架在身体两侧、下巴前方：正面剪影里是两团圆，不和躯干糊在一起
+      shL: [-0.85, 0.2, -0.3],
+      shR: [-0.75, -0.2, 0.3],
+      elL: -1.9,
+      elR: -2.0,
       spineX: 0.2,
       headX: -0.02,
       drop: 0.09,
@@ -708,7 +709,7 @@ function applyTint(rig: Rig, flash: number, fade: number): void {
 
 const tmp = new THREE.Vector3()
 
-/** 次级动作：盔缨、披风、长发跟着头的运动弹簧式地甩。只碰装饰件。 */
+/** 次级动作：盔缨、披风、长发、头巾飘带、前襟跟着头的运动弹簧式地甩。只碰装饰件。 */
 function applySprings(rig: Rig, time: number): void {
   if (rig.springs.length === 0) return
   rig.root.updateMatrixWorld(true)
@@ -727,7 +728,10 @@ function applySprings(rig: Rig, time: number): void {
       // 垂着的东西（披风、长发）只能往后飘，往前会穿进身体；盔缨左右都行但幅度小
       const hangs = sp.node.name !== 'crest'
       sp.angle = Math.max(hangs ? 0 : -0.5, Math.min(hangs ? 0.8 : 0.5, sp.angle + sp.vel * dt))
-      sp.node.rotation.x = sp.node.name === 'crest' ? -sp.angle * 0.5 : sp.angle
+      // 前襟挂在腿前面：往前甩，不往回穿进大腿
+      const n = sp.node.name
+      sp.node.rotation.x =
+        n === 'crest' ? -sp.angle * 0.5 : n === 'flap' ? -sp.angle * 0.6 : sp.angle
     }
   }
   rig.springState = { time, y: tmp.y, z: tmp.z }
