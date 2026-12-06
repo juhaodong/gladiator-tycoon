@@ -3,7 +3,7 @@
 //
 // 只读 data/ 的类型，不碰 store / services / domain。
 
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useState } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -62,10 +62,13 @@ export function VrmFighter({
   expression = { angry: 0.3, blink: 0.18 },
 }: VrmFighterProps) {
   const [vrm, setVrm] = useState<VRM | null>(null)
+  const camera = useThree((st) => st.camera)
   useEffect(() => {
     let live = true
     loadVrm(url).then((v) => {
       if (!live) return
+      // 眼睛看镜头
+      if (v.lookAt) v.lookAt.target = camera
       // 装备只挂一次
       if (!v.scene.userData.kit && !new URLSearchParams(location.search).has('nokit')) {
         buildMurmilloKit(v, team, MURMILLO_HERO, { female: !url.includes('Male') })
@@ -77,11 +80,9 @@ export function VrmFighter({
     return () => {
       live = false
     }
-  }, [url, team])
-  useFrame(({ camera }, dt) => {
+  }, [url, team, camera])
+  useFrame((_, dt) => {
     if (!vrm) return
-    // 眼睛看镜头
-    if (vrm.lookAt) vrm.lookAt.target = camera
     applyVrmPose(vrm, MURMILLO_HERO)
     const em = vrm.expressionManager
     if (em) for (const [k, v] of Object.entries(expression)) em.setValue(k, v ?? 0)
