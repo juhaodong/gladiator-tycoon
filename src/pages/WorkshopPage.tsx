@@ -152,6 +152,9 @@ const SINGLE_CAM: Record<View, [number, number, number]> = {
 }
 const VRM_VIEW = (v: View) => v === 'vrm' || v === 'vrmface' || v === 'vrmface34'
 const VRM_FACE_Y = 1.13
+/** 底模文件：单字母 = AvatarSample_X，其余是文件名 */
+const vrmUrl = (b: string) =>
+  `${import.meta.env.BASE_URL}models/${b.length === 1 ? `AvatarSample_${b}` : b}.vrm`
 /** 截图取景：?vcam=x,y,z&vt=目标高度 */
 const VCAM = param('vcam')?.split(',').map(Number) as [number, number, number] | undefined
 const VT = param('vt') ? Number(param('vt')) : undefined
@@ -357,10 +360,21 @@ export default function WorkshopPage() {
             }
           />
           {mode === 'single' && VRM_VIEW(view) ? (
-            <VrmFighter
-              url={`${import.meta.env.BASE_URL}models/${(param('base') ?? 'E').length === 1 ? 'AvatarSample_' + (param('base') ?? 'E') : param('base')}.vrm`}
-              team={team === 'red' ? '#E8343A' : '#2F6BFF'}
-            />
+            param('duo') === '1' ? (
+              <>
+                <VrmFighter url={vrmUrl('E')} team="#2F6BFF" position={[-0.55, 0, 0]} />
+                <VrmFighter
+                  url={vrmUrl('HairSample_Male')}
+                  team="#E8343A"
+                  position={[0.55, 0, 0]}
+                />
+              </>
+            ) : (
+              <VrmFighter
+                url={vrmUrl(param('base') ?? 'E')}
+                team={team === 'red' ? '#E8343A' : '#2F6BFF'}
+              />
+            )
           ) : mode === 'single' && ANIME_VIEW(view) ? (
             <AnimeHead y={1.72 * single.height} />
           ) : mode === 'single' ? (

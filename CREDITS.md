@@ -21,6 +21,16 @@
   - 隐藏的现代服装贴图和缩略图换成占位图。
   - 运行时隐藏服装网格，换上代码生成的角斗士装备（`src/scene/vrm/kit.ts`）。
 
+### `public/models/HairSample_Male.vrm`
+
+- 来源：VRoid Studio 样例模型 HairSample_Male，作者 VRoid Project（pixiv），同一个 OpenGameArt「VRoid Studio CC0 models」包。
+- 模型自带的 VRM meta：licenseName **CC0**；allowedUserName Everyone；commercialUssageName Allow；otherLicenseUrl 同上（允许修改、再分发、商用、无需署名）。
+- 本项目的修改：
+  - 贴图瘦身同上。
+  - 身体贴图：脚上画的黑袜子和鞋涂回皮肤色；躯干正面代码画胸肌、腹肌、三角肌分块（`scripts/vrm/muscle.py`）。
+  - 骨段比例烘焙进顶点：成年比例、上臂/前臂/大腿加粗、胸廓加深（`scripts/vrm/adult.py`）。
+  - 运行时皮肤乘小麦色，隐藏服装网格，换上代码生成的装备。
+
 ### 不使用的模型
 
 同一个 OpenGameArt 包里的 Sakurada Fumiriya、Sendagaya Shino 本项目不使用。

@@ -23,13 +23,16 @@ name_of = {v: k for k, v in hb.items()}
 kL, kT, kH = cfg.get('leg', 1), cfg.get('torso', 1), cfg.get('head', 1)
 nT, nL = cfg.get('neck', [1, 1])
 kS, kA = cfg.get('shoulder', 1), cfg.get('arm', 1)
+aT, lT = cfg.get('armT', 1), cfg.get('legT', 1)  # 四肢加粗
+cX, cZ = cfg.get('chestT', [1, 1])  # 胸廓加宽 / 加厚
 def S_of(name):
-    if name in ('leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg'): return np.diag([1, kL, 1])
-    if name in ('spine', 'chest', 'upperChest'): return np.diag([1, kT, 1])
+    if name in ('leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg'): return np.diag([lT, kL, lT])
+    if name == 'spine': return np.diag([1, kT, 1])
+    if name in ('chest', 'upperChest'): return np.diag([cX, kT, cZ])
     if name == 'neck': return np.diag([nT, nL, nT])
     if name == 'head': return np.eye(3) * kH
     if name in ('leftShoulder', 'rightShoulder'): return np.diag([kS, 1, 1])
-    if name in ('leftUpperArm', 'rightUpperArm', 'leftLowerArm', 'rightLowerArm'): return np.diag([kA, 1, 1])
+    if name in ('leftUpperArm', 'rightUpperArm', 'leftLowerArm', 'rightLowerArm'): return np.diag([kA, aT, aT])
     return None  # 其余（手、脚、非人形骨骼）继承父骨骼
 S = {}
 newW = {}
