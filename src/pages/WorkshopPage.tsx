@@ -11,7 +11,9 @@ import { WEAPONS, type WeaponType } from '../data/weapons'
 import { useI18n } from '../hooks/useI18n'
 import { AnimeHead } from '../scene/anime/AnimeHead'
 import { VrmFighter } from '../scene/vrm/VrmFighter'
+import * as THREE from 'three'
 import { Arena } from '../scene/arena/Arena'
+import { ArenaFit } from '../scene/arena/ArenaFit'
 import { cellToWorld, TEAM_BLUE, TEAM_RED } from '../scene/arena/layout'
 import { insideArena } from '../domain/combat/shape'
 import { GAME_CONSTANTS } from '../data/constants'
@@ -208,6 +210,20 @@ const ARENA_GEARS: Record<'blue' | 'red', VrmGear[]> = {
   red: ['barbarian', 'hoplo', 'veles', 'thraex', 'murmillo', 'archer'],
 }
 
+/** 竞技场取景（&fit=1）：框住场上每个人（站位 ± 0.8 米、高 2.1 米），手机竖屏用 */
+function arenaBoxes() {
+  const n = Number(param('n') ?? 3)
+  return (['blue', 'red'] as const).flatMap((side) =>
+    ARENA_SPOTS[side].slice(0, n).map((cell) => {
+      const [x, , z] = cellToWorld(...cell)
+      return new THREE.Box3(
+        new THREE.Vector3(x - 0.8, 0, z - 0.8),
+        new THREE.Vector3(x + 0.8, 2.1, z + 0.8),
+      )
+    }),
+  )
+}
+
 function ArenaTeams() {
   const n = Number(param('n') ?? 3)
   return (
@@ -223,6 +239,7 @@ function ArenaTeams() {
               url={vrmUrl(LINEUP_MALE.includes(g) ? 'HairSample_Male' : 'E')}
               team={side === 'blue' ? TEAM_BLUE : TEAM_RED}
               position={[x, 0, z]}
+              halo
               // 面朝对面半场，再往镜头方向偏一点
               rotationY={side === 'blue' ? Math.PI / 2 - 0.45 : -Math.PI / 2 + 0.45}
             />
@@ -458,6 +475,7 @@ export default function WorkshopPage() {
             />
           )}
           {ARENA && <ArenaTeams />}
+          {ARENA && param('fit') === '1' && <ArenaFit boxes={arenaBoxes} />}
           <AutoFrame
             enabled={
               mode === 'single'

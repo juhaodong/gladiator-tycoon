@@ -45,6 +45,8 @@ const TIER_Y = [3.1, 4.3, 5.5]
 const BACK_H = 7.2
 /** 出场门所在的参数角（t = 0 → +X 红队，t = π → −X 蓝队） */
 const GATES = [0, Math.PI]
+/** 门框半宽（米）：内墙在这段留缺口 */
+const GATE_GAP = 1.45
 
 const sgnPow = (v: number, p: number) => Math.sign(v) * Math.pow(Math.abs(v), p)
 
@@ -85,49 +87,114 @@ function hash(i: number) {
 }
 
 let STONE: THREE.Texture | null = null
+/** 一张石墙贴图覆盖的宽、高（米）：大一点，环墙上不容易看出重复 */
+const STONE_U = 6.4
+const STONE_V = 2.8
 /**
  * 石块：平涂的暖灰石色，错缝砌，墨色细缝；每块石头右下角手挑一块冷紫阴影（赛璐璐的二分明暗），
- * 左上一道亮边。一张贴图 = 横 2 米 × 高 1 米（4 块 × 2 层）。
+ * 左上一道亮边。层高、块宽都不一样（不像瓷砖），零星几块深 / 浅色的砖，几道墨线裂纹。
  */
 function stoneTex(): THREE.Texture {
   if (STONE) return STONE
-  const [c, g] = canvas(512, 256)
+  const W = 1024
+  const H = 448
+  const [c, g] = canvas(W, H)
   g.fillStyle = '#E2D2B4'
-  g.fillRect(0, 0, 512, 256)
-  const rows = 2
-  const bh = 256 / rows
-  for (let r = 0; r < rows; r++) {
-    const bw = 128
-    const off = r % 2 ? bw / 2 : 0
-    for (let k = -1; k < 5; k++) {
-      const x0 = k * bw + off
-      const y0 = r * bh
-      const i = r * 10 + k
-      // 每块石头颜色略有不同（平涂）
-      const tone = ['#E2D2B4', '#D9C7A6', '#E8DABF', '#D4C2A0'][Math.floor(hash(i) * 4)]
-      g.fillStyle = tone
-      g.fillRect(x0, y0, bw, bh)
-      // 手挑阴影：右下一块折线形冷紫
-      g.fillStyle = 'rgba(122,96,128,0.32)'
-      g.beginPath()
-      g.moveTo(x0 + bw, y0 + bh * 0.25)
-      g.lineTo(x0 + bw, y0 + bh)
-      g.lineTo(x0 + bw * 0.2, y0 + bh)
-      g.lineTo(x0 + bw * (0.55 + hash(i + 3) * 0.2), y0 + bh * (0.62 + hash(i + 5) * 0.15))
-      g.closePath()
-      g.fill()
-      // 左上亮边
-      g.fillStyle = 'rgba(255,250,238,0.55)'
-      g.fillRect(x0 + 4, y0 + 4, bw - 10, 5)
-      g.fillRect(x0 + 4, y0 + 4, 5, bh - 12)
-      // 墨色缝
-      g.strokeStyle = '#5A4A44'
-      g.lineWidth = 3
-      g.strokeRect(x0, y0, bw, bh)
+  g.fillRect(0, 0, W, H)
+  // 层高（像素，合计 H）：高低交错
+  const rowsH = [62, 92, 70, 104, 54, 66]
+  let y0 = 0
+  let n = 0
+  rowsH.forEach((bh, r) => {
+    let x0 = -hash(r * 7.3) * 120
+    while (x0 < W) {
+      const bw = 70 + hash(n * 3.7 + r) * 150
+      const i = n++
+      const rare = hash(i * 9.1)
+      // 平涂底色：大多数几种暖灰里挑，零星几块明显深 / 浅
+      const tone =
+        rare < 0.07
+          ? '#BCA98C'
+          : rare < 0.12
+            ? '#F0E4CC'
+            : rare < 0.15
+              ? '#C9B59A'
+              : ['#E2D2B4', '#D9C7A6', '#E8DABF', '#D4C2A0'][Math.floor(hash(i) * 4)]
+      // 一块砖在贴图左右两边各画一次，横向接缝无缝
+      for (const dx of [0, -W, W]) {
+        const x = x0 + dx
+        if (x > W || x + bw < 0) continue
+        g.fillStyle = tone
+        g.fillRect(x, y0, bw, bh)
+        g.fillStyle = 'rgba(122,96,128,0.32)'
+        g.beginPath()
+        g.moveTo(x + bw, y0 + bh * 0.25)
+        g.lineTo(x + bw, y0 + bh)
+        g.lineTo(x + bw * 0.2, y0 + bh)
+        g.lineTo(x + bw * (0.55 + hash(i + 3) * 0.2), y0 + bh * (0.62 + hash(i + 5) * 0.15))
+        g.closePath()
+        g.fill()
+        g.fillStyle = 'rgba(255,250,238,0.55)'
+        g.fillRect(x + 4, y0 + 4, bw - 10, 4)
+        g.fillRect(x + 4, y0 + 4, 4, bh - 10)
+        // 裂纹：一道折线，从砖边往里
+        if (hash(i * 5.3) < 0.09) {
+          g.strokeStyle = '#5A4A44'
+          g.lineWidth = 2
+          g.beginPath()
+          let cx = x + bw * (0.2 + hash(i * 2.1) * 0.5)
+          let cy = y0
+          g.moveTo(cx, cy)
+          for (let k = 0; k < 4; k++) {
+            cx += (hash(i * 3 + k) - 0.4) * 26
+            cy += bh / 4
+            g.lineTo(cx, cy)
+          }
+          g.stroke()
+        }
+        g.strokeStyle = '#5A4A44'
+        g.lineWidth = 3
+        g.strokeRect(x, y0, bw, bh)
+      }
+      x0 += bw
     }
-  }
+    y0 += bh
+  })
   STONE = tex(c)
   return STONE
+}
+
+let GRAD: THREE.Texture | null = null
+/** 竖向渐变（下白上黑），当透明度贴图用：墙脚、沙地边上的阴影带 */
+function gradTex(): THREE.Texture {
+  if (GRAD) return GRAD
+  const [c, g] = canvas(4, 64)
+  const gr = g.createLinearGradient(0, 64, 0, 0)
+  gr.addColorStop(0, '#FFFFFF')
+  gr.addColorStop(1, '#000000')
+  g.fillStyle = gr
+  g.fillRect(0, 0, 4, 64)
+  GRAD = new THREE.CanvasTexture(c)
+  return GRAD
+}
+
+let BARS: THREE.Texture | null = null
+/** 铁闸格栅：一格 = 0.28 米宽 × 0.5 米高，铁条 + 铆钉，其余透明 */
+function barsTex(): THREE.Texture {
+  if (BARS) return BARS
+  const [c, g] = canvas(64, 112)
+  g.fillStyle = '#2A2228'
+  g.fillRect(26, 0, 12, 112)
+  g.fillRect(0, 48, 64, 12)
+  g.fillStyle = '#5A4E58'
+  g.fillRect(27, 0, 3, 112)
+  g.fillRect(0, 49, 64, 3)
+  g.fillStyle = '#8A7A80'
+  g.beginPath()
+  g.arc(32, 54, 4, 0, Math.PI * 2)
+  g.fill()
+  BARS = tex(c)
+  return BARS
 }
 
 let SEAT: THREE.Texture | null = null
@@ -149,6 +216,137 @@ function seatTex(): THREE.Texture {
   }
   SEAT = tex(c)
   return SEAT
+}
+
+const GOLD = '#F2C95A'
+const GOLD_DARK = '#B8862E'
+
+/** 展翅鹰剪影（原点在胸口，约 104 × 120 像素） */
+function drawEagle(g: CanvasRenderingContext2D, team: string) {
+  g.fillStyle = GOLD
+  g.strokeStyle = INK
+  g.lineWidth = 3
+  g.lineJoin = 'round'
+  // 两翼：往上张开，下沿是一排羽尖
+  for (const sx of [-1, 1]) {
+    g.beginPath()
+    g.moveTo(sx * 8, -14)
+    g.quadraticCurveTo(sx * 30, -52, sx * 54, -58)
+    g.lineTo(sx * 50, -38)
+    g.lineTo(sx * 56, -30)
+    g.lineTo(sx * 46, -18)
+    g.lineTo(sx * 50, -8)
+    g.lineTo(sx * 38, 0)
+    g.lineTo(sx * 40, 10)
+    g.lineTo(sx * 26, 12)
+    g.lineTo(sx * 12, 14)
+    g.closePath()
+    g.fill()
+    g.stroke()
+  }
+  // 身子 + 尾羽（三片）
+  g.beginPath()
+  g.moveTo(-12, -16)
+  g.quadraticCurveTo(-16, 18, -8, 34)
+  g.lineTo(-18, 58)
+  g.lineTo(-6, 52)
+  g.lineTo(0, 62)
+  g.lineTo(6, 52)
+  g.lineTo(18, 58)
+  g.lineTo(8, 34)
+  g.quadraticCurveTo(16, 18, 12, -16)
+  g.closePath()
+  g.fill()
+  g.stroke()
+  // 头：朝右，钩喙
+  g.beginPath()
+  g.moveTo(-8, -14)
+  g.quadraticCurveTo(-10, -40, 4, -42)
+  g.quadraticCurveTo(16, -42, 20, -34)
+  g.lineTo(26, -30)
+  g.quadraticCurveTo(20, -28, 16, -24)
+  g.quadraticCurveTo(12, -18, 10, -12)
+  g.closePath()
+  g.fill()
+  g.stroke()
+  // 眼、翼上的羽线（阵营色挖空）
+  g.fillStyle = team
+  g.beginPath()
+  g.arc(8, -34, 3, 0, Math.PI * 2)
+  g.fill()
+  g.strokeStyle = GOLD_DARK
+  g.lineWidth = 2.5
+  for (const sx of [-1, 1])
+    for (let k = 0; k < 3; k++) {
+      g.beginPath()
+      g.moveTo(sx * (16 + k * 9), -10 - k * 4)
+      g.lineTo(sx * (24 + k * 9), -34 - k * 4)
+      g.stroke()
+    }
+}
+
+/** 狮子头剪影（原点在脸中心，鬃毛一圈尖角，约 110 像素） */
+function drawLion(g: CanvasRenderingContext2D, team: string) {
+  g.strokeStyle = INK
+  g.lineWidth = 3
+  g.lineJoin = 'round'
+  // 鬃毛：18 个尖，长短交替
+  g.fillStyle = GOLD_DARK
+  g.beginPath()
+  const N = 18
+  for (let i = 0; i <= N * 2; i++) {
+    const a = (i / (N * 2)) * Math.PI * 2 - Math.PI / 2
+    const r = i % 2 ? 40 : i % 4 ? 54 : 50
+    const x = Math.cos(a) * r
+    const y = Math.sin(a) * r * 1.08
+    if (i === 0) g.moveTo(x, y)
+    else g.lineTo(x, y)
+  }
+  g.closePath()
+  g.fill()
+  g.stroke()
+  // 耳朵
+  g.fillStyle = GOLD
+  for (const sx of [-1, 1]) {
+    g.beginPath()
+    g.arc(sx * 22, -26, 9, 0, Math.PI * 2)
+    g.fill()
+    g.stroke()
+  }
+  // 脸：上宽下窄
+  g.beginPath()
+  g.moveTo(-26, -18)
+  g.quadraticCurveTo(0, -34, 26, -18)
+  g.quadraticCurveTo(30, 10, 14, 30)
+  g.quadraticCurveTo(0, 38, -14, 30)
+  g.quadraticCurveTo(-30, 10, -26, -18)
+  g.closePath()
+  g.fill()
+  g.stroke()
+  // 挖空：怒眉眼、鼻子、口鼻部的分线（阵营色）
+  g.fillStyle = team
+  for (const sx of [-1, 1]) {
+    g.beginPath()
+    g.moveTo(sx * 6, -8)
+    g.lineTo(sx * 20, -14)
+    g.lineTo(sx * 18, -6)
+    g.closePath()
+    g.fill()
+  }
+  g.beginPath()
+  g.moveTo(-8, 6)
+  g.lineTo(8, 6)
+  g.lineTo(0, 15)
+  g.closePath()
+  g.fill()
+  g.strokeStyle = team
+  g.lineWidth = 3
+  g.beginPath()
+  g.moveTo(0, 15)
+  g.lineTo(0, 22)
+  g.moveTo(-10, 26)
+  g.quadraticCurveTo(0, 20, 10, 26)
+  g.stroke()
 }
 
 const BANNER = new Map<string, THREE.Texture>()
@@ -180,14 +378,12 @@ function bannerTex(team: string): THREE.Texture {
   g.lineWidth = 3
   g.strokeStyle = INK
   g.stroke()
-  // 桂冠圈
-  g.strokeStyle = '#F2C95A'
-  g.lineWidth = 7
-  g.beginPath()
-  g.arc(W / 2, 92, 30, Math.PI * 0.65, Math.PI * 2.35)
-  g.stroke()
-  g.fillStyle = '#F2C95A'
-  g.fillRect(W / 2 - 5, 140, 10, 110)
+  // 徽记：蓝方展翅鹰、红方狮子头，金色剪影
+  g.save()
+  g.translate(W / 2, 118)
+  if (team === TEAM_BLUE) drawEagle(g, team)
+  else drawLion(g, team)
+  g.restore()
   t = tex(c, false)
   BANNER.set(team, t)
   return t
@@ -247,7 +443,15 @@ function toon(
 // ── 几何 ──────────────────────────────────────────────────────────────
 
 /** 竖直面：沿超椭圆偏移 off，从 y0 到 y1；normalIn = 法线朝场内 */
-function wallFace(off: number, y0: number, y1: number, normalIn: boolean, uScale = 3.2) {
+function wallFace(
+  off: number,
+  y0: number,
+  y1: number,
+  normalIn: boolean,
+  uScale = STONE_U,
+  vScale = STONE_V,
+  gateGap = false,
+) {
   const pos: number[] = []
   const uv: number[] = []
   let arc = 0
@@ -258,11 +462,16 @@ function wallFace(off: number, y0: number, y1: number, normalIn: boolean, uScale
     arc += p.distanceTo(prev)
     prev = p
     pos.push(p.x, y0, p.y, p.x, y1, p.y)
-    uv.push(arc / uScale, y0 / 1.4, arc / uScale, y1 / 1.4)
+    uv.push(arc / uScale, y0 / vScale, arc / uScale, y1 / vScale)
   }
   const idx: number[] = []
   for (let i = 0; i < SEG; i++) {
     const a = i * 2
+    // 出场门那一段墙不砌（门洞要露出后面的通道），门框把缺口盖住
+    if (gateGap) {
+      const p = ring(((i + 0.5) / SEG) * Math.PI * 2, off)
+      if (Math.abs(p.y) < GATE_GAP && Math.abs(p.x) > RX * 0.5) continue
+    }
     if (normalIn) idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3)
     else idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
   }
@@ -365,60 +574,76 @@ function archShape(w: number, h: number) {
 
 let CROWD: THREE.Texture | null = null
 /**
- * 观众图集：4 种体型 × 3 种状态（坐着 / 站着 / 站着举手）。衣服画成灰白（shader 里按实例染色），
- * 皮肤、头发直接画色，外圈墨色描边；右侧一道手挑阴影。
+ * 观众图集：4 种体型 × 3 种状态（坐着 / 站着 / 站着欢呼举手）。头和身子连成一块剪影（先整体描边、
+ * 再整体填色，只有外轮廓有墨线）；手臂只在欢呼时出现，粗短。衣服画成灰白（shader 里按实例染色）。
+ * 每格四周留 14 像素空白：缩小取 mipmap 时不会把邻格的描边渗过来（头边那几道黑横线）。
  */
 function crowdTex(): THREE.Texture {
   if (CROWD) return CROWD
   const CW = 96
   const CH = 144
+  const PAD = 14
   const [c, g] = canvas(CW * 4, CH * 3)
-  const hair = ['#3A2A22', '#6A4A2E', '#1E1A1C', '#8A6A3E']
+  const hair = ['#3A2A22', '#6A4A2E', '#2A2224', '#7A5A36']
   for (let v = 0; v < 4; v++)
     for (let st = 0; st < 3; st++) {
       g.save()
       g.translate(v * CW + CW / 2, st * CH)
       const sit = st === 0
       const up = st === 2
-      const top = sit ? 44 : 14
-      const wide = [30, 34, 27, 32][v]
+      const top = sit ? 48 : PAD + 18
+      const bottom = CH - PAD
+      const wide = [27, 31, 25, 29][v]
+      const headR = 15
+      const hy = top + headR
       const body = () => {
         g.beginPath()
-        g.moveTo(-wide * 0.55, top + 34)
-        g.quadraticCurveTo(-wide, top + 40, -wide * 0.95, CH - 2)
-        g.lineTo(wide * 0.95, CH - 2)
-        g.quadraticCurveTo(wide, top + 40, wide * 0.55, top + 34)
+        g.moveTo(-wide * 0.5, hy + headR * 0.6)
+        g.quadraticCurveTo(-wide, hy + headR + 4, -wide * 0.95, bottom)
+        g.lineTo(wide * 0.95, bottom)
+        g.quadraticCurveTo(wide, hy + headR + 4, wide * 0.5, hy + headR * 0.6)
         g.closePath()
       }
-      const arms = (fill: string) => {
-        g.fillStyle = fill
+      const head = () => {
+        g.beginPath()
+        g.arc(0, hy, headR, 0, Math.PI * 2)
+      }
+      const arms = () => {
         for (const sx of [-1, 1]) {
           g.beginPath()
-          if (up) {
-            g.moveTo(sx * wide * 0.7, top + 44)
-            g.lineTo(sx * (wide * 0.95 + 8), top - 10)
-            g.lineTo(sx * (wide * 0.95 - 4), top - 14)
-            g.lineTo(sx * wide * 0.35, top + 44)
-          } else {
-            g.moveTo(sx * wide * 0.75, top + 42)
-            g.lineTo(sx * wide * 1.05, top + 86)
-            g.lineTo(sx * wide * 0.85, top + 88)
-            g.lineTo(sx * wide * 0.5, top + 46)
-          }
+          g.moveTo(sx * wide * 0.75, hy + headR + 14)
+          g.lineTo(sx * (wide * 0.95 + 6), PAD + 2)
+          g.lineTo(sx * (wide * 0.95 - 8), PAD)
+          g.lineTo(sx * wide * 0.3, hy + headR + 10)
           g.closePath()
-          g.fill()
-          g.lineWidth = 4
-          g.strokeStyle = INK
-          g.stroke()
         }
       }
-      if (up) arms('#D9A57A')
-      // 身体（衣服：灰白，染色在 shader 里）
-      body()
+      // 1) 整体描边（粗墨线），2) 整体填色：只剩外轮廓
       g.lineWidth = 7
+      g.lineJoin = 'round'
       g.strokeStyle = INK
+      if (up) {
+        arms()
+        g.stroke()
+      }
+      body()
       g.stroke()
+      head()
+      g.stroke()
+      if (up) {
+        g.fillStyle = '#C99A72'
+        for (const sx of [-1, 1]) {
+          g.beginPath()
+          g.moveTo(sx * wide * 0.75, hy + headR + 14)
+          g.lineTo(sx * (wide * 0.95 + 6), PAD + 2)
+          g.lineTo(sx * (wide * 0.95 - 8), PAD)
+          g.lineTo(sx * wide * 0.3, hy + headR + 10)
+          g.closePath()
+          g.fill()
+        }
+      }
       g.fillStyle = '#FFFFFF'
+      body()
       g.fill()
       g.save()
       body()
@@ -426,23 +651,19 @@ function crowdTex(): THREE.Texture {
       g.fillStyle = '#B8B8B8'
       g.fillRect(wide * 0.25, top, wide, CH)
       g.restore()
-      if (!up) arms('#D9A57A')
-      // 头
-      g.beginPath()
-      g.arc(0, top + 18, 17, 0, Math.PI * 2)
-      g.lineWidth = 7
-      g.strokeStyle = INK
-      g.stroke()
-      g.fillStyle = '#D9A57A'
-      g.fill()
-      g.fillStyle = '#B9805E'
-      g.beginPath()
-      g.arc(0, top + 18, 17, -Math.PI * 0.35, Math.PI * 0.45)
-      g.lineTo(0, top + 18)
+      // 头：肤色平涂 + 发顶一块，右侧手挑阴影
+      g.fillStyle = '#C99A72'
+      head()
       g.fill()
       g.fillStyle = hair[v]
       g.beginPath()
-      g.arc(0, top + 14, 17, Math.PI, Math.PI * 2)
+      g.arc(0, hy - 2, headR, Math.PI * 1.05, Math.PI * 1.95)
+      g.closePath()
+      g.fill()
+      g.fillStyle = 'rgba(90,50,60,0.28)'
+      g.beginPath()
+      g.arc(0, hy, headR, -Math.PI * 0.3, Math.PI * 0.45)
+      g.lineTo(0, hy)
       g.fill()
       g.restore()
     }
@@ -459,6 +680,7 @@ attribute vec3 iCol;
 attribute vec2 iRnd;
 uniform float uTime;
 uniform float uMood;
+uniform float uNear;
 varying vec2 vUv;
 varying vec3 vCol;
 void main() {
@@ -471,6 +693,8 @@ void main() {
   vCol = iCol;
   // 圆柱公告板：只绕竖轴转向镜头
   vec3 right = normalize(vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0]));
+  // 离镜头太近的不画（近景里一个观众比斗士大好几倍，抢戏）
+  if (distance(cameraPosition, iPos) < uNear) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float hop = stand * max(0.0, sin(uTime * 9.0 + iRnd.y * 40.0)) * 0.06;
   vec3 wp = iPos + right * position.x * 0.62 + vec3(0.0, position.y * 0.93 + hop, 0.0);
   vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
@@ -493,14 +717,23 @@ void main() {
   float sat = max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);
   float lum = dot(c, vec3(0.333));
   if (sat < 0.04 && lum > 0.4) c = vCol * lum;
+  // 看台退后：饱和度降 35%、明度再压 20%，斗士才跳得出来
+  c = mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, 0.65) * 0.8;
   gl_FragColor = vec4(c * uShade, 1.0);
   #include <colorspace_fragment>
   #include <fog_fragment>
 }
 `
 
-/** 大块色块：每一片（约 5 米）一种主色，片内小抖动；靠近两端出场门的片偏阵营色（各自的拥趸） */
-const CROWD_COLORS = ['#EFE4CC', '#C9573E', '#D9A441', '#7A5A8E', '#6E9A5E', '#E8DCC4', '#B0623E']
+/**
+ * 大块色块：每一片（约 5 米）一种主色，片内小抖动。按半场偏阵营色：蓝方看台蓝白为主、
+ * 红方看台红白为主，中间一段混色（再加几块中性的米色、赭色）。
+ */
+const CROWD_SIDE = {
+  blue: [TEAM_BLUE, TEAM_BLUE, '#EFE8DA', '#EFE8DA', '#9DB4E0', '#2A3F7A'],
+  red: [TEAM_RED, TEAM_RED, '#EFE8DA', '#EFE8DA', '#E8A090', '#7A2A2A'],
+  mid: [TEAM_BLUE, TEAM_RED, '#EFE8DA', '#EFE8DA', '#C9A46A', '#B0623E'],
+}
 
 function crowdGeometry() {
   const plane = new THREE.PlaneGeometry(1, 1)
@@ -512,8 +745,6 @@ function crowdGeometry() {
   const pos: number[] = []
   const col: number[] = []
   const rnd: number[] = []
-  const blue = new THREE.Color(TEAM_BLUE)
-  const red = new THREE.Color(TEAM_RED)
   const c = new THREE.Color()
   let n = 0
   TIER_Y.forEach((y, k) => {
@@ -536,11 +767,11 @@ function crowdGeometry() {
         )
           continue
         const sector = Math.floor(arc / 5) + k * 31 + (rowOff > 1 ? 7 : 0)
-        c.set(CROWD_COLORS[Math.floor(hash(sector * 3.1) * CROWD_COLORS.length)])
-        // 两端的拥趸：x 越靠端头越偏阵营色
         const side = p.x / (RX + off)
-        if (Math.abs(side) > 0.55 && hash(sector * 5.7) < 0.75)
-          c.copy(side < 0 ? blue : red).offsetHSL(0, -0.05, hash(n) * 0.1)
+        const pal = side < -0.25 ? CROWD_SIDE.blue : side > 0.25 ? CROWD_SIDE.red : CROWD_SIDE.mid
+        // 片的主色占七成，其余按同一调色板随手混
+        const pick = hash(n * 6.1) < 0.7 ? hash(sector * 3.1) : hash(n * 8.3)
+        c.set(pal[Math.floor(pick * pal.length)])
         c.offsetHSL(0, 0, (hash(n * 1.3) - 0.5) * 0.12)
         pos.push(p.x, y, p.y)
         col.push(c.r, c.g, c.b)
@@ -575,6 +806,7 @@ function Crowd({ mood, time }: { mood: number; time?: () => number }) {
             uMap: { value: null },
             uTime: { value: 0 },
             uMood: { value: 0.3 },
+            uNear: { value: 9 },
             // 看台在遮阳布底下：整体压暗一点
             uShade: { value: 0.82 },
           },
@@ -691,6 +923,38 @@ function Skyline() {
   )
 }
 
+/**
+ * 沙地材质：近处风纹淡一半。风纹贴图在 5 米一格的密度下，离镜头几米的地方条纹又粗又硬，
+ * 像斑马纹；按到镜头的距离把颜色往贴图平均色拉（近处 50%，16 米外不变）。
+ */
+function nearSoftSand(map: THREE.Texture) {
+  const mean = new THREE.Color('#E6CFA4')
+  const img = map.image as CanvasImageSource | undefined
+  if (img) {
+    const [, g] = canvas(1, 1)
+    g.drawImage(img, 0, 0, 1, 1)
+    const d = g.getImageData(0, 0, 1, 1).data
+    mean.setRGB(d[0] / 255, d[1] / 255, d[2] / 255, THREE.SRGBColorSpace)
+  }
+  const m = new THREE.MeshBasicMaterial({ map })
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uMean = { value: mean }
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vCamDist;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvCamDist = -mvPosition.z;')
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying float vCamDist;\nuniform vec3 uMean;',
+      )
+      .replace(
+        '#include <map_fragment>',
+        '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uMean, 0.5 * (1.0 - smoothstep(5.0, 16.0, vCamDist)));',
+      )
+  }
+  return m
+}
+
 // ── 整个竞技场 ─────────────────────────────────────────────────────────
 
 export interface ArenaProps {
@@ -709,14 +973,19 @@ export function Arena({ grid = false, mood = 0.3, time, inside }: ArenaProps) {
     const stone = stoneTex()
     const ink = outlineMat(INK, 1.4)
     const wallMat = toon('#FFFFFF', '#B7A2B8', stone)
-    const copingMat = toon('#C9B48E', '#8E7690')
+    // 压顶线脚：比墙面浅一档、带描边，墙顶读得出一道边
+    const copingMat = toon('#F4EAD6', '#B9A2B4')
     const seatMat = toon('#FFFFFF', '#A890A8', seatTex())
     const riserMat = toon('#FFFFFF', '#9C849E', stone)
     const off0 = WALL_IN
     const off1 = WALL_IN + WALL_T
     const meshes: { geo: THREE.BufferGeometry; mat: THREE.Material; outline?: boolean }[] = []
     // 围墙：内面、外面、墙顶压顶（略宽、深一点的石色）
-    meshes.push({ geo: wallFace(off0, 0, WALL_H, true), mat: wallMat, outline: true })
+    meshes.push({
+      geo: wallFace(off0, 0, WALL_H, true, STONE_U, STONE_V, true),
+      mat: wallMat,
+      outline: true,
+    })
     meshes.push({ geo: wallFace(off1, 0, TIER_Y[0], false), mat: wallMat })
     meshes.push({
       geo: ringBand(off0 - 0.12, WALL_H + 0.22, off1, WALL_H + 0.22),
@@ -730,6 +999,16 @@ export function Arena({ grid = false, mood = 0.3, time, inside }: ArenaProps) {
     })
     // 墙顶到第一层看台之间的护栏面
     meshes.push({ geo: ringBand(off0, WALL_H, off1, TIER_Y[0]), mat: seatMat })
+    // 第一层看台前沿一道矮胸墙：前排观众下半身挡在后面
+    const PH = TIER_Y[0] + 0.5
+    meshes.push({ geo: wallFace(off1, TIER_Y[0] - 0.3, PH, true), mat: wallMat, outline: true })
+    meshes.push({ geo: wallFace(off1 + 0.18, TIER_Y[0], PH, false), mat: wallMat })
+    meshes.push({
+      geo: ringBand(off1 - 0.06, PH + 0.08, off1 + 0.24, PH + 0.08),
+      mat: copingMat,
+      outline: true,
+    })
+    meshes.push({ geo: wallFace(off1 - 0.06, PH, PH + 0.08, true), mat: copingMat, outline: true })
     // 三层看台：每层一个台阶面 + 后面一道立面
     TIER_Y.forEach((y, k) => {
       const a = off1 + k * TIER_D
@@ -745,7 +1024,7 @@ export function Arena({ grid = false, mood = 0.3, time, inside }: ArenaProps) {
       outline: true,
     })
     meshes.push({ geo: wallFace(outer + 0.6, 0, BACK_H, false), mat: riserMat })
-    return { meshes, ink, outer }
+    return { meshes, ink, outer, wallMat }
   }, [])
 
   // 遮阳布：从后墙上方斜着罩到第一层看台前沿上空，中间微微下垂；米白和阵营色条纹交替
@@ -830,7 +1109,35 @@ export function Arena({ grid = false, mood = 0.3, time, inside }: ArenaProps) {
         team: p.x < 0 ? TEAM_BLUE : TEAM_RED,
       })
     }
-    const arch = new THREE.ShapeGeometry(archShape(2.2, 2.3), 12)
+    // 门洞：拱形往墙里挤出 3 米的通道，从里面看（BackSide），顶点色从门口往深处渐暗
+    const arch = new THREE.ExtrudeGeometry(archShape(2.2, 2.3), {
+      depth: 3,
+      bevelEnabled: false,
+      curveSegments: 12,
+      steps: 6,
+    })
+    arch.translate(0, 0, -3)
+    {
+      const ap = arch.getAttribute('position')
+      const col: number[] = []
+      const mouth = new THREE.Color('#6A5660')
+      const deep = new THREE.Color('#0E0A12')
+      const cc = new THREE.Color()
+      for (let i = 0; i < ap.count; i++) {
+        const k = Math.pow(Math.min(1, -ap.getZ(i) / 2.4), 0.6)
+        cc.copy(mouth).lerp(deep, k)
+        col.push(cc.r, cc.g, cc.b)
+      }
+      arch.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+    }
+    // 铁闸：拱形平面，UV 用米（格栅贴图按 0.28 × 0.5 米重复）
+    const bars = new THREE.ShapeGeometry(archShape(2.2, 2.3), 12)
+    {
+      const bp = bars.getAttribute('position')
+      const uv: number[] = []
+      for (let i = 0; i < bp.count; i++) uv.push(bp.getX(i) / 0.28 + 0.5, bp.getY(i) / 0.5)
+      bars.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+    }
     const frameShape = archShape(3.0, 2.75)
     frameShape.holes.push(archShape(2.2, 2.3) as unknown as THREE.Path)
     const frame = new THREE.ExtrudeGeometry(frameShape, {
@@ -838,6 +1145,29 @@ export function Arena({ grid = false, mood = 0.3, time, inside }: ArenaProps) {
       bevelEnabled: false,
       curveSegments: 12,
     })
+    {
+      // 门框的石块比墙面小一号（拱券石）
+      const fu = frame.getAttribute('uv')
+      for (let i = 0; i < fu.count; i++) fu.setXY(i, fu.getX(i) / 2.6, fu.getY(i) / 1.15)
+    }
+    // 墙缺口的补板：矩形墙面挖出门洞，往墙里厚 0.6 米，盖住弯墙和平门框之间的缝
+    const fillShape = new THREE.Shape()
+    fillShape.moveTo(-1.8, 0)
+    fillShape.lineTo(-1.8, WALL_H)
+    fillShape.lineTo(1.8, WALL_H)
+    fillShape.lineTo(1.8, 0)
+    fillShape.closePath()
+    fillShape.holes.push(archShape(2.2, 2.3) as unknown as THREE.Path)
+    const fill = new THREE.ExtrudeGeometry(fillShape, {
+      depth: 0.6,
+      bevelEnabled: false,
+      curveSegments: 12,
+    })
+    fill.translate(0, 0, -0.62)
+    {
+      const fp = fill.getAttribute('uv')
+      for (let i = 0; i < fp.count; i++) fp.setXY(i, fp.getX(i) / STONE_U, fp.getY(i) / STONE_V)
+    }
     // 门帘：中间微微鼓出来的一片
     const curtain = new THREE.PlaneGeometry(2.2, 1.35, 8, 1)
     const cp = curtain.getAttribute('position')
@@ -862,25 +1192,60 @@ export function Arena({ grid = false, mood = 0.3, time, inside }: ArenaProps) {
         )
       return { team, geo: mergeGeometries(list)! }
     })
-    return { gates, flags, arch, frame, curtain }
+    // 墙脚阴影带：沙地上贴墙一圈 + 墙面最下面一截，越靠墙角越深
+    const footSand = ringBand(WALL_IN - 0.75, 0.006, WALL_IN + 0.02, 0.006)
+    const footWall = wallFace(WALL_IN - 0.006, 0, 0.55, true, STONE_U, 0.55, true)
+    return { gates, flags, arch, bars, frame, fill, curtain, footSand, footWall }
   }, [])
 
   const floor = useMemo(() => {
     const t = sandTexture().clone()
     t.wrapS = t.wrapT = THREE.RepeatWrapping
     t.needsUpdate = true
-    return { geo: floorGeometry(WALL_IN + 0.02), tex: t }
+    return { geo: floorGeometry(WALL_IN + 0.02), mat: nearSoftSand(t) }
   }, [])
   const gridGeo = useMemo(() => gridGeometry(inside), [inside])
   const stoneFrame = useMemo(() => toon('#FFFFFF', '#B7A2B8', stoneTex()), [])
-  const darkArch = useMemo(() => new THREE.MeshBasicMaterial({ color: '#241C2A' }), [])
+  const tunnelMat = useMemo(
+    () => new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }),
+    [],
+  )
+  const barsMat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        map: barsTex(),
+        transparent: true,
+        alphaTest: 0.5,
+        side: THREE.DoubleSide,
+      }),
+    [],
+  )
+  // 墙脚阴影：沙地那圈外侧（贴墙）深、墙面那截底下深
+  const footMats = useMemo(() => {
+    const mk = (flip: boolean) => {
+      const t = gradTex().clone()
+      if (flip) {
+        t.repeat.set(1, -1)
+        t.offset.set(0, 1)
+      }
+      t.needsUpdate = true
+      return new THREE.MeshBasicMaterial({
+        color: '#3A2840',
+        alphaMap: t,
+        transparent: true,
+        opacity: 0.8,
+        depthWrite: false,
+      })
+    }
+    return { sand: mk(true), wall: mk(false) }
+  }, [])
 
   return (
     <group>
       {/* 沙地：不吃光照（颜色直出），影子是叠在上面的一层冷紫 */}
-      <mesh geometry={floor.geo}>
-        <meshBasicMaterial map={floor.tex} />
-      </mesh>
+      <mesh geometry={floor.geo} material={floor.mat} />
+      <mesh geometry={deco.footSand} material={footMats.sand} />
+      <mesh geometry={deco.footWall} material={footMats.wall} />
       <mesh geometry={floor.geo} position-y={0.003} receiveShadow>
         <shadowMaterial color="#5A3E6A" opacity={0.42} />
       </mesh>
@@ -903,7 +1268,9 @@ export function Arena({ grid = false, mood = 0.3, time, inside }: ArenaProps) {
       {/* 出场门 */}
       {deco.gates.map((g, i) => (
         <group key={i} position={g.pos} rotation-y={g.rot}>
-          <mesh geometry={deco.arch} material={darkArch} position-z={0.02} />
+          <mesh geometry={deco.arch} material={tunnelMat} />
+          <mesh geometry={deco.bars} material={barsMat} position-z={-0.7} />
+          <mesh geometry={deco.fill} material={built.wallMat} receiveShadow />
           <mesh geometry={deco.frame} material={stoneFrame} position-z={0.0} castShadow />
           <mesh geometry={deco.frame} material={built.ink} position-z={0.0} />
           <mesh geometry={deco.curtain} position={[0, 2.3 - 0.67, 0.08]}>

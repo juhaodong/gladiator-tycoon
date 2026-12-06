@@ -4,7 +4,7 @@
 // 只读 data/ 的类型，不碰 store / services / domain。
 
 import { useFrame, useThree } from '@react-three/fiber'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -244,6 +244,42 @@ export interface VrmFighterProps {
   }
   /** 挨打：每 cycle 秒、在 at 秒（循环内）被打中一次，后仰再回架势 */
   hurt?: { cycle: number; at: number; time: (clock: number) => number }
+  /** 脚下阵营色光圈（竞技场里远景分得清谁是哪队） */
+  halo?: boolean
+  /** 倒地：光圈变灰 */
+  down?: boolean
+}
+
+let HALO_TEX: THREE.Texture | null = null
+/** 光圈贴图：白色实心椭圆、外沿一道亮边，往里渐淡（颜色在材质里染） */
+function haloTex() {
+  if (HALO_TEX) return HALO_TEX
+  const c = document.createElement('canvas')
+  c.width = c.height = 128
+  const g = c.getContext('2d')!
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 62)
+  gr.addColorStop(0, 'rgba(255,255,255,0.35)')
+  gr.addColorStop(0.72, 'rgba(255,255,255,0.55)')
+  gr.addColorStop(0.8, 'rgba(255,255,255,1)')
+  gr.addColorStop(0.92, 'rgba(255,255,255,1)')
+  gr.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = gr
+  g.fillRect(0, 0, 128, 128)
+  HALO_TEX = new THREE.CanvasTexture(c)
+  return HALO_TEX
+}
+const HALO_GEO = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
+const GREY = new THREE.Color('#8C8C8C')
+const WHITE = new THREE.Color('#FFFFFF')
+/** 每帧改光圈颜色（模块函数：lint 不让在组件里改 memo 出来的对象） */
+function paintHalo(m: THREE.MeshBasicMaterial, team: THREE.Color, flash: number, down: boolean) {
+  if (down) {
+    m.color.copy(GREY)
+    m.opacity = 0.35
+    return
+  }
+  m.color.copy(team).lerp(WHITE, flash)
+  m.opacity = 0.6 + flash * 0.35
 }
 
 export function VrmFighter({
@@ -256,10 +292,23 @@ export function VrmFighter({
   attack,
   hurt,
   instance,
+  halo = false,
+  down = false,
 }: VrmFighterProps) {
   const [vrm, setVrm] = useState<VRM | null>(null)
   const [kit, setKit] = useState<VrmKit | null>(null)
   const tRef = useRef<number | null>(null)
+  const haloMat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        map: haloTex(),
+        transparent: true,
+        depthWrite: false,
+        color: team,
+      }),
+    [team],
+  )
+  const teamColor = useMemo(() => new THREE.Color(team), [team])
   // 冷峻：女 angry 0.3 + 眯眼；男只压眉、眯眼、闭嘴、嘴角略下压（整脸 angry 会咧嘴）
   const face =
     expression ??
@@ -351,11 +400,15 @@ export function VrmFighter({
         }
       }
     }
+    let flash = 0
     if (hurt && tRef.current === null) {
       const time = hurt.time(clock.elapsedTime) - hurt.at
       const a = ((time % hurt.cycle) + hurt.cycle) % hurt.cycle
       if (a < 0.75) pose = vrmHurtPose(gear, a)
+      // 受击：光圈白闪一下（0.2 秒内褪回）
+      if (a < 0.2) flash = 1 - a / 0.2
     }
+    if (halo) paintHalo(haloMat, teamColor, flash, down)
     applyVrmPose(vrm, pose)
     if (attack) kit?.update(pose)
     const em = vrm.expressionManager
@@ -367,6 +420,15 @@ export function VrmFighter({
     <>
       <group position={position} rotation-y={rotationY}>
         <primitive object={vrm.scene} />
+        {halo && (
+          <mesh
+            geometry={HALO_GEO}
+            material={haloMat}
+            position-y={0.015}
+            scale={url.includes('Male') ? 0.95 : 0.8}
+            renderOrder={1}
+          />
+        )}
       </group>
       {attack && kit && (
         <VrmAttackFx
