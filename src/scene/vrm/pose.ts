@@ -35,6 +35,9 @@ export interface VrmPose {
 /** 工坊调姿势用：?vp={json} 浅合并覆盖 */
 export const VRM_POSE_OVERRIDE: { value: VrmPose | null } = { value: null }
 
+/** 姿势数值的参考臀高（米） */
+const REF_HIPS = 0.87
+
 const e = new THREE.Euler()
 const q = new THREE.Quaternion()
 const q2 = new THREE.Quaternion()
@@ -106,8 +109,11 @@ export function applyVrmPose(vrm: VRM, base: VrmPose) {
   const rest = restOf(vrm)
   const h = vrm.humanoid
   const S = vrm.meta?.metaVersion === '0' ? -1 : 1
+  // 姿势按参考身高（成年女底模，臀高 0.87m）写，换底模按臀高等比缩放
+  const k = rest.hips.y / REF_HIPS
   /** 规范坐标 → 世界 */
-  const W = (p: V3) => vrm.scene.localToWorld(new THREE.Vector3(p[0] * S, p[1], p[2] * S))
+  const W = (p: V3) =>
+    vrm.scene.localToWorld(new THREE.Vector3(p[0] * S * k, p[1] * k, p[2] * S * k))
   h.resetNormalizedPose()
   // 静止世界朝向：标准化骨骼静止时和场景同向
   const sceneQ = vrm.scene.getWorldQuaternion(new THREE.Quaternion())
@@ -116,7 +122,7 @@ export function applyVrmPose(vrm: VRM, base: VrmPose) {
   hips.position.copy(rest.hips)
   if (pose.hipsOffset) {
     const [x, y, z] = pose.hipsOffset
-    hips.position.add(v.set(x * S, y, z * S))
+    hips.position.add(v.set(x * S * k, y * k, z * S * k))
   }
   for (const [name, r] of Object.entries(pose.fk ?? {})) {
     const node = h.getNormalizedBoneNode(name as VRMHumanBoneName)
@@ -193,25 +199,25 @@ export function applyVrmPose(vrm: VRM, base: VrmPose) {
 }
 
 /**
- * 鱼盔斗士亮相：持盾的左侧在前，盾立在身前挡住腰到胸；右手短剑举过盾沿、剑尖指向前方。
- * 重心压低在后脚，上身扭向镜头。
+ * 鱼盔斗士亮相（E2 那套规则）：重心压在后面的右腿上，胯往右顶、右胯高；
+ * 胯朝持盾一侧扭、胸再扭回镜头，头再多转一点看镜头；
+ * 盾立在身前左侧，剑手屈肘举在肩前，剑尖朝前上方。
  */
 export const MURMILLO_HERO: VrmPose = {
-  hipsOffset: [0, -0.07, -0.02],
+  hipsOffset: [-0.045, -0.05, -0.02],
   fk: {
-    hips: [0, -0.45, 0],
-    spine: [0.06, 0.12, 0.03],
-    chest: [0.04, 0.14, 0],
-    upperChest: [0, 0.1, 0],
-    neck: [0, 0.05, 0],
-    head: [0.1, 0.12, -0.06],
+    hips: [0, -0.5, -0.07],
+    spine: [0.04, 0.16, 0.05],
+    chest: [0.03, 0.16, 0.04],
+    upperChest: [-0.02, 0.1, 0.02],
+    neck: [0, 0.08, 0],
+    head: [0.08, 0.16, -0.05],
   },
-  // 盾手：手在腰前，前臂朝前
-  leftHand: { to: [0.3, 0.86, 0.12], pole: [0.8, 1.0, -0.4] },
-  // 剑手：举到肩高，在盾的右上方
-  rightHand: { to: [-0.24, 1.16, 0.22], pole: [-0.8, 0.9, -0.4] },
-  leftFoot: { to: [0.16, 0.09, 0.28], pole: [0.25, 0.5, 1.2] },
-  rightFoot: { to: [-0.2, 0.09, -0.24], pole: [-0.3, 0.5, 1.0] },
+  leftHand: { to: [0.27, 0.82, 0.17], pole: [0.8, 1.0, -0.4] },
+  rightHand: { to: [-0.2, 1.06, 0.2], pole: [-0.8, 0.7, -0.5] },
+  // 承重腿在身体正下方、伸直；前脚放松点地
+  rightFoot: { to: [-0.11, 0.09, -0.1], pole: [-0.2, 0.5, 1.0] },
+  leftFoot: { to: [0.2, 0.1, 0.24], pole: [0.35, 0.5, 1.2] },
   leftGrip: 1,
   rightGrip: 1,
 }

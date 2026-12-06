@@ -7,25 +7,27 @@
 // 材质用二次元头部原型那套二分着色 + 屏幕等宽描边，和 VRM 的 MToon 观感一致。
 
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { VRM, VRMHumanBoneName } from '@pixiv/three-vrm'
 
 import { MToonMaterial } from '@pixiv/three-vrm'
 import { outlineMat } from '../anime/head'
 import { applyVrmPose, type VrmPose } from './pose'
 
-const INK = '#1C1420'
+// 描边：和底模 MToon 的描边同色系（深褐，不是纯黑），细
+const INK = '#2E211C'
 
 interface Paint {
   base: string
   shade: string
-  bias?: number
+  /** 金属：叠 matcap 细高光带 */
+  metal?: boolean
 }
-const BRONZE: Paint = { base: '#B4976A', shade: '#5A4028', bias: 0.15 }
-const STEEL: Paint = { base: '#C4D4EC', shade: '#46556E', bias: 0.3 }
-// 亚麻偏冷白、阴影偏蓝灰：和暖色皮肤拉开
-const LINEN: Paint = { base: '#F4F1EA', shade: '#9C9AAE' }
-const LEATHER: Paint = { base: '#7A4A2A', shade: '#40220F' }
+// 阴影色手挑：古铜阴影偏红褐，钢阴影偏蓝灰，亚麻阴影偏冷紫灰（和暖色皮肤拉开）
+const BRONZE: Paint = { base: '#B07A3A', shade: '#6B3F24', metal: true }
+const STEEL: Paint = { base: '#A9B6C6', shade: '#4A5468', metal: true }
+const LINEN: Paint = { base: '#EFE9DC', shade: '#A49CA6' }
+const LEATHER: Paint = { base: '#6E4326', shade: '#3A2114' }
 
 function teamPaint(team: string): Paint {
   const c = new THREE.Color(team)
@@ -35,53 +37,154 @@ function teamPaint(team: string): Paint {
   return { base: `#${c.getHexString()}`, shade: `#${shade.getHexString()}` }
 }
 
-// 材质：和底模同一套 MToon（同样吃场景灯光、同样的二分明暗），金属再叠一张代码画的 matcap 高光
+function canvas(w: number, h: number) {
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  return [c, c.getContext('2d')!] as const
+}
+function tex(c: HTMLCanvasElement, repeatX = 1) {
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  t.wrapS = THREE.RepeatWrapping
+  t.repeat.x = repeatX
+  t.anisotropy = 4
+  return t
+}
+
+// matcap：只要一道细的硬边高光带（二次元金属），不要大片白
 let METAL_CAP: THREE.Texture | null = null
 function metalCap(): THREE.Texture {
   if (METAL_CAP) return METAL_CAP
-  const c = document.createElement('canvas')
-  c.width = c.height = 128
-  const g = c.getContext('2d')!
+  const [c, g] = canvas(128, 128)
   g.fillStyle = '#000'
   g.fillRect(0, 0, 128, 128)
-  // 上方一道硬边亮带 + 下方一道弱反光：二次元金属的「两道光」
-  g.fillStyle = '#fff'
+  g.strokeStyle = '#fff'
+  g.lineWidth = 3
   g.beginPath()
-  g.ellipse(64, 40, 46, 13, -0.2, 0, Math.PI * 2)
-  g.fill()
-  g.fillStyle = '#6a6a6a'
+  g.arc(64, 96, 64, Math.PI * 1.25, Math.PI * 1.75)
+  g.stroke()
+  g.strokeStyle = '#555'
+  g.lineWidth = 3
   g.beginPath()
-  g.ellipse(64, 104, 40, 6, 0, 0, Math.PI * 2)
-  g.fill()
-  g.fillStyle = '#fff'
-  g.beginPath()
-  g.arc(44, 34, 6, 0, Math.PI * 2)
-  g.fill()
-  METAL_CAP = new THREE.CanvasTexture(c)
-  METAL_CAP.colorSpace = THREE.SRGBColorSpace
+  g.arc(64, 30, 60, Math.PI * 0.25, Math.PI * 0.75)
+  g.stroke()
+  METAL_CAP = tex(c)
   return METAL_CAP
+}
+
+/**
+ * 金属板贴图（白底，乘材质色）：两道刻线、一排铆钉、边缘磨损、几道划痕。
+ * u 绕一圈、v 沿板宽（0 = 下沿、1 = 上沿）。
+ */
+const PLATE = new Map<string, THREE.Texture>()
+function plateTex(kind: 'band' | 'plate' | 'dome', repeatX = 1): THREE.Texture {
+  const k = `${kind}|${repeatX}`
+  let t = PLATE.get(k)
+  if (t) return t
+  const W = 256
+  const H = 128
+  const [c, g] = canvas(W, H)
+  g.fillStyle = '#fff'
+  g.fillRect(0, 0, W, H)
+  // 轻微的明暗起伏（锻打痕）
+  for (let i = 0; i < 40; i++) {
+    g.fillStyle = `rgba(0,0,0,${0.02 + ((i * 37) % 5) * 0.008})`
+    g.beginPath()
+    g.ellipse((i * 53) % W, (i * 29) % H, 18, 6, (i % 7) * 0.4, 0, Math.PI * 2)
+    g.fill()
+  }
+  const ink = 'rgba(40,22,10,0.75)'
+  if (kind !== 'dome') {
+    // 刻线：上下沿内侧各一道
+    g.fillStyle = ink
+    g.fillRect(0, H * 0.1, W, 2)
+    g.fillRect(0, H * 0.9 - 2, W, 2)
+    // 边缘磨损：亮
+    g.fillStyle = 'rgba(255,240,210,0.5)'
+    g.fillRect(0, 0, W, 4)
+    g.fillRect(0, H - 4, W, 4)
+  }
+  if (kind === 'band' || kind === 'dome') {
+    // 铆钉一排
+    const y = kind === 'dome' ? H * 0.9 : H * 0.5
+    for (let x = 16; x < W; x += 32) {
+      g.fillStyle = 'rgba(40,22,10,0.7)'
+      g.beginPath()
+      g.arc(x, y, 6, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = 'rgba(255,236,200,0.9)'
+      g.beginPath()
+      g.arc(x - 1, y - 1, 3.5, 0, Math.PI * 2)
+      g.fill()
+    }
+  }
+  // 划痕
+  g.strokeStyle = 'rgba(255,240,215,0.35)'
+  g.lineWidth = 1
+  for (let i = 0; i < 7; i++) {
+    const x = (i * 71) % W
+    const y = (i * 43) % H
+    g.beginPath()
+    g.moveTo(x, y)
+    g.lineTo(x + 14 + (i % 3) * 6, y + 4 - (i % 4) * 3)
+    g.stroke()
+  }
+  t = tex(c, repeatX)
+  PLATE.set(k, t)
+  return t
+}
+
+/** 布：细织纹 + 下摆一道阵营色 / 深色滚边 */
+const CLOTH = new Map<string, THREE.Texture>()
+function clothTex(hem: string, repeatX = 1, bg = '#fff'): THREE.Texture {
+  const k = `${hem}|${repeatX}|${bg}`
+  let t = CLOTH.get(k)
+  if (t) return t
+  const [c, g] = canvas(256, 128)
+  g.fillStyle = bg
+  g.fillRect(0, 0, 256, 128)
+  g.fillStyle = 'rgba(0,0,0,0.018)'
+  for (let y = 0; y < 128; y += 3) g.fillRect(0, y, 256, 1)
+  for (let x = 0; x < 256; x += 4) g.fillRect(x, 0, 1, 128)
+  // 褶：几道竖向的浅影
+  for (let i = 0; i < 9; i++) {
+    const x = (i * 29 + 7) % 256
+    const grd = g.createLinearGradient(x - 10, 0, x + 10, 0)
+    grd.addColorStop(0, 'rgba(0,0,0,0)')
+    grd.addColorStop(0.5, 'rgba(60,50,70,0.10)')
+    grd.addColorStop(1, 'rgba(0,0,0,0)')
+    g.fillStyle = grd
+    g.fillRect(x - 10, 0, 20, 128)
+  }
+  g.fillStyle = hem
+  g.fillRect(0, 0, 256, 12)
+  g.fillStyle = 'rgba(255,230,170,0.9)'
+  g.fillRect(0, 14, 256, 2)
+  t = tex(c, repeatX)
+  CLOTH.set(k, t)
+  return t
 }
 
 const matCache = new Map<string, THREE.Material>()
 function paintMat(p: Paint, map?: THREE.Texture) {
-  const k = `${p.base}|${p.shade}|${p.bias ?? 0}|${map?.uuid ?? ''}`
+  const k = `${p.base}|${p.shade}|${map?.uuid ?? ''}`
   let m = matCache.get(k)
   if (!m) {
-    const metal = (p.bias ?? 0) > 0
     const mt = new MToonMaterial({
       color: new THREE.Color(p.base),
       shadeColorFactor: new THREE.Color(p.shade),
-      shadingToonyFactor: 0.92,
-      shadingShiftFactor: -0.1 - (p.bias ?? 0) * 0.6,
-      parametricRimColorFactor: new THREE.Color(metal ? '#fff6dc' : '#fff2e6'),
-      parametricRimFresnelPowerFactor: metal ? 3 : 5,
+      shadingToonyFactor: 0.9,
+      shadingShiftFactor: p.metal ? -0.05 : -0.15,
+      parametricRimColorFactor: new THREE.Color(p.metal ? '#5a4a36' : '#2a2622'),
+      parametricRimFresnelPowerFactor: 4,
       parametricRimLiftFactor: 0,
       rimLightingMixFactor: 1,
-      matcapFactor: metal ? new THREE.Color(0.6, 0.56, 0.48) : new THREE.Color(0, 0, 0),
-      matcapTexture: metal ? metalCap() : undefined,
+      matcapFactor: p.metal ? new THREE.Color(0.55, 0.5, 0.42) : new THREE.Color(0, 0, 0),
+      matcapTexture: p.metal ? metalCap() : undefined,
       map,
+      shadeMultiplyTexture: map,
     })
-    if (metal) mt.parametricRimColorFactor.multiplyScalar(0.5)
     matCache.set(k, (m = mt))
   }
   return m
@@ -94,7 +197,7 @@ function inkMat(px: number) {
 }
 
 /** 一个零件 = 着色网格 + 反面描边壳 */
-function part(geo: THREE.BufferGeometry, paint: Paint, px = 1.6, map?: THREE.Texture): THREE.Group {
+function part(geo: THREE.BufferGeometry, paint: Paint, px = 1.1, map?: THREE.Texture): THREE.Group {
   const g = new THREE.Group()
   const m = new THREE.Mesh(geo, paintMat(paint, map))
   m.castShadow = true
@@ -133,35 +236,71 @@ function measure(meshes: THREE.Mesh[], keep: (p: THREE.Vector3) => boolean, S = 
   return e
 }
 
-/** 把开口的薄面（环带、盾面、帽檐）加上厚度：外层 + 沿法线往里缩的反向内层，描边壳才不会糊成黑块 */
-function shell(geo: THREE.BufferGeometry, t = 0.006): THREE.BufferGeometry {
-  // 先在共享顶点上算平滑法线，再拆成独立三角形（否则是一块块的平面）
-  if (geo.index) geo.computeVertexNormals()
-  const a = geo.index ? geo.toNonIndexed() : geo.clone()
-  if (!geo.index) a.computeVertexNormals()
-  const b = a.clone()
-  const pos = b.getAttribute('position')
-  const nor = b.getAttribute('normal')
-  for (let i = 0; i < pos.count; i++) {
-    pos.setXYZ(
-      i,
-      pos.getX(i) - nor.getX(i) * t,
-      pos.getY(i) - nor.getY(i) * t,
-      pos.getZ(i) - nor.getZ(i) * t,
-    )
+/**
+ * 把开口的薄面（环带、盾面、帽檐）做成有厚度的板：外层 + 沿法线内缩的反向内层 + 开口边上的侧壁。
+ * 侧壁让厚度看得见，描边壳也不会糊成黑块。
+ */
+function shell(geo: THREE.BufferGeometry, t = 0.008): THREE.BufferGeometry {
+  const src = geo.index ? geo : mergeVertices(geo)
+  src.computeVertexNormals()
+  const P = src.getAttribute('position')
+  const N = src.getAttribute('normal')
+  const UV = src.getAttribute('uv')
+  const idx = src.index!.array
+  const pos: number[] = []
+  const nor: number[] = []
+  const uv: number[] = []
+  const v = new THREE.Vector3()
+  const n = new THREE.Vector3()
+  const push = (i: number, inner: boolean, nx?: THREE.Vector3) => {
+    v.fromBufferAttribute(P, i)
+    n.fromBufferAttribute(N, i)
+    if (inner) v.addScaledVector(n, -t)
+    const nn = nx ?? (inner ? n.clone().negate() : n)
+    pos.push(v.x, v.y, v.z)
+    nor.push(nn.x, nn.y, nn.z)
+    if (UV) uv.push(UV.getX(i), UV.getY(i))
+    else uv.push(0, 0)
   }
-  // 反转三角形绕序 + 法线
-  for (let i = 0; i < pos.count; i += 3) {
-    for (const at of [pos, nor]) {
-      const x = at.getX(i + 1),
-        y = at.getY(i + 1),
-        z = at.getZ(i + 1)
-      at.setXYZ(i + 1, at.getX(i + 2), at.getY(i + 2), at.getZ(i + 2))
-      at.setXYZ(i + 2, x, y, z)
+  const edges = new Map<string, [number, number]>()
+  for (let k = 0; k < idx.length; k += 3) {
+    const [a, b, c] = [idx[k], idx[k + 1], idx[k + 2]]
+    push(a, false)
+    push(b, false)
+    push(c, false)
+    push(a, true)
+    push(c, true)
+    push(b, true)
+    for (const [x, y] of [
+      [a, b],
+      [b, c],
+      [c, a],
+    ]) {
+      const key = x < y ? `${x}_${y}` : `${y}_${x}`
+      if (edges.has(key)) edges.delete(key)
+      else edges.set(key, [x, y])
     }
   }
-  for (let i = 0; i < nor.count; i++) nor.setXYZ(i, -nor.getX(i), -nor.getY(i), -nor.getZ(i))
-  return mergeGeometries([a, b])!
+  // 侧壁：边 a→b（内侧在左），外法线 = 边 × 面法线
+  const pa = new THREE.Vector3()
+  const pb = new THREE.Vector3()
+  for (const [a, b] of edges.values()) {
+    pa.fromBufferAttribute(P, a)
+    pb.fromBufferAttribute(P, b)
+    n.fromBufferAttribute(N, a)
+    const out = pb.clone().sub(pa).cross(n).normalize()
+    push(a, false, out)
+    push(a, true, out)
+    push(b, true, out)
+    push(a, false, out)
+    push(b, true, out)
+    push(b, false, out)
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  return g
 }
 
 /**
@@ -271,8 +410,11 @@ function loft(
       const p11 = (i + 1) * cols + j2
       idx.push(p00, p01, p10, p01, p11, p10)
     }
+  const uvs: number[] = []
+  for (let i = 0; i <= rings; i++) for (let j = 0; j < cols; j++) uvs.push(j / sectors, i / rings)
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   g.setIndex(idx)
   g.computeVertexNormals()
   // 法线要朝外：检查第一个顶点
@@ -378,7 +520,7 @@ function shieldFace(team: string): THREE.Texture {
   return t
 }
 
-export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose) {
+export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose, opts: { female: boolean }) {
   const held: { obj: THREE.Object3D; kind: 'shield' | 'sword' }[] = []
   const h = vrm.humanoid
   vrm.humanoid.resetNormalizedPose()
@@ -433,58 +575,75 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose) {
     return new Float32Array(out)
   })()
   const UP = (p: THREE.Vector3, dy: number) => p.clone().add(new THREE.Vector3(0, dy, 0))
+  /** 腋下高度：上臂下沿再低一点 */
+  const armpit = rArm.y - 0.045
 
-  // ── 胸：亚麻裹胸，贴着胸形走；斜挎皮带 ──
-  {
-    const a = UP(chest, -0.12)
-    const g = loft(pts, a, UP(chest, 0.04), { t0: 0, t1: 0.88, rings: 6, pad: 0.01, rMax: 0.17 })
-    attach('upperChest', part(shell(g, 0.006), LINEN, 1.4), a)
-    // 上下两道收边
-    for (const t of [0.005, 0.135]) {
-      const e = loft(pts, a, UP(chest, 0.04), {
-        t0: t / 0.16 - 0.04,
-        t1: t / 0.16 + 0.04,
-        rings: 1,
-        pad: 0.016,
-        rMax: 0.17,
-      })
-      attach('upperChest', part(shell(e, 0.006), LEATHER, 1), a)
+  // ── 上身（女）：亚麻短上衣（到腋下）+ 两条肩带 + 贴胸形的古铜胸甲；腹部露一截 ──
+  if (opts.female) {
+    const a = UP(chest, -0.13)
+    const top = new THREE.Vector3(0, armpit, chest.z)
+    const tube = loft(pts, a, top, { t0: 0, t1: 1, rings: 6, pad: 0.014, rMax: 0.17 })
+    attach('upperChest', part(shell(tube, 0.006), LINEN, 1, clothTex('#6E4326', 3)), a)
+    // 胸甲：只做前面一段弧，比上衣再外扩一层
+    const plate = loft(pts, UP(a, 0.012), top, {
+      t0: 0,
+      t1: 0.96,
+      rings: 6,
+      pad: 0.03,
+      rMax: 0.17,
+      arc: Math.PI * 0.62,
+    })
+    attach('upperChest', part(shell(plate, 0.008), BRONZE, 1.1, plateTex('plate', 1)), UP(a, 0.012))
+    // 肩带：从前胸上沿翻过肩到背后
+    for (const sx of [-1, 1]) {
+      const x = sx * 0.075
+      const e = measure(
+        meshes,
+        (p) => Math.abs(p.x - x) < 0.015 && p.y > armpit - 0.03 && p.y < armpit + 0.12,
+        S,
+      )
+      const yTop = e.maxY + 0.012
+      const zf = measure(
+        meshes,
+        (p) => Math.abs(p.x - x) < 0.015 && Math.abs(p.y - armpit) < 0.012,
+        S,
+      )
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(x * 0.95, armpit - 0.01, zf.maxZ + 0.012),
+        new THREE.Vector3(x, yTop - 0.02, (zf.maxZ + e.maxZ) / 2 - 0.005),
+        new THREE.Vector3(x * 1.05, yTop, (zf.maxZ + zf.minZ) / 2),
+        new THREE.Vector3(x, yTop - 0.02, (zf.minZ + e.minZ) / 2 + 0.005),
+        new THREE.Vector3(x * 0.95, armpit - 0.01, zf.minZ - 0.012),
+      ])
+      const sg = new THREE.TubeGeometry(curve, 16, 0.011, 6)
+      sg.scale(1.4, 1, 1)
+      attach('upperChest', part(sg, LEATHER, 0.9), new THREE.Vector3(0, 0, 0).add(at('upperChest')))
     }
   }
 
   // ── 腰：宽铜腰带（balteus）+ 亚麻缠腰布（subligaculum）+ 阵营色前片 ──
   {
-    const a = UP(hips, -0.03)
-    const belt = loft(pts, a, UP(hips, 0.09), { t0: 0, t1: 1, rings: 3, pad: 0.016, rMax: 0.22 })
-    attach('hips', part(shell(belt, 0.008), BRONZE, 1.6), a)
-    // 铆钉一排
+    const a = UP(hips, -0.035)
+    const belt = loft(pts, a, UP(hips, 0.075), { t0: 0, t1: 1, rings: 3, pad: 0.024, rMax: 0.22 })
+    attach('hips', part(shell(belt, 0.01), BRONZE, 1.1, plateTex('band', 3)), a)
     const e = measure(
       meshes,
       (p) => Math.abs(p.y - (hips.y + 0.03)) < 0.02 && Math.abs(p.x) < 0.2,
       S,
     )
-    const rx = (e.maxX - e.minX) / 2 + 0.02
-    const rz = (e.maxZ - e.minZ) / 2 + 0.022
+    const rz = (e.maxZ - e.minZ) / 2 + 0.03
     const cz = (e.maxZ + e.minZ) / 2
-    for (const ang of [-0.9, -0.45, 0, 0.45, 0.9]) {
-      const rv = part(new THREE.SphereGeometry(0.011, 8, 6), STEEL, 0)
-      attach(
-        'hips',
-        rv,
-        new THREE.Vector3(Math.sin(ang) * rx, hips.y + 0.03, cz + Math.cos(ang) * rz),
-      )
-    }
-    // 缠腰布：从腰带下沿到大腿根，下摆外张
-    const skirt = loft(pts, UP(hips, -0.02), UP(hips, -0.2), {
+    // 缠腰布：从腰带下沿到大腿根，下摆外张，下沿一道阵营色滚边
+    const skirt = loft(pts, UP(hips, -0.03), UP(hips, -0.23), {
       t0: 0,
       t1: 1,
       rings: 4,
-      pad: 0.012,
+      pad: 0.02,
       rMax: 0.24,
-      flare: 0.22,
+      flare: 0.24,
     })
-    attach('hips', part(shell(skirt, 0.006), LINEN, 1.4), UP(hips, -0.02))
-    // 前片：从腰带垂到大腿中段，下端略收；阵营色
+    attach('hips', part(shell(skirt, 0.006), LINEN, 1, clothTex(TEAM.base, 3)), UP(hips, -0.03))
+    // 前片：阵营色，从腰带垂到大腿中段，下端略收，金色滚边
     const flap = new THREE.PlaneGeometry(0.15, 0.3, 1, 4)
     const fp = flap.getAttribute('position')
     for (let i = 0; i < fp.count; i++) {
@@ -492,10 +651,18 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose) {
       fp.setX(i, fp.getX(i) * (0.8 + (y + 0.15) * 0.7))
       fp.setZ(i, -((y - 0.15) ** 2) * 0.2)
     }
+    // 滚边在下摆
+    const fuv = flap.getAttribute('uv')
+    for (let i = 0; i < fuv.count; i++) fuv.setY(i, 1 - fuv.getY(i))
     attach(
       'hips',
-      part(shell(flap, 0.005), TEAM, 1.4),
-      new THREE.Vector3(0, hips.y - 0.13, cz + rz + 0.01),
+      part(
+        shell(flap, 0.005),
+        { base: '#ffffff', shade: TEAM.shade },
+        1,
+        clothTex('#D9B060', 1, TEAM.base),
+      ),
+      new THREE.Vector3(0, hips.y - 0.15, cz + rz + 0.012),
     )
   }
 
@@ -515,26 +682,34 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose) {
         t1,
         rings: 1,
         sectors: 16,
-        pad: 0.012 + k * 0.001,
+        pad: 0.016 + k * 0.001,
         rMax: 0.075,
         flare: 0.08,
         front: fwd,
       })
       attach(
         lower ? 'rightLowerArm' : 'rightUpperArm',
-        part(shell(g, 0.005), i % 2 ? BRONZE : STEEL, 1.3),
+        part(shell(g, 0.006), i % 2 ? BRONZE : STEEL, 1, plateTex('plate', 2)),
         a,
       )
     }
     // 护肩：三片叠甲，盖住肩头
     for (let i = 0; i < 3; i++) {
-      const sh = new THREE.SphereGeometry(0.08 - i * 0.008, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2.4)
+      const sh = new THREE.SphereGeometry(
+        0.085 - i * 0.008,
+        16,
+        6,
+        0,
+        Math.PI * 2,
+        0,
+        Math.PI / 2.4,
+      )
       sh.scale(1.1, 0.55, 1.1)
       sh.rotateZ(0.35)
       attach(
         'rightUpperArm',
-        part(shell(sh, 0.005), i % 2 ? STEEL : BRONZE, 1.4),
-        new THREE.Vector3(rArm.x - 0.05 - i * 0.035, rArm.y + 0.025 - i * 0.012, rArm.z),
+        part(shell(sh, 0.006), i % 2 ? STEEL : BRONZE, 1.1, plateTex('dome')),
+        new THREE.Vector3(rArm.x - 0.05 - i * 0.035, rArm.y + 0.03 - i * 0.012, rArm.z),
       )
     }
   }
@@ -542,23 +717,23 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose) {
   // ── 左腿：铜护胫（ocrea）前半圈贴着小腿 + 护膝；右腿：皮绑腿 ──
   {
     const g = loft(pts, lKnee, lFoot, {
-      t0: 0.02,
-      t1: 0.92,
+      t0: 0.04,
+      t1: 0.9,
       rings: 6,
       sectors: 14,
-      pad: 0.012,
+      pad: 0.016,
       rMax: 0.08,
-      arc: Math.PI * 1.25,
+      arc: Math.PI * 1.2,
     })
-    attach('leftLowerLeg', part(shell(g, 0.007), BRONZE, 1.6), lKnee)
-    const knee = new THREE.SphereGeometry(0.04, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)
+    attach('leftLowerLeg', part(shell(g, 0.008), BRONZE, 1.1, plateTex('plate')), lKnee)
+    const knee = new THREE.SphereGeometry(0.036, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)
     knee.rotateX(Math.PI / 2)
-    knee.scale(1, 1.1, 0.6)
+    knee.scale(1.1, 1.2, 0.5)
     const ke = measure(meshes, (p) => Math.abs(p.y - lKnee.y) < 0.02 && p.x > 0.02 && p.x < 0.16, S)
     attach(
       'leftLowerLeg',
-      part(shell(knee, 0.006), BRONZE, 1.6),
-      new THREE.Vector3(lKnee.x, lKnee.y + 0.01, ke.maxZ + 0.008),
+      part(shell(knee, 0.006), BRONZE, 1.1, plateTex('dome')),
+      new THREE.Vector3(lKnee.x, lKnee.y + 0.01, ke.maxZ + 0.012),
     )
     const rKnee = at('rightLowerLeg')
     const rFoot = at('rightFoot')
@@ -568,88 +743,109 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose) {
         t1: t + 0.09,
         rings: 1,
         sectors: 14,
-        pad: 0.008,
+        pad: 0.01,
         rMax: 0.08,
       })
-      attach('rightLowerLeg', part(shell(w, 0.004), LEATHER, 1.1), rKnee)
+      attach('rightLowerLeg', part(shell(w, 0.005), LEATHER, 1), rKnee)
     }
   }
 
-  // ── 头盔：贴头的开面圆盔 + 前窄后宽的檐（后面下翻成护颈）+ 阵营色鱼鳍冠 ──
+  // ── 头盔：开面圆盔（脸整个露出来）+ 前窄后宽往后下斜的檐 + 两侧护颊 + 阵营色马鬃高冠 ──
   {
     const top0 = measure(hair, () => true, S).maxY
     const baseY = head.y + (top0 - head.y) * 0.52 // 眉毛上沿
     const e = measure(hair, (p) => p.y > baseY, S)
     const cz = (e.maxZ + e.minZ) / 2
-    const rx = (e.maxX - e.minX) / 2 + 0.006
-    const rz = (e.maxZ - e.minZ) / 2 + 0.008
-    const ry = top0 - baseY + 0.012
-    const R = rx
+    const rx = (e.maxX - e.minX) / 2 + 0.01
+    const rz = (e.maxZ - e.minZ) / 2 + 0.012
+    const ry = top0 - baseY + 0.016
     const dome = new THREE.SphereGeometry(1, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2)
     dome.scale(rx, ry, rz)
     const C = new THREE.Vector3(0, baseY, cz)
-    attach('head', part(shell(dome, 0.006), BRONZE, 1.8), C)
-    const cy = baseY
-    const baseR = rx
-    // 额箍：一道钢圈
-    const band = new THREE.TorusGeometry(1, 0.006 / rx, 6, 48)
+    attach('head', part(shell(dome, 0.008), BRONZE, 1.2, plateTex('dome', 3)), C)
+    // 额箍
+    const band = new THREE.TorusGeometry(1, 0.007 / rx, 6, 48)
     band.rotateX(Math.PI / 2)
-    band.scale(rx, rx, rz)
-    attach('head', part(band, STEEL, 1.2), new THREE.Vector3(0, baseY + 0.004, cz))
-    // 檐
-    const brim = new THREE.RingGeometry(baseR * 0.98, baseR * 1.5, 48, 2)
+    band.scale(rx * 1.01, rx, rz * 1.01)
+    attach('head', part(band, STEEL, 0.9), new THREE.Vector3(0, baseY + 0.006, cz))
+    // 檐：前面只有一道窄边，两侧渐宽，后面最宽并往下斜成护颈
+    const brim = new THREE.RingGeometry(1, 1.7, 48, 3)
     brim.rotateX(-Math.PI / 2)
     const bp = brim.getAttribute('position')
     for (let i = 0; i < bp.count; i++) {
       const x = bp.getX(i)
       const z = bp.getZ(i)
       const r = Math.hypot(x, z)
-      const k = (r - baseR * 0.98) / (baseR * 0.52)
+      const k = (r - 1) / 0.7
       const back = Math.max(0, -z / r)
       const front = Math.max(0, z / r)
-      const w = 0.25 + back * 0.75 - front * 0.12
-      const rr = baseR * 0.98 + (r - baseR * 0.98) * w
-      bp.setXYZ(i, (x / r) * rr, -k * (0.006 + back * back * 0.05), (z / r) * rr * (rz / rx))
+      const w = 0.12 + back * 0.88 - front * 0.05
+      const rr = 1 + (r - 1) * w
+      bp.setXYZ(i, (x / r) * rr * rx, -k * w * (0.012 + back * 0.07), (z / r) * rr * rz)
     }
-    attach('head', part(shell(brim, 0.007), BRONZE, 1.6), new THREE.Vector3(0, baseY, cz))
-    // 鳍冠（侧面轮廓）：额前陡起、顶点靠前、往后长长地扫下去，背上三道锯齿
-    const fin = new THREE.Shape()
-    fin.moveTo(R * 0.75, 0)
-    fin.quadraticCurveTo(R * 0.85, R * 0.75, R * 0.35, R * 1.15)
-    fin.lineTo(R * 0.05, R * 0.95)
-    fin.lineTo(-R * 0.25, R * 1.02)
-    fin.lineTo(-R * 0.5, R * 0.8)
-    fin.lineTo(-R * 0.85, R * 0.86)
-    fin.lineTo(-R * 1.05, R * 0.58)
-    fin.lineTo(-R * 1.45, R * 0.52)
-    fin.quadraticCurveTo(-R * 1.1, R * 0.15, -R * 0.75, 0)
-    fin.lineTo(R * 0.75, 0)
-    const fg = new THREE.ExtrudeGeometry(fin, {
-      depth: 0.012,
-      bevelEnabled: true,
-      bevelThickness: 0.004,
-      bevelSize: 0.004,
-      bevelSegments: 1,
-      curveSegments: 8,
-    })
-    fg.translate(0, 0, -0.006)
-    fg.rotateY(-Math.PI / 2) // 形状 x → 规范 +Z（前）
-    attach('head', part(fg, TEAM, 1.6), new THREE.Vector3(0, cy + ry * 0.82, cz))
-    // 冠座：一条铜脊沿着盔顶
-    const ridge = new THREE.TorusGeometry(1, 0.01 / ry, 6, 24, Math.PI)
-    ridge.rotateY(Math.PI / 2)
-    ridge.scale(ry, ry * 1.02, rz * 1.02)
-    attach('head', part(ridge, BRONZE, 1.2), C)
-    // 两侧太阳穴的圆饰
+    attach('head', part(shell(brim, 0.007), BRONZE, 1.1), new THREE.Vector3(0, baseY, cz))
+    // 护颊：两侧各一片，从檐下垂到下颌，下端收窄、往里扣
     for (const sx of [-1, 1]) {
-      const ros = new THREE.CylinderGeometry(0.022, 0.022, 0.01, 16)
-      ros.rotateZ(Math.PI / 2)
+      const g = new THREE.CylinderGeometry(1, 1, 1, 8, 4, true, 0, 0.75)
+      const gp = g.getAttribute('position')
+      for (let i = 0; i < gp.count; i++) {
+        const y = gp.getY(i) + 0.5 // 0 = 下、1 = 上
+        const ang = Math.atan2(gp.getX(i), gp.getZ(i)) - 0.375
+        const taper = 0.55 + 0.45 * y
+        const a2 = sx * (Math.PI / 2 - 0.42) + ang * taper * sx
+        const r = 1 - (1 - y) * 0.12
+        gp.setXYZ(
+          i,
+          Math.sin(a2) * r * rx * 1.04,
+          (y - 1) * ry * 0.95,
+          Math.cos(a2) * r * rz * 1.04,
+        )
+      }
       attach(
         'head',
-        part(ros, STEEL, 1.2),
-        new THREE.Vector3(sx * baseR * 0.98, baseY + 0.014, cz + rz * 0.2),
+        part(shell(g, 0.006), BRONZE, 1.1, plateTex('plate')),
+        new THREE.Vector3(0, baseY + 0.004, cz),
       )
     }
+    // 马鬃冠：沿盔顶从额前到脑后一条高耸的弧，三层叠出厚度，顶端锯齿
+    const crestPts = (h: number, dx: number) => {
+      const N = 18
+      const pos: number[] = []
+      const idx: number[] = []
+      for (let i = 0; i <= N; i++) {
+        const t = i / N
+        const th = THREE.MathUtils.lerp(0.35, Math.PI * 0.92, t) // 从前往后
+        const by = ry * Math.sin(th) * 0.98
+        const bz = rz * Math.cos(th) * 0.98
+        // 高度：前段陡起、中后最高、尾巴拖长
+        const hh =
+          h * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.15)), 0.55) * (i % 2 ? 0.86 : 1)
+        // 往后扫：顶端比根部更靠后
+        const sweep = -hh * 0.45
+        pos.push(dx, by, bz, dx, by + hh, bz + sweep)
+        if (i < N) {
+          const k = i * 2
+          idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3)
+        }
+      }
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+      g.setIndex(idx)
+      return g
+    }
+    const plume = teamPaint(team)
+    const plumeDark: Paint = {
+      base: TEAM.shade,
+      shade: new THREE.Color(TEAM.shade).multiplyScalar(0.6).getStyle(),
+    }
+    attach('head', part(shell(crestPts(ry * 1.9, 0), 0.014), plume, 1.1), C)
+    for (const sx of [-1, 1])
+      attach('head', part(shell(crestPts(ry * 1.5, sx * 0.009), 0.008), plumeDark, 1), C)
+    // 冠座：一条铜脊沿着盔顶
+    const ridge = new THREE.TorusGeometry(1, 0.012 / ry, 6, 24, Math.PI)
+    ridge.rotateY(Math.PI / 2)
+    ridge.scale(ry, ry * 1.02, rz * 1.02)
+    attach('head', part(ridge, BRONZE, 1), C)
   }
 
   // ── 盾：鱼盔的大弧形长方盾（scutum），绑在左前臂；阵营色面 + 铜边 + 中心凸 ──
@@ -748,7 +944,7 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose) {
     const fist = wrist.clone().lerp(wp(knuckle), 0.8)
     if (kind === 'shield') {
       // 盾面朝前（介于身体和镜头之间），立着；手握在盾背中心
-      const n = dirW(1, 0, 0.75)
+      const n = dirW(0.95, 0, 0.8)
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n)
       // 让盾的「高」（局部 Z）尽量朝上
       const up = new THREE.Vector3(0, 0, 1).applyQuaternion(q)
@@ -758,7 +954,7 @@ export function buildMurmilloKit(vrm: VRM, team: string, pose: VrmPose) {
       obj.position.copy(fist).add(n.multiplyScalar(0.07))
     } else {
       // 剑尖指向前上方，剑身平面朝镜头
-      const d = dirW(0.12, 0.35, 1)
+      const d = dirW(0.3, 0.75, 0.6)
       obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d)
       obj.position.copy(fist).add(d.multiplyScalar(0.06))
     }

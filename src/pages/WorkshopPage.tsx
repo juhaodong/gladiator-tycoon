@@ -307,6 +307,7 @@ export default function WorkshopPage() {
           key={`${mode}-${view}-${FACE_VIEW(view) ? single.height : 0}`}
           quality={quality}
           silhouette={silhouette}
+          anime={mode === 'single' && VRM_VIEW(view)}
           fov={
             mode === 'single'
               ? FACE_VIEW(view) || view === 'vrmface' || view === 'vrmface34'
@@ -333,9 +334,7 @@ export default function WorkshopPage() {
             0,
             mode === 'single'
               ? VRM_VIEW(view)
-                ? (VT ?? view === 'vrm')
-                  ? 0.72
-                  : VRM_FACE_Y
+                ? (VT ?? (view === 'vrm' ? 0.72 : VRM_FACE_Y))
                 : FACE_VIEW(view)
                   ? 1.72 * single.height
                   : view === 'hero'
@@ -359,7 +358,7 @@ export default function WorkshopPage() {
           />
           {mode === 'single' && VRM_VIEW(view) ? (
             <VrmFighter
-              url={`${import.meta.env.BASE_URL}models/AvatarSample_${param('base') ?? 'E'}.vrm`}
+              url={`${import.meta.env.BASE_URL}models/${(param('base') ?? 'E').length === 1 ? 'AvatarSample_' + (param('base') ?? 'E') : param('base')}.vrm`}
               team={team === 'red' ? '#E8343A' : '#2F6BFF'}
             />
           ) : mode === 'single' && ANIME_VIEW(view) ? (

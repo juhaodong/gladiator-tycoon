@@ -27,6 +27,8 @@ interface Props {
   className?: string
   /** 剪影模式：白底、纯黑人形，不开后期 */
   silhouette?: boolean
+  /** VRM 动漫底模：灯光按 MToon 的习惯调暗 */
+  anime?: boolean
 }
 
 /** 每帧把绘制缓冲区尺寸交给描边 shader；描边按 CSS 像素算，高 DPI 屏上跟着放大 */
@@ -49,6 +51,7 @@ export function SceneCanvas({
   maxDistance = 14,
   className,
   silhouette = false,
+  anime = false,
 }: Props) {
   const high = quality === 'high'
   return (
@@ -71,12 +74,13 @@ export function SceneCanvas({
       {!silhouette && <fog attach="fog" args={[HORIZON_COLOR, 25, 90]} />}
       {!silhouette && <Sky />}
       {/* 冷蓝天光：阴影里是冷紫，不是黑褐 */}
-      <hemisphereLight args={['#9FC4FF', '#6B4F55', 2.2]} />
+      {/* VRM 底模（MToon）按 VRoid 默认观感：主光约 1、偏冷的环境光；代码低模那套更亮 */}
+      <hemisphereLight args={anime ? ['#C8D8FF', '#8C7A80', 1.1] : ['#9FC4FF', '#6B4F55', 2.2]} />
       {/* 低角度暖太阳：仰角约 35°、方位角约 60°（偏侧面），人身上明暗各占一块，影子拉长 */}
       <directionalLight
         position={[7.1, 5.7, 4.1]}
-        intensity={5.5}
-        color="#ffd9a0"
+        intensity={anime ? 1.9 : 5.5}
+        color={anime ? '#fff1de' : '#ffd9a0'}
         castShadow
         shadow-mapSize-width={high ? 2048 : 1024}
         shadow-mapSize-height={high ? 2048 : 1024}

@@ -59,7 +59,7 @@ export function VrmFighter({
   team = '#2F6BFF',
   position,
   rotationY = 0,
-  expression = { angry: 0.7 },
+  expression = { angry: 0.3, blink: 0.18 },
 }: VrmFighterProps) {
   const [vrm, setVrm] = useState<VRM | null>(null)
   useEffect(() => {
@@ -68,7 +68,7 @@ export function VrmFighter({
       if (!live) return
       // 装备只挂一次
       if (!v.scene.userData.kit && !new URLSearchParams(location.search).has('nokit')) {
-        buildMurmilloKit(v, team, MURMILLO_HERO)
+        buildMurmilloKit(v, team, MURMILLO_HERO, { female: !url.includes('Male') })
         v.scene.userData.kit = true
       }
       ;(window as unknown as { __vrm?: VRM }).__vrm = v
@@ -78,8 +78,10 @@ export function VrmFighter({
       live = false
     }
   }, [url, team])
-  useFrame((_, dt) => {
+  useFrame(({ camera }, dt) => {
     if (!vrm) return
+    // 眼睛看镜头
+    if (vrm.lookAt) vrm.lookAt.target = camera
     applyVrmPose(vrm, MURMILLO_HERO)
     const em = vrm.expressionManager
     if (em) for (const [k, v] of Object.entries(expression)) em.setValue(k, v ?? 0)
