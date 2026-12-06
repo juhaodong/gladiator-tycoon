@@ -5,6 +5,7 @@ import { lazy, Suspense } from 'react'
 const App = lazy(() => import('./App.tsx'))
 const WorkshopPage = lazy(() => import('./pages/WorkshopPage'))
 
+
 export function Root({ workshop }: { workshop: boolean }) {
   return <Suspense fallback={null}>{workshop ? <WorkshopPage /> : <App />}</Suspense>
 }

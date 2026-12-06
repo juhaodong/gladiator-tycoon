@@ -3,7 +3,14 @@
 
 import type { ProficiencyIndex } from './proficiencies'
 
-export type WeaponType = 'BareHand' | 'Single' | 'Double' | 'Shield' | 'Long' | 'Spire' | 'Arrow'
+export type WeaponType =
+  | 'BareHand'
+  | 'Single'
+  | 'Double'
+  | 'Shield'
+  | 'Long'
+  | 'Spire'
+  | 'Arrow'
 
 export interface Weapon {
   proficiency: ProficiencyIndex

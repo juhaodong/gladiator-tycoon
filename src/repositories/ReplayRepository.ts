@@ -12,10 +12,7 @@ const REPLAYS_COL = 'replays'
 
 export class FirebaseReplayRepository implements ReplayRepository {
   async save(replay: BattleReplay): Promise<string> {
-    const docRef = await addDoc(
-      collection(firestore, REPLAYS_COL),
-      replay as unknown as Record<string, unknown>,
-    )
+    const docRef = await addDoc(collection(firestore, REPLAYS_COL), replay as unknown as Record<string, unknown>)
     return docRef.id
   }
 
