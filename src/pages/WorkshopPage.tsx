@@ -217,8 +217,8 @@ function arenaBoxes() {
     ARENA_SPOTS[side].slice(0, n).map((cell) => {
       const [x, , z] = cellToWorld(...cell)
       return new THREE.Box3(
-        new THREE.Vector3(x - 0.8, 0, z - 0.8),
-        new THREE.Vector3(x + 0.8, 2.1, z + 0.8),
+        new THREE.Vector3(x - 0.7, 0, z - 0.7),
+        new THREE.Vector3(x + 0.7, 2.0, z + 0.7),
       )
     }),
   )

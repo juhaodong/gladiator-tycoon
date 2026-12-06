@@ -221,68 +221,118 @@ function seatTex(): THREE.Texture {
 const GOLD = '#F2C95A'
 const GOLD_DARK = '#B8862E'
 
-/** 展翅鹰剪影（原点在胸口，约 104 × 120 像素） */
+/**
+ * 正面展翅鹰（军团鹰徽的剪影气质）：双翼向上张开，外沿羽尖分开成锯齿；
+ * 头侧向右、钩嘴；扇形尾羽，两爪在下方张开。原点在胸口，约 108 × 130 像素。
+ */
 function drawEagle(g: CanvasRenderingContext2D, team: string) {
   g.fillStyle = GOLD
   g.strokeStyle = INK
   g.lineWidth = 3
   g.lineJoin = 'round'
-  // 两翼：往上张开，下沿是一排羽尖
-  for (const sx of [-1, 1]) {
+  const poly = (pts: number[][], sx = 1) => {
     g.beginPath()
-    g.moveTo(sx * 8, -14)
-    g.quadraticCurveTo(sx * 30, -52, sx * 54, -58)
-    g.lineTo(sx * 50, -38)
-    g.lineTo(sx * 56, -30)
-    g.lineTo(sx * 46, -18)
-    g.lineTo(sx * 50, -8)
-    g.lineTo(sx * 38, 0)
-    g.lineTo(sx * 40, 10)
-    g.lineTo(sx * 26, 12)
-    g.lineTo(sx * 12, 14)
+    pts.forEach(([x, y], i) => (i ? g.lineTo(sx * x, y) : g.moveTo(sx * x, y)))
     g.closePath()
     g.fill()
     g.stroke()
   }
-  // 身子 + 尾羽（三片）
+  // 双翼：肩 → 向上外张到翼尖 → 外沿一排分开的羽尖往下回到身侧
+  const wing = [
+    [6, -16],
+    [14, -40],
+    [30, -58],
+    [54, -68],
+    [49, -52],
+    [57, -47],
+    [47, -37],
+    [55, -30],
+    [43, -21],
+    [50, -12],
+    [36, -6],
+    [40, 4],
+    [24, 0],
+    [10, 6],
+  ]
+  poly(wing, 1)
+  poly(wing, -1)
+  // 尾羽：五片扇形
+  poly([
+    [-9, 26],
+    [-16, 50],
+    [-8, 45],
+    [-4, 54],
+    [0, 47],
+    [4, 54],
+    [8, 45],
+    [16, 50],
+    [9, 26],
+  ])
+  // 两腿 + 三趾爪
+  for (const sx of [-1, 1]) {
+    poly(
+      [
+        [5, 20],
+        [12, 34],
+        [20, 40],
+        [14, 40],
+        [16, 46],
+        [10, 41],
+        [6, 47],
+        [6, 38],
+        [1, 26],
+      ],
+      sx,
+    )
+  }
+  // 身子：上宽下窄的胸
   g.beginPath()
-  g.moveTo(-12, -16)
-  g.quadraticCurveTo(-16, 18, -8, 34)
-  g.lineTo(-18, 58)
-  g.lineTo(-6, 52)
-  g.lineTo(0, 62)
-  g.lineTo(6, 52)
-  g.lineTo(18, 58)
-  g.lineTo(8, 34)
-  g.quadraticCurveTo(16, 18, 12, -16)
+  g.moveTo(-12, -18)
+  g.quadraticCurveTo(-15, 14, 0, 32)
+  g.quadraticCurveTo(15, 14, 12, -18)
   g.closePath()
   g.fill()
   g.stroke()
-  // 头：朝右，钩喙
+  // 头：侧向右，钩嘴往下勾
   g.beginPath()
-  g.moveTo(-8, -14)
-  g.quadraticCurveTo(-10, -40, 4, -42)
-  g.quadraticCurveTo(16, -42, 20, -34)
-  g.lineTo(26, -30)
-  g.quadraticCurveTo(20, -28, 16, -24)
-  g.quadraticCurveTo(12, -18, 10, -12)
+  g.moveTo(-7, -18)
+  g.quadraticCurveTo(-9, -44, 6, -46)
+  g.quadraticCurveTo(16, -46, 20, -40)
+  g.lineTo(30, -38)
+  g.quadraticCurveTo(31, -31, 25, -27)
+  g.lineTo(24, -32)
+  g.lineTo(17, -31)
+  g.quadraticCurveTo(12, -24, 9, -18)
   g.closePath()
   g.fill()
   g.stroke()
-  // 眼、翼上的羽线（阵营色挖空）
+  // 挖空：眼、嘴线（阵营色）；胸口和翼上的羽纹（暗金）
   g.fillStyle = team
   g.beginPath()
-  g.arc(8, -34, 3, 0, Math.PI * 2)
+  g.arc(10, -38, 2.8, 0, Math.PI * 2)
   g.fill()
+  g.strokeStyle = team
+  g.lineWidth = 2
+  g.beginPath()
+  g.moveTo(18, -34)
+  g.lineTo(26, -33)
+  g.stroke()
   g.strokeStyle = GOLD_DARK
   g.lineWidth = 2.5
-  for (const sx of [-1, 1])
-    for (let k = 0; k < 3; k++) {
+  for (const sx of [-1, 1]) {
+    for (let k = 0; k < 4; k++) {
       g.beginPath()
-      g.moveTo(sx * (16 + k * 9), -10 - k * 4)
-      g.lineTo(sx * (24 + k * 9), -34 - k * 4)
+      g.moveTo(sx * (12 + k * 7), -6 - k * 2)
+      g.lineTo(sx * (22 + k * 8), -36 - k * 5)
       g.stroke()
     }
+  }
+  for (let k = 0; k < 3; k++) {
+    g.beginPath()
+    g.moveTo(-6, -4 + k * 9)
+    g.quadraticCurveTo(0, 2 + k * 9, 6, -4 + k * 9)
+    g.stroke()
+  }
 }
 
 /** 狮子头剪影（原点在脸中心，鬃毛一圈尖角，约 110 像素） */
@@ -955,7 +1005,28 @@ function nearSoftSand(map: THREE.Texture) {
   return m
 }
 
+/**
+ * 镜头在遮阳布上方、而且在开口外面（手机俯视机位）时，遮阳布挡在镜头和场地之间：
+ * 只停掉颜色写入，阴影照投。模块函数：lint 不让在组件里改 memo 出来的对象。
+ */
+function velariumVisible(mats: THREE.Material[], cam: THREE.Vector3, inner: number, y: number) {
+  const k =
+    Math.pow(Math.abs(cam.x) / (RX + inner), N_EXP) +
+    Math.pow(Math.abs(cam.z) / (RZ + inner), N_EXP)
+  const show = !(k > 1 && cam.y > y)
+  for (const m of mats) {
+    if (m.colorWrite === show) continue
+    m.colorWrite = show
+    m.depthWrite = show
+  }
+}
+
 // ── 整个竞技场 ─────────────────────────────────────────────────────────
+
+function VelariumGuard({ mats }: { mats: THREE.Material[] }) {
+  useFrame(({ camera }) => velariumVisible(mats, camera.position, WALL_IN + 0.4, BACK_H + 1.4))
+  return null
+}
 
 export interface ArenaProps {
   /** 显示格子层（选中 / 移动时） */
@@ -1261,6 +1332,7 @@ export function Arena({ grid = false, mood = 0.3, time, inside }: ArenaProps) {
         </group>
       ))}
       {/* 遮阳布 + 桅杆 */}
+      <VelariumGuard mats={[velarium.creamMat, velarium.blueMat, velarium.redMat]} />
       <mesh geometry={velarium.cream} material={velarium.creamMat} castShadow receiveShadow />
       <mesh geometry={velarium.blue} material={velarium.blueMat} castShadow receiveShadow />
       <mesh geometry={velarium.red} material={velarium.redMat} castShadow receiveShadow />
