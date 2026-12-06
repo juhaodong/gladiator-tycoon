@@ -7,13 +7,14 @@ import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js'
  * 种类决定法线和高光：皮肤、布、头发、木头 = 平滑（圆润的卡通体积）；
  * 金属、皮革护具 = 分面（硬朗）；polished = 抛光金属（平滑 + 金属高光，肌肉胸甲用）
  */
-export type Kind = 'matte' | 'metal' | 'cloth' | 'skin' | 'leather' | 'polished' | 'glow'
+export type Kind = 'matte' | 'metal' | 'cloth' | 'skin' | 'leather' | 'polished' | 'glow' | 'hair'
 
 /** 三种金属的本色（文档调色板）。shader 按它挑各自的高光色：铁冷白、青铜暖金、黄金浅金 */
-export const METAL = { iron: '#6E7884', bronze: '#B57A2E', gold: '#D9A53A' } as const
+export const METAL = { iron: '#6E7884', bronze: '#B57A2E', gold: '#F5C451' } as const
 
-/** 烘焙时写进 aMetal：0 非金属 · 1 铁 · 2 青铜 · 3 金 · 4 发光纹 */
+/** 烘焙时写进 aMetal：0 非金属 · 1 铁 · 2 青铜 · 3 金 · 4 发光纹 · 5 头发（天使环） */
 export function metalCode(kind: Kind, color: THREE.Color): number {
+  if (kind === 'hair') return 5
   if (kind === 'glow') return 4
   if (kind !== 'metal' && kind !== 'polished') return 0
   const hex = '#' + color.getHexString().toUpperCase()
@@ -92,7 +93,7 @@ export const cap = (r: number, cover = 0.5, seg = 8) =>
  * 原点在关节，向 -Y 长 len；over 是往关节上方多伸出去的一截（插进上一节里，盖住接缝）。
  * profile 给 [沿长度的位置 0~1, 半径] 若干点。
  */
-export function limb(len: number, profile: [number, number][], over = 0, tail = 0, seg = 8) {
+export function limb(len: number, profile: [number, number][], over = 0, tail = 0, seg = 7) {
   const sorted = [...profile].sort((a, b) => b[0] - a[0])
   const first = sorted[sorted.length - 1][1]
   const last = sorted[0][1]
@@ -138,7 +139,7 @@ export function mane(
   { count = 9, r = 0.03, width = 0.75, taper = 0.55 } = {},
 ): void {
   const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)))
-  const geo = new THREE.SphereGeometry(1, 5, 4)
+  const geo = new THREE.SphereGeometry(1, 5, 3)
   for (let i = 0; i < count; i++) {
     const u = count === 1 ? 0 : i / (count - 1)
     const p = curve.getPointAt(u)
@@ -198,6 +199,62 @@ export function loft(rings: THREE.Vector3[][]): THREE.BufferGeometry {
       const k = (j + 1) % n
       if (flip) tri(c, ring[k], ring[j])
       else tri(c, ring[j], ring[k])
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.computeVertexNormals()
+  return g
+}
+
+/**
+ * 一簇发束：沿曲线收尖的扁管子。截面是椭圆 —— 宽 w（贴着头皮的那个方向）、厚 th（离开头皮的方向），
+ * 到发尖收成一点。center 是头的中心：用它判断哪边是「离开头皮」。
+ * 头发、飘带、布尾都可以用。
+ */
+export function strand(
+  pts: THREE.Vector3[],
+  w: number,
+  th: number,
+  center: THREE.Vector3,
+  { seg = 6, radial = 5, power = 0.9 } = {},
+): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal')
+  const pos: number[] = []
+  const rings: THREE.Vector3[][] = []
+  for (let i = 0; i <= seg; i++) {
+    const u = i / seg
+    const p = curve.getPointAt(u)
+    const t = curve.getTangentAt(u).normalize()
+    const out = p.clone().sub(center)
+    out.addScaledVector(t, -out.dot(t))
+    if (out.lengthSq() < 1e-8) out.set(0, 0, 1)
+    out.normalize()
+    const side = new THREE.Vector3().crossVectors(t, out).normalize()
+    const k = Math.pow(1 - u, power) * 0.97 + 0.03 * (1 - u)
+    const ring: THREE.Vector3[] = []
+    for (let j = 0; j < radial; j++) {
+      const a = (j / radial) * Math.PI * 2
+      ring.push(
+        p
+          .clone()
+          .addScaledVector(side, Math.cos(a) * w * k)
+          .addScaledVector(out, Math.sin(a) * th * k),
+      )
+    }
+    rings.push(ring)
+  }
+  const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) =>
+    pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
+  for (let i = 0; i < seg; i++) {
+    for (let j = 0; j < radial; j++) {
+      const k = (j + 1) % radial
+      const a = rings[i][j]
+      const b = rings[i][k]
+      const c = rings[i + 1][j]
+      const d = rings[i + 1][k]
+      tri(a, c, b)
+      tri(b, c, d)
     }
   }
   const g = new THREE.BufferGeometry()

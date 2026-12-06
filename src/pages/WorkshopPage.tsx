@@ -10,6 +10,7 @@ import { RARES, type RareType } from '../data/rares'
 import { WEAPONS, type WeaponType } from '../data/weapons'
 import { useI18n } from '../hooks/useI18n'
 import { FighterModel } from '../scene/FighterModel'
+import { HERO_OVERRIDE } from '../scene/fighter/hero'
 import { IDLE_POSE, type ActionKind, type PoseState } from '../scene/fighter/pose'
 import { sampleLook } from '../scene/samples'
 import { SceneCanvas } from '../scene/SceneCanvas'
@@ -17,8 +18,8 @@ import { sandTexture } from '../scene/textures'
 import { SILHOUETTE } from '../scene/toon'
 import { useGraphicsStore } from '../store/graphics'
 
-type Anim = 'idle' | 'walk' | 'attack' | 'hit' | 'unsteady' | 'down' | 'death'
-const ANIMS: Anim[] = ['idle', 'walk', 'attack', 'hit', 'unsteady', 'down', 'death']
+type Anim = 'hero' | 'idle' | 'walk' | 'attack' | 'hit' | 'unsteady' | 'down' | 'death'
+const ANIMS: Anim[] = ['hero', 'idle', 'walk', 'attack', 'hit', 'unsteady', 'down', 'death']
 
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t))
 
@@ -28,6 +29,7 @@ function attackKind(w: WeaponType): ActionKind {
 
 /** 每个动作循环一次的秒数。节奏比实战慢一点，方便看清 */
 const CYCLE: Record<Anim, number> = {
+  hero: 4,
   idle: 4,
   walk: 0.9,
   attack: 1.6,
@@ -81,15 +83,28 @@ function param(name: string): string | null {
 
 // 剪影测试：整页只在加载时读一次（切换要刷新），材质里的全局开关跟着它
 if (param('silhouette') === '1') SILHOUETTE.value = 1
+// 调定格姿势：?hp={"shR":[-0.3,0,1.2]} 覆盖当前流派的几项
+try {
+  HERO_OVERRIDE.value = JSON.parse(param('hp') ?? '{}')
+} catch {
+  HERO_OVERRIDE.value = {}
+}
 
-type View = 'q' | 'front' | 'side'
-const VIEWS: View[] = ['q', 'front', 'side']
+type View = 'q' | 'front' | 'side' | 'face' | 'face34' | 'hero'
+const VIEWS = ['q', 'front', 'side'] as const
 /** 单人：低机位（镜头在腰高）、FOV 30 的仰拍 —— 人显得高大 */
 const SINGLE_CAM: Record<View, [number, number, number]> = {
   q: [2.3, 1.0, 4.9],
   front: [0, 1.0, 5.4],
   side: [5.4, 1.0, 0.3],
+  // 脸部特写（只走地址栏 ?view=face / face34）
+  face: [0, 1.72, 1.55],
+  face34: [0.95, 1.72, 1.25],
+  // 主视觉：低机位仰拍（镜头在膝盖高度）
+  hero: [1.7, 0.55, 4.6],
 }
+const FACE_VIEW = (v: View) => v === 'face' || v === 'face34'
+const URL_VIEW = (v: View) => FACE_VIEW(v) || v === 'hero'
 /** 列队：选人界面式的半圆；battle = 战斗距离的 45° 俯视 */
 const ROW = param('row') === '1'
 
@@ -97,7 +112,7 @@ function lineupCam(battle: boolean): [number, number, number] {
   // 竖屏装不下半圆，镜头退远一点
   const narrow = window.innerWidth < window.innerHeight
   if (battle) return narrow ? [0, 11, 11] : [0, 8.5, 8.5]
-  if (ROW) return narrow ? [0, 1.6, 26] : [0, 1.3, 13.5]
+  if (ROW) return narrow ? [0, 1.2, 24] : [0, 1.0, 13.5]
   return narrow ? [0, 2.4, 15] : [0, 1.9, 10]
 }
 
@@ -112,16 +127,22 @@ function arcSpot(i: number, n: number): { position: [number, number, number]; ro
 function Ground() {
   const tex = useMemo(() => {
     const t = sandTexture().clone()
-    t.repeat.set(5, 5)
+    t.repeat.set(36, 36)
     t.needsUpdate = true
     return t
   }, [])
+  // 沙地不吃光照：颜色按设计稿直出（#E9D3A8）；影子是叠在上面的一层冷紫半透明
   return (
-    <mesh rotation-x={-Math.PI / 2} receiveShadow>
-      <circleGeometry args={[12, 48]} />
-      {/* 沙地降饱和，给人物让出色相；阴影的冷紫来自天光 */}
-      <meshLambertMaterial map={tex} />
-    </mesh>
+    <group>
+      <mesh rotation-x={-Math.PI / 2}>
+        <circleGeometry args={[90, 64]} />
+        <meshBasicMaterial map={tex} />
+      </mesh>
+      <mesh rotation-x={-Math.PI / 2} position-y={0.002} receiveShadow>
+        <circleGeometry args={[14, 48]} />
+        <shadowMaterial color="#5A3E6A" opacity={0.38} />
+      </mesh>
+    </group>
   )
 }
 
@@ -178,11 +199,11 @@ export default function WorkshopPage() {
   const [female, setFemale] = useState(() => param('female') === '1')
   const [anim, setAnim] = useState<Anim>(() => {
     const a = param('anim') as Anim | null
-    return a && ANIMS.includes(a) ? a : 'idle'
+    return a && ANIMS.includes(a) ? a : 'hero'
   })
   const [view, setView] = useState<View>(() => {
     const v = param('view') as View | null
-    return v && VIEWS.includes(v) ? v : 'q'
+    return v && ((VIEWS as readonly View[]).includes(v) || URL_VIEW(v)) ? v : 'q'
   })
   /** 逐帧：null = 循环播放；0~1 = 钉在这一个循环里的这个位置 */
   const [scrub, setScrub] = useState<number | null>(() => {
@@ -219,12 +240,31 @@ export default function WorkshopPage() {
     <main className="flex h-dvh flex-col bg-sand-950 text-parchment-100 lg:flex-row">
       <div className="relative min-h-0 flex-1">
         <SceneCanvas
-          key={`${mode}-${view}`}
+          key={`${mode}-${view}-${FACE_VIEW(view) ? single.height : 0}`}
           quality={quality}
           silhouette={silhouette}
-          fov={mode === 'single' ? 30 : battleCam ? 40 : 35}
-          camera={mode === 'single' ? SINGLE_CAM[view] : lineupCam(battleCam)}
-          target={[0, mode === 'single' ? 1.05 : battleCam ? 0.3 : 0.95, 0]}
+          fov={mode === 'single' ? (FACE_VIEW(view) ? 20 : 30) : battleCam ? 40 : 35}
+          camera={
+            mode === 'single'
+              ? FACE_VIEW(view)
+                ? [SINGLE_CAM[view][0], 1.74 * single.height, SINGLE_CAM[view][2]]
+                : SINGLE_CAM[view]
+              : lineupCam(battleCam)
+          }
+          target={[
+            0,
+            mode === 'single'
+              ? FACE_VIEW(view)
+                ? 1.72 * single.height
+                : view === 'hero'
+                  ? 1.2
+                  : 1.05
+              : battleCam
+                ? 0.3
+                : 0.95,
+            0,
+          ]}
+          minDistance={FACE_VIEW(view) ? 0.5 : 1.5}
           maxDistance={mode === 'single' ? 9 : 24}
         >
           {!silhouette && <Ground />}
@@ -233,6 +273,7 @@ export default function WorkshopPage() {
               look={single}
               weapon={weapon}
               poseAt={(time) => loopPose(anim, weapon, timeOf(time))}
+              hero={FACE_VIEW(view) ? 'portrait' : anim === 'hero'}
             />
           ) : (
             lineup.map((f, i) => (
@@ -242,6 +283,7 @@ export default function WorkshopPage() {
                 weapon={f.weapon}
                 {...arcSpot(i, lineup.length)}
                 poseAt={(time) => loopPose(anim, f.weapon, timeOf(time) + i * 0.23)}
+                hero={anim === 'hero'}
               />
             ))
           )}

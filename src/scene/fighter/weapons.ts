@@ -8,7 +8,7 @@
 import * as THREE from 'three'
 
 import type { WeaponType } from '../../data/weapons'
-import type { KitCtx } from './kit'
+import { emblem, type KitCtx } from './kit'
 import { band, curvedBoard, cyl, part } from './parts'
 import type { Rig } from './rig'
 
@@ -98,11 +98,11 @@ function scutum(ctx: KitCtx): THREE.Group {
   part(g, curvedBoard(R + 0.03, arc * 0.98, 0.1, 0.006, 10), m.trim)
   // 包边：上下两条 + 左右两条竖边
   for (const y of [-h / 2, h / 2]) {
-    part(g, curvedBoard(R - 0.004, arc + 0.02, 0.035, 0.04, 10), m.metal, { p: [0, y, 0] })
+    part(g, curvedBoard(R - 0.004, arc + 0.02, 0.035, 0.04, 10), m.gold, { p: [0, y, 0] })
   }
   for (const s of [-1, 1]) {
     const a = (s * arc) / 2
-    part(g, new THREE.BoxGeometry(0.03, h, 0.045), m.metal, {
+    part(g, new THREE.BoxGeometry(0.03, h, 0.045), m.gold, {
       p: [Math.sin(a) * (R + 0.015), 0, Math.cos(a) * (R + 0.015) - R],
       r: [0, a, 0],
     })
@@ -113,15 +113,13 @@ function scutum(ctx: KitCtx): THREE.Group {
     r: [Math.PI / 2, 0, 0],
     s: [1, 0.7, 1],
   })
-  part(g, new THREE.BoxGeometry(0.035, h * 0.8, 0.02), m.metal, { p: [0, 0, 0.035] })
-  if (ctx.tier >= 2) {
-    // 天才以上：盾面上一对金属翼纹
-    for (const s of [-1, 1]) {
-      part(g, new THREE.BoxGeometry(0.17, 0.03, 0.012), ctx.m.glow ?? m.metal, {
-        p: [s * 0.13, 0.22, 0.012 - (s * s * 0.13 * 0.13) / (2 * R)],
-        r: [0, s * 0.18, s * 0.45],
-      })
-    }
+  // 盾面纹章：盾凸上面一枚
+  for (const y of [0.27]) {
+    const e = new THREE.Group()
+    e.name = 'emblem'
+    e.position.set(0, y, 0.012)
+    g.add(e)
+    emblem(e, ctx, 0.16)
   }
   return g
 }
@@ -193,8 +191,13 @@ function javelinBundle(m: M): THREE.Group {
 }
 
 /** 拳套（caestus）：头那么大的一团缠皮，指节一圈金属箍和铜钉 */
-function caestus(ctx: KitCtx, hand: THREE.Object3D, side: number) {
+function caestus(ctx: KitCtx, wrist: THREE.Object3D, side: number) {
   const { m } = ctx
+  // 新比例下头小了：拳套跟着缩到「头那么大」
+  const hand = new THREE.Group()
+  hand.name = 'caestus'
+  hand.scale.setScalar(0.74)
+  wrist.add(hand)
   part(hand, new THREE.SphereGeometry(0.15, 10, 7), m.leather, {
     p: [0, -0.12, 0.01],
     s: [0.95, 1.12, 0.95],
@@ -269,7 +272,7 @@ function buildWeaponParts(rig: Rig, type: WeaponType, ctx: KitCtx, m: M): void {
       s.name = 'shield'
       // 盾的握把横在盾凸后面，前臂就是盾面的法线
       s.rotation.set(Math.PI / 2, 0, 0)
-      s.position.set(0.0, -0.36, 0.0)
+      s.position.set(0.0, -0.32, 0.0)
       rig.armL.mid.add(s)
       break
     }
@@ -293,7 +296,7 @@ function buildWeaponParts(rig: Rig, type: WeaponType, ctx: KitCtx, m: M): void {
       rig.held = b
       // 箭囊斜挂在右胯
       const q = hipQuiver(m)
-      q.position.set(0.22 * ctx.dims.B, -0.1, -0.06)
+      q.position.set(0.17 * ctx.dims.B, -0.1, -0.06)
       q.rotation.set(-0.35, 0, -0.25)
       rig.hips.add(q)
       break

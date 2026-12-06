@@ -33,6 +33,8 @@ export interface FighterLook {
   phase: number
   /** 精神头 0~1：蛮族、高卢人站不住，东方人、希腊人稳如山 */
   energy: number
+  /** 文化名（决定脸的骨相：眼型、鼻型、眉骨、下颌） */
+  culture?: string
   /** 阵营：我方蓝、敌方红。空 = 不分阵营（用文化布色） */
   team?: 'blue' | 'red'
 }
@@ -99,6 +101,7 @@ export function lookOf(src: LookSource): FighterLook {
     height: (src.female ? 0.92 : 0.94) + unitHash(src.id) * 0.16,
     armor: ARMOR_BY_RARE[src.rare] ?? 0,
     scar: p.scar,
+    culture: src.cultureName,
     phase: unitHash(src.id + '#phase'),
     energy: Math.min(
       1,

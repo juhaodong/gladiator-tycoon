@@ -1,12 +1,14 @@
-// 风格化卡通渲染的材质：分段光照 + 色调偏移 + 菲涅尔边缘光 + 金属硬高光 + 反向外壳描边。
+// 二次元赛璐璐材质：二分明暗 + 手挑阴影色 + 暗部屏幕排线 + 双色硬边光 + 金属高光带 + 描边。
 //
 // 全部在 shader 里现算，不加载任何贴图文件：
-//   · 光照分三段（暗 / 中 / 亮，按法线与太阳夹角硬分界），暗部偏冷紫、亮部偏暖黄、交界带一点红
-//     —— 假的次表面散射，皮肤一下就有「肉」的感觉
-//   · 边缘光是一项 fresnel，任何角度都有，比再加一盏灯便宜
-//   · 金属（青铜、铁、金）：一条 step 过的硬高光带 + 按法线朝向的明暗（相当于代码画的 matcap）
-//   · 颜色全在顶点色里：一个斗士整个人只有一份材质，一个 draw call
-//   · 描边：同一份几何体沿法线在屏幕空间外扩固定像素，只画背面。颜色 = 本色 × 0.3，不用纯黑
+//   · 明暗只有两档、硬边。亮面 = 顶点色（材质本色），暗面 = 顶点属性 aShade（每种材质手挑的阴影色，
+//     不是本色压暗：皮肤暗面偏红，蓝布暗面偏紫……由 rig.ts 烘焙时按材质种类算好）
+//   · 暗面叠一层屏幕空间的斜排线（漫画签名）。强度 uHatch 由 FighterModel 按人物在屏幕上的像素高度给：
+//     人小于 60px 时为 0，远处自动淡出
+//   · 边缘光：亮面一侧一道暖白硬边光，暗面一侧一道阵营色的冷光（uTeam）
+//   · 金属：二分明暗 + 一条沿零件长轴拉长的硬高光带；发光纹直接亮过 Bloom 阈值
+//   · 头发：一道「天使环」—— 视空间里法线朝上那一圈的硬边亮带
+//   · 描边：同一份几何体沿法线在屏幕空间外扩，只画背面。颜色 = 阴影色再压暗，不用纯黑
 //
 // 剪影模式（工坊 ?silhouette=1）：uSil = 1 时整个人输出纯黑，用来做 48px 剪影测试。
 
@@ -14,63 +16,47 @@ import * as THREE from 'three'
 
 /** 屏幕像素尺寸（绘制缓冲区），描边厚度按它换算。SceneCanvas 每帧更新 */
 export const RESOLUTION = { value: new THREE.Vector2(1280, 720) }
-/** 描边厚度（像素）：手机 1.5~2px，桌面高 DPI 下按像素比放大 */
-export const OUTLINE_PX = { value: 2 }
+/** 描边厚度（像素，外轮廓）：2.5 CSS 像素，高 DPI 下按像素比放大 */
+export const OUTLINE_PX = { value: 2.5 }
+/** 排线间距（绘制缓冲区像素）：随像素比放大，手机和桌面看起来一样密 */
+export const HATCH_PX = { value: 5 }
 /** 全局剪影开关 */
 export const SILHOUETTE = { value: 0 }
 
-/** 场景天光色，用作边缘光 */
-export const RIM_COLOR = new THREE.Color('#9FC4FF')
-
-let ramp: THREE.DataTexture | null = null
-
-/** MeshToonMaterial 要一张 ramp；真正的分段在 TOON_FRAGMENT 里按法线重算，这张只是占位的三格 */
-export function toonRamp(): THREE.DataTexture {
-  if (ramp) return ramp
-  const v = [60, 150, 255]
-  const data = new Uint8Array(v.flatMap((x) => [x, x, x, 255]))
-  ramp = new THREE.DataTexture(data, v.length, 1, THREE.RGBAFormat)
-  ramp.minFilter = THREE.NearestFilter
-  ramp.magFilter = THREE.NearestFilter
-  ramp.generateMipmaps = false
-  ramp.needsUpdate = true
-  return ramp
-}
+/** 阵营冷光色：我方钴蓝、敌方朱红，提亮一档 */
+export const TEAM_RIM = { blue: '#7FA6FF', red: '#FF7A7E' } as const
 
 export interface FighterMaterials {
-  body: THREE.MeshToonMaterial
+  body: THREE.ShaderMaterial
   outline: THREE.ShaderMaterial
 }
 
-/** 一个斗士独占的一套材质（受击泛红、死后淡出只影响他一个人） */
-export function fighterMaterials(): FighterMaterials {
-  // 受击闪白：rgb = 颜色 × 强度，直接加在最后的颜色上（卡通着色把 emissive 吃掉了，所以自己加）
-  const flash = { value: new THREE.Vector3() }
-  const body = new THREE.MeshToonMaterial({
+/** 一个斗士独占的一套材质（受击闪白、死后淡出、排线强度、阵营冷光只影响他一个人） */
+export function fighterMaterials(teamRim = '#9FC4FF'): FighterMaterials {
+  const body = new THREE.ShaderMaterial({
     vertexColors: true,
-    gradientMap: toonRamp(),
     side: THREE.DoubleSide,
+    lights: true,
+    fog: true,
+    uniforms: THREE.UniformsUtils.merge([
+      THREE.UniformsLib.lights,
+      THREE.UniformsLib.fog,
+      {
+        uSil: { value: 0 },
+        uFlash: { value: new THREE.Vector3() },
+        uTeam: { value: new THREE.Color(teamRim) },
+        uHatch: { value: 1 },
+        uHatchPx: { value: 5 },
+        uOpacity: { value: 1 },
+      },
+    ]),
+    vertexShader: BODY_VERTEX,
+    fragmentShader: BODY_FRAGMENT,
   })
-  body.onBeforeCompile = (shader) => {
-    shader.uniforms.uRim = { value: RIM_COLOR }
-    shader.uniforms.uSil = SILHOUETTE
-    shader.uniforms.uFlash = flash
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        '#include <common>\nattribute float aMetal;\nattribute vec3 aAxis;\nvarying float vMetal;\nvarying vec3 vAxis;',
-      )
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMetal = aMetal;')
-      .replace('#include <skinnormal_vertex>', SKIN_AXIS)
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        '#include <common>\nuniform vec3 uRim;\nuniform float uSil;\nuniform vec3 uFlash;\nvarying float vMetal;\nvarying vec3 vAxis;',
-      )
-      .replace('#include <opaque_fragment>', TOON_FRAGMENT + '\n#include <opaque_fragment>')
-  }
-  body.userData.flash = flash
-  body.customProgramCacheKey = () => 'gt-toon-3'
+  // 全局开关共享同一个对象：改一处，所有人跟着变
+  body.uniforms.uSil = SILHOUETTE
+  body.uniforms.uHatchPx = HATCH_PX
+  body.userData.flash = body.uniforms.uFlash
 
   const outline = new THREE.ShaderMaterial({
     vertexColors: true,
@@ -81,6 +67,7 @@ export function fighterMaterials(): FighterMaterials {
       uPx: OUTLINE_PX,
       uSil: SILHOUETTE,
       uOpacity: { value: 1 },
+      uScale: { value: 1 },
     },
     vertexShader: OUTLINE_VERTEX,
     fragmentShader: OUTLINE_FRAGMENT,
@@ -88,70 +75,122 @@ export function fighterMaterials(): FighterMaterials {
   return { body, outline }
 }
 
-// 光照分段直接按法线和太阳方向算（人身上不接收投影，自阴影的锯齿会把 ramp 打成一圈圈色带）：
-//   暗（背光，冷紫）· 中 · 亮（正对太阳，暖）三段，外加交界处一条窄的偏红带。
-// 三档整体压暗（中间档 ≈ 本色 × 0.5，线性空间）：人物中间调要比沙地暗 25% 以上，灰度图里才不融进地面。
-// 皮肤、布、皮革没有任何镜面高光；只有金属有一块小而硬的高光，颜色按金属种类（vMetal：1 铁 2 青铜 3 金 4 发光纹）。
-const TOON_FRAGMENT = /* glsl */ `
-{
-  vec3 N = normalize(normal);
+const BODY_VERTEX = /* glsl */ `
+#include <common>
+#include <skinning_pars_vertex>
+#include <fog_pars_vertex>
+attribute float aMetal;
+attribute vec3 aAxis;
+attribute vec3 aShade;
+varying float vMetal;
+varying vec3 vAxis;
+varying vec3 vNormal;
+varying vec3 vViewPosition;
+varying vec3 vCol;
+varying vec3 vShade;
+void main() {
+  #include <beginnormal_vertex>
+  #include <skinbase_vertex>
+  #include <skinnormal_vertex>
+  vec3 axisObj = aAxis;
+  #ifdef USE_SKINNING
+    axisObj = (skinMatrix * vec4(aAxis, 0.0)).xyz;
+  #endif
+  vAxis = normalize(normalMatrix * axisObj);
+  vNormal = normalize(normalMatrix * objectNormal);
+  #include <begin_vertex>
+  #include <skinning_vertex>
+  #include <project_vertex>
+  #include <fog_vertex>
+  vViewPosition = -mvPosition.xyz;
+  vMetal = aMetal;
+  vCol = color;
+  vShade = aShade;
+}
+`
+
+// 光照：只取第一盏方向光（太阳）的方向，硬分亮 / 暗两档
+const BODY_FRAGMENT = /* glsl */ `
+#include <common>
+#include <lights_pars_begin>
+#include <fog_pars_fragment>
+uniform float uSil;
+uniform vec3 uFlash;
+uniform vec3 uTeam;
+uniform float uHatch;
+uniform float uHatchPx;
+uniform float uOpacity;
+varying float vMetal;
+varying vec3 vAxis;
+varying vec3 vNormal;
+varying vec3 vViewPosition;
+varying vec3 vCol;
+varying vec3 vShade;
+void main() {
+  vec3 N = normalize(vNormal);
+  if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(vViewPosition);
-  vec3 base = diffuseColor.rgb;
-  float dl = 0.0;
   vec3 L = vec3(0.0, 1.0, 0.0);
   #if NUM_DIR_LIGHTS > 0
     L = directionalLights[0].direction;
-    dl = dot(N, L);
   #endif
-  float litT = smoothstep(0.0, 0.04, dl);
-  float hiT = smoothstep(0.58, 0.62, dl);
-  vec3 dark = base * vec3(0.27, 0.24, 0.38);
-  vec3 mid = base * vec3(0.49, 0.43, 0.37);
-  vec3 col = mix(dark, mid, litT) * (1.0 + 0.14 * hiT);
-  // 明暗交界：一条窄的偏红暖带（假的次表面散射）
-  float term = smoothstep(-0.02, 0.02, dl) * (1.0 - smoothstep(0.08, 0.13, dl));
-  col += base * vec3(0.22, 0.04, 0.0) * term;
-  if (vMetal > 0.5) {
-    // 代码画的 matcap：法线朝上亮、朝下暗
-    float env = smoothstep(-0.35, 0.55, N.y);
-    col *= mix(0.7, 1.3, env);
-    vec3 spec = vMetal < 1.5 ? vec3(0.79, 0.85, 0.91)
-      : vMetal < 2.5 ? vec3(1.0, 0.69, 0.25)
-      : vec3(1.0, 0.87, 0.43);
-    // 各向异性的硬高光：沿零件的长轴拉成一条（圆柱是竖条、盔顶是一道弧），不是一个圆点
+  float dl = dot(N, L);
+  // 脸（aMetal = 6）：明暗交界往背光侧推，脸大部分是亮的，暗面只剩远侧一条
+  if (vMetal > 5.5) dl += 0.55;
+  float lit = smoothstep(-0.02, 0.02, dl);
+  vec3 col = mix(vShade, vCol, lit);
+  float shadowAmt = 1.0 - lit;
+
+  if (vMetal > 5.5) {
+    // 脸：不加别的
+  } else if (vMetal > 4.5) {
+    // 头发：天使环 —— 视空间法线 y 落在一圈窄带里，亮面才有
+    float ring = smoothstep(0.42, 0.46, N.y) * (1.0 - smoothstep(0.6, 0.64, N.y));
+    col = mix(col, vCol * 1.55 + vec3(0.08), ring * lit * 0.9);
+  } else if (vMetal > 3.5) {
+    col = vCol * 1.7; // 众神化身的发光纹：亮过阈值，Bloom 让它泛光
+    shadowAmt = 0.0;
+  } else if (vMetal > 0.5) {
+    vec3 spec = vMetal < 1.5 ? vec3(0.9, 0.95, 1.0)
+      : vMetal < 2.5 ? vec3(1.0, 0.85, 0.54)
+      : vec3(1.0, 0.94, 0.69);
+    // 沿零件长轴拉长的硬高光带（圆柱是竖条、盔顶是一道弧）
     vec3 H = normalize(L + V);
     vec3 A = normalize(vAxis + vec3(1e-4));
     vec3 Np = normalize(N - dot(N, A) * A + vec3(1e-4));
     vec3 Hp = normalize(H - dot(H, A) * A + vec3(1e-4));
-    float sp = smoothstep(0.965, 0.985, dot(Np, Hp)) * smoothstep(0.55, 0.8, dot(N, H)) * litT;
-    col = mix(col, spec, sp * 0.85);
-    if (vMetal > 3.5) col = base * 1.6; // 众神化身的发光纹：亮过阈值，Bloom 会让它泛光
+    float d = dot(Np, Hp);
+    float band1 = step(0.975, d) * step(0.45, dot(N, H));
+    // 第二条细带：反射天空的一道冷光，在暗面也有
+    float band2 = step(0.992, dot(Np, normalize(V + vec3(0.0, 0.9, 0.0)))) * 0.6;
+    col = mix(col, spec, max(band1 * lit, band2 * 0.7));
   }
-  // 边缘光：背光一侧一条细线，天光色
-  float fr = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.5);
-  float line = smoothstep(0.5, 0.62, fr);
-  float back = 1.0 - smoothstep(-0.1, 0.25, dl);
-  col += uRim * 0.35 * line * back;
-  col += uFlash;
-  outgoingLight = mix(col, vec3(0.0), uSil);
-}
-`
 
-// 零件长轴跟着骨骼转到视空间（片元里用它把高光拉长）
-const SKIN_AXIS = /* glsl */ `
-#include <skinnormal_vertex>
-vec3 axisObj = aAxis;
-#ifdef USE_SKINNING
-  axisObj = (skinMatrix * vec4(aAxis, 0.0)).xyz;
-#endif
-vAxis = normalize(normalMatrix * axisObj);
+  // 暗面排线：屏幕空间 45°，线宽约 1.2 像素
+  float h = mod(gl_FragCoord.x + gl_FragCoord.y, uHatchPx);
+  float lineMask = 1.0 - smoothstep(0.6, 1.6, h);
+  col = mix(col, vShade * 0.42, lineMask * shadowAmt * uHatch * 0.75);
+
+  // 边缘光：亮面暖白硬边、暗面阵营冷光
+  float fr = 1.0 - clamp(dot(N, V), 0.0, 1.0);
+  float edge = step(0.74, fr);
+  col = mix(col, vec3(1.0, 0.96, 0.86), edge * lit * smoothstep(0.25, 0.5, dl) * 0.75);
+  col = mix(col, uTeam, edge * shadowAmt * 0.6);
+
+  col += uFlash;
+  gl_FragColor = vec4(mix(col, vec3(0.0), uSil), uOpacity);
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}
 `
 
 const OUTLINE_VERTEX = /* glsl */ `
 #include <common>
 #include <skinning_pars_vertex>
+attribute vec3 aShade;
 uniform vec2 uRes;
 uniform float uPx;
+uniform float uScale;
 varying vec3 vCol;
 void main() {
   #include <beginnormal_vertex>
@@ -163,8 +202,8 @@ void main() {
   vec3 n = normalize(normalMatrix * objectNormal);
   vec2 d = (projectionMatrix * vec4(n, 0.0)).xy;
   float len = length(d);
-  if (len > 1e-5) gl_Position.xy += d / len * uPx * 2.0 / uRes * gl_Position.w;
-  vCol = color;
+  if (len > 1e-5) gl_Position.xy += d / len * uPx * uScale * 2.0 / uRes * gl_Position.w;
+  vCol = aShade;
 }
 `
 
@@ -173,10 +212,41 @@ uniform float uSil;
 uniform float uOpacity;
 varying vec3 vCol;
 void main() {
-  gl_FragColor = vec4(mix(vCol * 0.3, vec3(0.0), uSil), uOpacity);
+  // 阴影色再压暗，偏一点墨紫
+  vec3 ink = vCol * vec3(0.32, 0.28, 0.34) + vec3(0.012, 0.008, 0.02);
+  gl_FragColor = vec4(mix(ink, vec3(0.0), uSil), uOpacity);
   #include <colorspace_fragment>
 }
 `
+
+/**
+ * 每种材质的阴影色：手挑规则，不是本色压暗。
+ *   皮肤：色相往红偏 15°、降饱和、明度 ×0.8 —— #F2C6A0 → 约 #C98272
+ *   布 / 头发 / 皮革：色相往蓝紫偏 6°、明度 ×0.55 —— 蓝布 #3D6FD1 → 约 #23366E
+ *   金属：明度 ×0.5，略偏冷
+ * 在 sRGB 空间算（设计稿的颜色都是 sRGB）。
+ */
+export function shadeOf(c: THREE.Color, kind: string): THREE.Color {
+  const hsl = { h: 0, s: 0, l: 0 }
+  c.getHSL(hsl, THREE.SRGBColorSpace)
+  const out = new THREE.Color()
+  if (kind === 'skin') {
+    out.setHSL((hsl.h - 15 / 360 + 1) % 1, hsl.s * 0.62, hsl.l * 0.79, THREE.SRGBColorSpace)
+  } else if (kind === 'metal' || kind === 'polished') {
+    out.setHSL(hsl.h + (0.62 - hsl.h) * 0.08, hsl.s * 0.9, hsl.l * 0.5, THREE.SRGBColorSpace)
+  } else if (kind === 'glow') {
+    out.copy(c)
+  } else {
+    // 往 250°（蓝紫）方向偏 6°
+    const target = 250 / 360
+    let dh = target - hsl.h
+    if (dh > 0.5) dh -= 1
+    if (dh < -0.5) dh += 1
+    const h = (hsl.h + Math.sign(dh) * Math.min(Math.abs(dh), 6 / 360) + 1) % 1
+    out.setHSL(h, Math.min(1, hsl.s * 0.9), hsl.l * 0.55, THREE.SRGBColorSpace)
+  }
+  return out
+}
 
 let contactTex: THREE.CanvasTexture | null = null
 

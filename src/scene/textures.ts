@@ -41,7 +41,7 @@ export function sandTexture(): THREE.CanvasTexture {
   return make('sand', 512, (ctx, r) => {
     const S = 512
     // 降饱和的沙色：给人物让出色相空间
-    ctx.fillStyle = '#D2B07C'
+    ctx.fillStyle = '#E9D3A8'
     ctx.fillRect(0, 0, S, S)
     // 大斑：踩实的地方深一点
     for (let i = 0; i < 40; i++) {
@@ -66,7 +66,7 @@ export function sandTexture(): THREE.CanvasTexture {
     for (let i = 0; i < 9000; i++) {
       const v = r()
       ctx.fillStyle =
-        v < 0.5 ? `rgba(107,79,85,${0.08 + r() * 0.14})` : `rgba(252,240,214,${0.08 + r() * 0.14})`
+        v < 0.5 ? `rgba(160,120,110,${0.06 + r() * 0.1})` : `rgba(255,246,226,${0.08 + r() * 0.14})`
       ctx.fillRect(r() * S, r() * S, 1 + r() * 1.5, 1 + r() * 1.5)
     }
   })

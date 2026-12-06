@@ -768,7 +768,7 @@ function wobble(t: number, seed: number): number {
 
 // ── 腿：两段式 IK，让脚踩在地上 ────────────────────────────────
 /** 给定髋→脚踝的前后（dz）、上下（dy，向下为负）距离，解出髋和膝的角度 */
-function legIK(T: number, S: number, dz: number, dy: number): [number, number] {
+export function legIK(T: number, S: number, dz: number, dy: number): [number, number] {
   const D = Math.min(T + S - 0.001, Math.max(0.1, Math.hypot(dz, dy)))
   const cosK = (T * T + S * S - D * D) / (2 * T * S)
   const knee = Math.PI - Math.acos(Math.max(-1, Math.min(1, cosK)))
@@ -802,6 +802,11 @@ function applyTint(rig: Rig, flash: number, fade: number): void {
       m.depthWrite = fade === 0
     }
     outline.uniforms.uOpacity.value = 1 - fade
+    body.uniforms.uOpacity.value = 1 - fade
+    for (const d of rig.decals) {
+      const dm = d.material as THREE.MeshBasicMaterial
+      dm.opacity = 1 - fade
+    }
     rig.tint.fade = fade
   }
 }

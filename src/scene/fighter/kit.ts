@@ -36,7 +36,7 @@ import {
   mix,
   part,
 } from './parts'
-import type { Rig } from './rig'
+import { FORE_P, SHIN_P, THIGH_P, UPPER_P, type Rig } from './rig'
 
 export type Gear = 'murmillo' | 'thraex' | 'barbarian' | 'hoplo' | 'veles' | 'archer' | 'pugil'
 
@@ -71,6 +71,8 @@ export interface KitMats {
   metal: THREE.Material
   /** 刻纹：比装备金属深一档 */
   engrave: THREE.Material
+  /** 金色包边（配色里的金 #F5C451） */
+  gold: THREE.Material
   /** 刃口永远是铁 */
   iron: THREE.Material
   /** 绗缝布（护腿、护臂里衬） */
@@ -102,7 +104,7 @@ export function kitMats(mats: Mats, look: FighterLook, teamHex: string): KitMats
     skin: mats.get(mix(look.skin, '#7a3f22', 0.08), 'skin'),
     skinWarm: mats.get(mix(look.skin, '#b0402c', 0.14), 'skin'),
     skinShade: mats.get(mix(look.skin, '#2a160a', 0.3), 'skin'),
-    hair: mats.get(look.hair),
+    hair: mats.get(animeHair(look.hair), 'hair'),
     cloth: mats.get(clothHex, 'cloth'),
     trim: mats.get(tier === 3 ? '#7A1418' : look.cloth, 'cloth'),
     patch: mats.get(mix(teamHex, '#6b5a48', 0.55), 'cloth'),
@@ -111,6 +113,7 @@ export function kitMats(mats: Mats, look: FighterLook, teamHex: string): KitMats
     metal,
     engrave: mats.get(tier === 3 ? '#8A5A14' : '#6A4314', 'metal'),
     iron: mats.get(METAL.iron, 'metal'),
+    gold: mats.get(METAL.gold, 'polished'),
     padding: mats.get('#8C7A5C', 'cloth'),
     linen: mats.get('#BBA97E', 'cloth'),
     fur: mats.get('#7A6A58', 'cloth'),
@@ -121,6 +124,23 @@ export function kitMats(mats: Mats, look: FighterLook, teamHex: string): KitMats
     dark: mats.get('#1E1611'),
     glow: tier === 3 ? mats.get('#FFC860', 'glow') : null,
   }
+}
+
+/**
+ * 二次元发色：太黑的头发在赛璐璐下面看不出体积（天使环、暗面都没了），
+ * 提到深蓝灰 / 深棕的明度；本来就亮的头发略提饱和。
+ */
+function animeHair(hex: string): string {
+  const c = new THREE.Color(hex)
+  const hsl = { h: 0, s: 0, l: 0 }
+  c.getHSL(hsl, THREE.SRGBColorSpace)
+  if (hsl.l < 0.2) {
+    // 黑发 → 墨蓝
+    c.setHSL(0.62, 0.28, 0.24, THREE.SRGBColorSpace)
+  } else {
+    c.setHSL(hsl.h, Math.min(1, hsl.s * 1.2), Math.max(0.3, hsl.l * 1.12), THREE.SRGBColorSpace)
+  }
+  return '#' + c.getHexString(THREE.SRGBColorSpace)
 }
 
 export interface KitCtx {
@@ -143,6 +163,8 @@ export interface KitCtx {
     fore: number
     footH: number
   }
+  /** 阵营主色（hex） */
+  teamHex: string
   /** 躯干曲面往外撑 grow 倍、截 [yMin, yMax] 一段：上衣、背心、胸甲 */
   torso(grow: number, yMin: number, yMax: number, zGrow?: number): THREE.BufferGeometry
   /** 衣服从腰盖到 yMax：光肉躯干只留上面一截 */
@@ -176,7 +198,7 @@ function sleeve(
     pr.map(([u, r]) => [u / (to - from), r]),
     over,
     0,
-    8,
+    7,
   )
   part(parent, g, mat, { p: [0, -len * from, 0] })
   // 整节都盖住了：下面那节光肉不用再画（省面数）
@@ -185,429 +207,511 @@ function sleeve(
   }
 }
 
-const THIGH = (B: number): [number, number][] => [
-  [0, 0.11 * B],
-  [0.3, 0.115 * B],
-  [0.75, 0.085 * B],
-  [1, 0.075 * B],
-]
-const SHIN = (B: number): [number, number][] => [
-  [0, 0.074 * B],
-  [0.3, 0.095 * B],
-  [0.7, 0.068 * B],
-  [1, 0.058 * B],
-]
-const UPPER = (B: number): [number, number][] => [
-  [0, 0.1 * B],
-  [0.2, 0.092 * B],
-  [0.55, 0.075 * B],
-  [1, 0.068 * B],
-]
-const FORE = (B: number): [number, number][] => [
-  [0, 0.074 * B],
-  [0.25, 0.088 * B],
-  [0.75, 0.07 * B],
-  [1, 0.06 * B],
-]
-
-/** 护胫：一片包住小腿前面的弧形金属板 + 护膝 */
+/** 护胫：一片包住小腿前面的弧形金属板 + 护膝；包边一道金 */
 function greave(ctx: KitCtx, knee: THREE.Object3D, high: boolean) {
   const { B, shin } = ctx.dims
-  const r = 0.1 * B
-  const h = shin * 0.78
-  part(knee, curvedBoard(r, 3.4, h, 0.014, 8), ctx.m.metal, {
-    p: [0, -shin * 0.47, r - 0.006],
+  const r = 0.072 * B
+  const h = shin * 0.74
+  part(knee, curvedBoard(r, 3.3, h, 0.012, 7), ctx.m.metal, {
+    p: [0, -shin * 0.47, r - 0.004],
   })
-  // 护膝：一块圆鼓的盖
-  part(knee, cap(0.075 * B, 0.5, 8), ctx.m.metal, {
-    p: [0, -0.02, 0.05 * B],
+  part(knee, curvedBoard(r + 0.01, 3.3, 0.016, 0.012, 7), ctx.m.gold, {
+    p: [0, -shin * 0.1, r - 0.004],
+  })
+  // 护膝：一块尖尖的盖
+  part(knee, cap(0.058 * B, 0.5, 7), ctx.m.metal, {
+    p: [0, -0.015, 0.038 * B],
     r: [Math.PI / 2 - 0.2, 0, 0],
-    s: [1, 0.55, 1.15],
+    s: [1, 0.6, 1.25],
   })
   if (high) {
     // 色雷斯式：护胫一直包到大腿中段
     const hip = knee.parent!
-    part(hip, curvedBoard(0.118 * ctx.dims.B, 2.6, ctx.dims.thigh * 0.45, 0.014, 8), ctx.m.metal, {
-      p: [0, -ctx.dims.thigh * 0.72, 0.118 * B - 0.02],
+    part(hip, curvedBoard(0.088 * B, 2.6, ctx.dims.thigh * 0.42, 0.012, 7), ctx.m.metal, {
+      p: [0, -ctx.dims.thigh * 0.74, 0.088 * B - 0.014],
     })
   }
 }
 
-/** 分节护臂（manica）：肩头一块护肩 + 一圈圈互相压着的环，一直到手腕 */
+/** 分节护臂（manica）：一圈圈互相压着的环，一直到手腕；每三环一道金边 */
 function manica(ctx: KitCtx, arm: Rig['armR'], mat: THREE.Material) {
   const { B, upper, fore } = ctx.dims
-  part(arm.root, cap(0.125 * B, 0.5, 10), mat, {
-    p: [0.012, -0.02, 0],
-    s: [1, 0.9, 1],
-    r: [0, 0, -0.35],
-  })
-  for (let i = 0; i < 4; i++) {
-    const r = 0.1 * B - i * 0.006 * B
-    part(arm.root, band(r * 1.02, r * 1.1, 0.075, 8), mat, { p: [0, -0.07 - i * 0.062, 0] })
+  for (let i = 0; i < 3; i++) {
+    const r = 0.07 * B - i * 0.006 * B
+    part(arm.root, band(r * 1.02, r * 1.12, upper * 0.32, 7), i === 0 ? ctx.m.gold : mat, {
+      p: [0, -0.06 - i * upper * 0.3, 0],
+    })
   }
-  for (let i = 0; i < 4; i++) {
-    const r = 0.092 * B - i * 0.007 * B
-    part(arm.mid, band(r * 1.02, r * 1.1, 0.07, 8), mat, { p: [0, -0.03 - i * fore * 0.22, 0] })
+  for (let i = 0; i < 3; i++) {
+    const r = 0.058 * B - i * 0.005 * B
+    part(arm.mid, band(r * 1.02, r * 1.12, fore * 0.32, 7), i === 2 ? ctx.m.gold : mat, {
+      p: [0, -0.04 - i * fore * 0.3, 0],
+    })
   }
-  void upper
-  // 整条胳膊都包在环里：下面的光肉不用再画
   for (const j of [arm.root, arm.mid]) {
     for (const c of [...j.children]) if (c.userData.bare) c.removeFromParent()
   }
 }
 
-/** 皮护腕 */
+/**
+ * 单边肩甲：两片往下叠的弧形板，最上面一片最大、外沿金属包边。
+ * 不对称是这一版服装的关键：只有一边肩膀有。
+ */
+function pauldron(ctx: KitCtx, arm: Rig['armR'], side: -1 | 1, mat: THREE.Material, size = 1) {
+  const { B } = ctx.dims
+  const sh = joint(arm.root, 'pauldron', [side * 0.012, 0.0, 0])
+  sh.rotation.set(0, 0, side * 0.35)
+  for (let i = 0; i < 2; i++) {
+    const r = (0.095 - i * 0.01) * B * size
+    const plate = curvedBoard(r, 2.4, 0.085 * size, 0.012, 5)
+    // 板的凸面朝外（+Z 转到肩外侧）
+    part(sh, plate, mat, { p: [0, 0.02 - i * 0.06 * size, 0], r: [0, (side * Math.PI) / 2, 0] })
+    part(sh, curvedBoard(r + 0.004, 2.4, 0.014, 0.014, 5), ctx.m.gold, {
+      p: [0, 0.02 - i * 0.06 * size - 0.04 * size, 0],
+      r: [0, (side * Math.PI) / 2, 0],
+    })
+  }
+  // 顶上一块圆盖包住肩头
+  part(sh, cap(0.085 * B * size, 0.5, 7), mat, { p: [0, 0.035, 0], s: [1.05, 0.75, 1.05] })
+}
+
+/** 皮护腕 + 金属包边 */
 function bracer(ctx: KitCtx, arm: Rig['armR'], mat = ctx.m.leather) {
   const { B, fore } = ctx.dims
-  part(arm.mid, band(0.084 * B, 0.074 * B, 0.13, 8), mat, { p: [0, -fore * 0.76, 0] })
+  part(arm.mid, band(0.05 * B, 0.042 * B, fore * 0.46, 8), mat, { p: [0, -fore * 0.72, 0] })
+  part(arm.mid, band(0.052 * B, 0.052 * B, 0.014, 8), ctx.m.gold, { p: [0, -fore * 0.5, 0] })
 }
 
 /** 腰带：一圈有厚度的带子 + 带扣 */
 function belt(ctx: KitCtx, mat: THREE.Material, wide: number, buckle?: THREE.Material) {
   const { B, waistX } = ctx.dims
   const hips = ctx.rig.hips
-  part(hips, cyl(waistX * 1.14, waistX * 1.16, wide, 10), mat, {
+  part(hips, cyl(waistX * 1.14, waistX * 1.18, wide, 10), mat, {
     p: [0, 0.07, 0],
-    s: [1, 1, 0.74],
+    s: [1, 1, 0.82],
   })
   if (buckle) {
-    part(hips, new THREE.BoxGeometry(0.08, wide * 0.9, 0.03), buckle, {
-      p: [0, 0.07, 0.15 * B],
+    part(hips, new THREE.BoxGeometry(0.07, wide * 1.05, 0.025), buckle, {
+      p: [0, 0.07, 0.112 * B],
     })
   }
-  if (ctx.tier >= 2) {
-    // 刻纹：带子上下两道深色线
-    for (const dy of [-wide / 2, wide / 2]) {
-      part(hips, band(waistX * 1.17, waistX * 1.17, 0.008, 10), ctx.m.engrave, {
-        p: [0, 0.07 + dy, 0],
-        s: [1, 1, 0.75],
-      })
-    }
-  }
   if (ctx.m.glow) {
-    part(hips, band(waistX * 1.18, waistX * 1.18, 0.01, 10), ctx.m.glow, {
+    part(hips, band(waistX * 1.19, waistX * 1.19, 0.01, 10), ctx.m.glow, {
       p: [0, 0.07, 0],
-      s: [1, 1, 0.76],
+      s: [1, 1, 0.83],
     })
   }
 }
 
-/** 前襟：一片挂在腰带下的布（弹簧，跑起来甩），下沿镶边 */
+/** 前襟：一片挂在腰带下的布（弹簧，跑起来甩），下沿镶金边 */
 function flap(ctx: KitCtx, mat: THREE.Material, len = 0.26) {
   const { B } = ctx.dims
-  const f = joint(ctx.rig.hips, 'flap', [0, 0.03, 0.14 * B])
-  part(f, new THREE.BoxGeometry(0.2 * B, len, 0.03), mat, { p: [0, -len / 2, 0.012] })
-  part(f, new THREE.BoxGeometry(0.205 * B, 0.035, 0.036), ctx.m.trim, {
-    p: [0, -len + 0.02, 0.014],
+  const f = joint(ctx.rig.hips, 'flap', [0, 0.03, 0.115 * B])
+  part(f, new THREE.BoxGeometry(0.15 * B, len, 0.022), mat, { p: [0, -len / 2, 0.01] })
+  part(f, new THREE.BoxGeometry(0.155 * B, 0.026, 0.028), ctx.m.gold, {
+    p: [0, -len + 0.014, 0.012],
   })
+}
+
+/**
+ * 腰后长布条：两条从腰后垂到小腿的阵营色布，尾端剪成燕尾、金边。挂弹簧，跑起来甩。
+ * 二次元造型里最便宜、最有效的「动势」来源。
+ */
+function tails(ctx: KitCtx, len = 0.62, offset = 0) {
+  const { B, waistX } = ctx.dims
+  const t = joint(ctx.rig.hips, 'ribbon', [offset, 0.05, -waistX * 0.95])
+  for (const s of [-1, 1]) {
+    const l = len * (s < 0 ? 1 : 0.82)
+    part(t, new THREE.BoxGeometry(0.075 * B, l, 0.012), ctx.m.cloth, {
+      p: [s * 0.045 * B, -l / 2, -0.01],
+      r: [0, 0, s * 0.06],
+    })
+    part(t, new THREE.BoxGeometry(0.078 * B, 0.02, 0.016), ctx.m.gold, {
+      p: [s * 0.045 * B + s * l * 0.06, -l + 0.03, -0.01],
+      r: [0, 0, s * 0.06],
+    })
+  }
+}
+
+/**
+ * 单侧披风：从一边肩头斜挂下来，盖住半个背和这一侧的手臂外面；阵营色、金边、背面一枚纹章。
+ * side = -1 挂左肩，1 挂右肩。
+ */
+function sideCape(ctx: KitCtx, side: -1 | 1, len = 0.95) {
+  const { sx, B } = ctx.dims
+  const c = joint(ctx.rig.spine, 'cape', [side * sx * 0.55, 0.47, -0.1 * B])
+  c.rotation.set(0, 0, side * 0.12)
+  const w = sx * 1.25
+  part(c, new THREE.BoxGeometry(w, len, 0.022), ctx.m.cloth, {
+    p: [side * w * 0.28, -len / 2, -0.02],
+    r: [0.1, 0, 0],
+  })
+  part(c, new THREE.BoxGeometry(w + 0.01, 0.035, 0.028), ctx.m.gold, {
+    p: [side * w * 0.28, -len + 0.02, -0.065],
+    r: [0.1, 0, 0],
+  })
+  // 肩头的扣：一块金属圆章
+  part(ctx.rig.spine, new THREE.CylinderGeometry(0.03, 0.03, 0.016, 8), ctx.m.gold, {
+    p: [side * sx * 0.62, 0.47, 0.085 * B],
+    r: [Math.PI / 2, 0, 0],
+  })
+  // 背面的纹章
+  const e = joint(c, 'emblem', [side * w * 0.28, -len * 0.42, -0.075])
+  e.rotation.set(0.1, Math.PI, 0)
+  emblem(e, ctx, w * 0.32)
+}
+
+/**
+ * 纹章：代码生成的几何纹（金色），按人哈希挑一种 —— 放射日轮 / 双翼 / 雷纹。
+ * 盾面、披风背面用。原点在纹章中心，正面朝 +Z。
+ */
+export function emblem(parent: THREE.Object3D, ctx: KitCtx, size: number): void {
+  const kind = Math.floor(ctx.look.phase * 3000) % 3
+  const mat = ctx.m.glow ?? ctx.m.gold
+  const ex = (shape: THREE.Shape) => {
+    const g = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.01,
+      bevelEnabled: false,
+      curveSegments: 4,
+    })
+    g.translate(0, 0, -0.002)
+    return g
+  }
+  if (kind === 0) {
+    // 日轮：圆心 + 8 道尖芒
+    part(parent, new THREE.CylinderGeometry(size * 0.28, size * 0.28, 0.012, 10), mat, {
+      r: [Math.PI / 2, 0, 0],
+    })
+    const ray = new THREE.Shape()
+    ray.moveTo(-size * 0.07, size * 0.3)
+    ray.lineTo(0, size * 0.62)
+    ray.lineTo(size * 0.07, size * 0.3)
+    ray.lineTo(-size * 0.07, size * 0.3)
+    const g = ex(ray)
+    for (let i = 0; i < 8; i++) part(parent, g.clone(), mat, { r: [0, 0, (i / 8) * Math.PI * 2] })
+    g.dispose()
+  } else if (kind === 1) {
+    // 双翼：左右各三道往上张开的羽，中间一颗菱形
+    const feather = new THREE.Shape()
+    feather.moveTo(0, 0)
+    feather.lineTo(size * 0.55, size * 0.12)
+    feather.lineTo(size * 0.5, size * 0.2)
+    feather.lineTo(0, size * 0.08)
+    const g = ex(feather)
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        part(parent, g.clone(), mat, {
+          p: [s * size * 0.08, -size * 0.12 + i * size * 0.14, 0],
+          r: [0, s < 0 ? Math.PI : 0, 0.15 + i * 0.28],
+        })
+      }
+    }
+    g.dispose()
+    part(parent, new THREE.OctahedronGeometry(size * 0.14, 0), mat, { s: [0.8, 1.2, 0.3] })
+  } else {
+    // 雷纹：一道折线闪电穿过一个圆环
+    part(parent, new THREE.TorusGeometry(size * 0.42, size * 0.05, 3, 10), mat)
+    const bolt = new THREE.Shape()
+    bolt.moveTo(size * 0.12, size * 0.55)
+    bolt.lineTo(-size * 0.16, 0)
+    bolt.lineTo(size * 0.02, 0.02 * size)
+    bolt.lineTo(-size * 0.12, -size * 0.55)
+    bolt.lineTo(size * 0.17, size * 0.06)
+    bolt.lineTo(-size * 0.01, size * 0.04)
+    bolt.lineTo(size * 0.12, size * 0.55)
+    part(parent, ex(bolt), mat)
+  }
 }
 
 /** 普通档：粗布上的补丁 */
 function patches(ctx: KitCtx, at: { parent: THREE.Object3D; p: [number, number, number] }[]) {
   if (ctx.tier !== 0) return
   for (const { parent, p } of at) {
-    part(parent, new THREE.BoxGeometry(0.06, 0.055, 0.012), ctx.m.patch, { p, r: [0, 0, 0.3] })
-  }
-}
-
-/** 众神化身：一条阵营色披风，镶深红边 */
-function cape(ctx: KitCtx) {
-  if (ctx.tier !== 3) return
-  const { sx, B } = ctx.dims
-  const c = joint(ctx.rig.spine, 'cape', [0, 0.55, -0.16 * B])
-  part(c, new THREE.BoxGeometry(sx * 2.05, 1.0, 0.03, 1, 3, 1), ctx.m.cloth, {
-    p: [0, -0.5, -0.02],
-    r: [0.08, 0, 0],
-  })
-  part(c, new THREE.BoxGeometry(sx * 2.07, 0.06, 0.036), ctx.m.trim, { p: [0, -0.99, -0.06] })
-  for (const s of [-1, 1]) {
-    part(ctx.rig.spine, new THREE.CylinderGeometry(0.035, 0.035, 0.02, 10), ctx.m.metal, {
-      p: [s * sx * 0.6, 0.53, 0.1 * B],
-      r: [Math.PI / 2, 0, 0],
-    })
+    part(parent, new THREE.BoxGeometry(0.05, 0.045, 0.01), ctx.m.patch, { p, r: [0, 0, 0.3] })
   }
 }
 
 /** 众神化身的肌肉胸甲：抛光黄金壳 + 两块胸大肌 + 一道发光纹 */
 function cuirass(ctx: KitCtx) {
   const { sx, waistX, B } = ctx.dims
-  ctx.coverTorso(0.5)
-  const shell: [number, number][] = [
-    [waistX * 1.42, 0.0],
-    [waistX * 1.1, 0.06],
-    [waistX * 1.06, 0.18],
-    [sx * 0.84, 0.34],
-    [sx * 0.8, 0.46],
-    [sx * 0.55, 0.56],
-    [0.13, 0.62],
-  ]
-  part(
-    ctx.rig.spine,
-    new THREE.LatheGeometry(
-      shell.map(([r, y]) => new THREE.Vector2(r, y)),
-      12,
-    ),
-    ctx.m.metal,
-    { s: [1, 1, 0.66] },
-  )
+  ctx.coverTorso(0.43)
+  part(ctx.rig.spine, ctx.torso(1.07, 0.0, 0.46), ctx.m.metal)
   for (const px of [-1, 1]) {
-    part(ctx.rig.spine, new THREE.SphereGeometry(0.15 * B, 7, 5), ctx.m.metal, {
-      p: [px * 0.1 * B, 0.37, 0.12 * B],
-      s: [1.0, 0.7, 0.45],
+    part(ctx.rig.spine, new THREE.SphereGeometry(0.1 * B, 6, 4), ctx.m.metal, {
+      p: [px * 0.075 * B, 0.33, 0.1 * B],
+      s: [1.0, 0.62, 0.42],
       r: [0, 0, px * 0.12],
     })
   }
+  part(ctx.rig.spine, band(sx * 0.62, sx * 0.62, 0.014, 10), ctx.m.gold, {
+    p: [0, 0.455, 0],
+    s: [1, 1, 0.8],
+  })
   if (ctx.m.glow) {
-    part(ctx.rig.spine, band(waistX * 1.12, waistX * 1.12, 0.012, 10), ctx.m.glow, {
-      p: [0, 0.14, 0],
-      s: [1, 1, 0.7],
+    part(ctx.rig.spine, band(waistX * 1.1, waistX * 1.1, 0.012, 10), ctx.m.glow, {
+      p: [0, 0.12, 0],
+      s: [1, 1, 0.85],
     })
   }
 }
 
-// ── 七个流派的身体装备 ───────────────────────────────────────
+// ── 七个流派的身体装备（二次元版：不对称、飘带、金属包边、纹章）─────────
 
 export function buildKit(ctx: KitCtx): void {
   const { rig, m, dims, tier } = ctx
   const { B, sx } = dims
   const { spine, hips } = rig
+  const TH = THIGH_P(B, dims.F)
+  const SH = SHIN_P(B)
+  const UP = UPPER_P(B, dims.F)
+  const FO = FORE_P(B, dims.F)
   switch (ctx.gear) {
     case 'murmillo': {
-      // 宽金属腰带 + 腰布；肚子上一圈皮护腹；持剑臂整条护臂；左小腿长护胫
+      // 赤膊 + 斜挎的宽皮带；持剑臂整条分节护臂 + 一大块单边肩甲；宽金属腰带、前襟、腰后长布条；左小腿长护胫
       if (tier === 3) cuirass(ctx)
-      else part(spine, ctx.torso(1.05, 0, 0.18), m.leather)
-      belt(ctx, m.metal, 0.11)
+      else {
+        part(spine, ctx.torso(1.04, 0, 0.13), m.leather)
+        // 斜挎皮带：左肩到右腰
+        part(spine, new THREE.BoxGeometry(0.045, 0.56, 0.3 * B), m.leather, {
+          p: [0, 0.27, 0],
+          r: [0, 0, 0.5],
+        })
+      }
+      belt(ctx, m.metal, 0.09, m.gold)
       flap(ctx, m.cloth)
-      patches(ctx, [{ parent: hips, p: [0.1 * B, -0.06, 0.15 * B] }])
+      tails(ctx, 0.6)
+      patches(ctx, [{ parent: hips, p: [0.08 * B, -0.06, 0.115 * B] }])
       manica(ctx, rig.armR, m.metal)
+      pauldron(ctx, rig.armR, 1, m.metal, 1.15)
       bracer(ctx, rig.armL)
       greave(ctx, rig.legL.mid, false)
-      sleeve(rig.legR.mid, dims.shin, SHIN(B), m.padding, 1.12, 0.02, 0.15, 0.8)
-      cape(ctx)
+      sleeve(rig.legR.mid, dims.shin, SH, m.padding, 1.12, 0.02, 0.15, 0.8)
+      if (tier >= 2) sideCape(ctx, -1)
       break
     }
     case 'thraex': {
-      // 阵营色短上衣；双腿绗缝绑腿 + 一直包到大腿的高护胫；持剑臂护臂
+      // 单肩短上衣（只盖左肩）；持剑臂护臂；双腿绗缝绑腿 + 高护胫；腰带长布条
       if (tier === 3) cuirass(ctx)
-      else part(spine, ctx.torso(1.05, 0, 0.47), m.cloth)
-      ctx.coverTorso(0.47)
-      belt(ctx, m.leather, 0.08, m.metal)
-      flap(ctx, m.cloth, 0.22)
-      patches(ctx, [{ parent: spine, p: [-0.08 * B, 0.22, 0.17 * B] }])
+      else {
+        part(spine, ctx.torso(1.04, 0, 0.36), m.cloth)
+        // 左肩的一片：从胸口斜上到左肩
+        part(spine, new THREE.BoxGeometry(0.09, 0.3, 0.27 * B), m.cloth, {
+          p: [-sx * 0.42, 0.38, -0.005],
+          r: [0, 0, -0.32],
+        })
+        part(spine, new THREE.BoxGeometry(0.02, 0.32, 0.275 * B), m.gold, {
+          p: [-sx * 0.2, 0.37, 0],
+          r: [0, 0, -0.32],
+        })
+      }
+      ctx.coverTorso(0.36)
+      belt(ctx, m.leather, 0.07, m.gold)
+      flap(ctx, m.cloth, 0.2)
+      tails(ctx, 0.55)
+      patches(ctx, [{ parent: spine, p: [-0.06 * B, 0.2, 0.13 * B] }])
       for (const leg of [rig.legL, rig.legR]) {
-        sleeve(leg.root, dims.thigh, THIGH(B), m.padding, 1.1, 0.05, 0, 1)
-        for (let i = 0; i < 3; i++) {
-          part(leg.root, band(0.12 * B, 0.12 * B, 0.014, 8), m.leather, {
-            p: [0, -0.06 - i * 0.1, 0],
-            s: [1 - i * 0.08, 1, 1 - i * 0.08],
-          })
-        }
+        sleeve(leg.root, dims.thigh, TH, m.padding, 1.1, 0.05, 0, 1)
         greave(ctx, leg.mid, true)
       }
       manica(ctx, rig.armR, m.metal)
+      pauldron(ctx, rig.armR, 1, m.metal, 0.9)
       bracer(ctx, rig.armL)
-      // 小方盾（parmula）：只有大盾的三分之一，挂在左前臂
+      // 小方盾（parmula）：挂在左前臂，阵营色 + 纹章
       const pm = joint(rig.armL.mid, 'parmula', [0, -dims.fore * 0.55, 0.02])
       pm.rotation.set(Math.PI / 2, 0, 0)
-      part(pm, curvedBoard(0.3, 1.2, 0.4, 0.025, 8), m.cloth)
-      for (const y of [-0.2, 0.2]) {
-        part(pm, curvedBoard(0.296, 1.22, 0.03, 0.035, 8), m.metal, { p: [0, y, 0] })
+      part(pm, curvedBoard(0.28, 1.1, 0.34, 0.02, 7), m.cloth)
+      for (const y of [-0.17, 0.17]) {
+        part(pm, curvedBoard(0.276, 1.12, 0.026, 0.03, 7), m.gold, { p: [0, y, 0] })
       }
-      part(pm, new THREE.SphereGeometry(0.05, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), m.metal, {
-        p: [0, 0, 0.02],
-        r: [Math.PI / 2, 0, 0],
-      })
-      cape(ctx)
+      const pe = joint(pm, 'emblem', [0, 0, 0.03])
+      emblem(pe, ctx, 0.13)
+      if (tier >= 2) sideCape(ctx, 1, 0.8)
       break
     }
     case 'barbarian': {
-      // 毛皮披肩把肩线撑成一倍宽；粗绳腰带、绑腿长裤、阵营色战纹
-      // 毛皮披肩：几团圆滚滚、大小不一的毛团挤在肩上，往下垂、盖住肩头
+      // 毛皮只披在左肩（不对称）：几团大小不一的毛团挤在一侧肩上往下垂；右肩一块小金属肩甲
       const blob = (
         p: [number, number, number],
         r: number,
         sc: [number, number, number],
         mat: THREE.Material,
-      ) => part(spine, new THREE.SphereGeometry(r, 9, 6), mat, { p, s: sc })
-      for (const s of [-1, 1]) {
-        blob([s * sx * 0.98, 0.55, 0.0], 0.17 * B, [1.15, 0.85, 1.1], m.fur)
-        blob([s * sx * 0.5, 0.62, -0.08], 0.15 * B, [1.1, 0.8, 1.0], m.furTip)
-        blob([s * 0.13, 0.64, 0.1 * B], 0.085, [1, 0.8, 0.9], m.furTip)
-      }
-      blob([0, 0.5, -0.16 * B], 0.17 * B, [1.5, 1.05, 0.75], m.fur)
-      // 扣在胸前的骨扣 / 金属扣
-      part(spine, new THREE.SphereGeometry(0.04, 8, 6), tier >= 1 ? m.metal : m.bone, {
-        p: [0, 0.55, 0.2 * B],
+      ) => part(spine, new THREE.SphereGeometry(r, 8, 5), mat, { p, s: sc })
+      blob([-sx * 0.95, 0.44, 0.0], 0.11 * B, [1.15, 0.85, 1.15], m.fur)
+      blob([-sx * 0.5, 0.5, -0.05], 0.1 * B, [1.15, 0.8, 1.1], m.furTip)
+      blob([-sx * 1.05, 0.33, -0.02], 0.085 * B, [1.0, 1.0, 1.0], m.furTip)
+      blob([-sx * 0.4, 0.44, -0.12 * B], 0.1 * B, [1.4, 1.0, 0.7], m.fur)
+      blob([-0.05, 0.5, 0.08 * B], 0.06, [1, 0.8, 0.9], m.furTip)
+      // 斜挎在胸前的皮带：毛皮从这里系住
+      part(spine, new THREE.BoxGeometry(0.04, 0.55, 0.3 * B), m.leather, {
+        p: [0.0, 0.27, 0],
+        r: [0, 0, -0.55],
+      })
+      part(spine, new THREE.SphereGeometry(0.03, 7, 5), tier >= 1 ? m.gold : m.bone, {
+        p: [-0.07, 0.44, 0.13 * B],
         s: [1, 1, 0.5],
       })
-      // 胸口两道战纹
-      for (const s of [-1, 1]) {
-        part(spine, new THREE.BoxGeometry(0.035, 0.18, 0.02), m.cloth, {
-          p: [s * 0.09 * B, 0.24, 0.175 * B],
-          r: [0.1, 0, s * 0.25],
-        })
-      }
-      // 粗绳腰带：一圈扭着的绳
-      part(hips, new THREE.TorusGeometry(dims.waistX * 1.14, 0.024, 6, 14), m.rope, {
+      pauldron(ctx, rig.armR, 1, m.metal, 0.8)
+      part(hips, new THREE.TorusGeometry(dims.waistX * 1.14, 0.02, 5, 12), m.rope, {
         p: [0, 0.07, 0],
         r: [Math.PI / 2, 0, 0],
-        s: [1, 0.74, 1],
+        s: [1, 0.82, 1],
       })
       flap(ctx, m.cloth, 0.3)
+      tails(ctx, 0.66)
       // 长裤（文化色、粗布）+ 小腿交叉的皮绑带
       const trousers = ctx.mats.get(mix(ctx.look.cloth, '#3a2a1a', 0.35), 'cloth')
       for (const leg of [rig.legL, rig.legR]) {
-        sleeve(leg.root, dims.thigh, THIGH(B), trousers, 1.1, 0.06)
-        sleeve(leg.mid, dims.shin, SHIN(B), trousers, 1.12, 0.04, 0, 1)
+        sleeve(leg.root, dims.thigh, TH, trousers, 1.12, 0.06)
+        sleeve(leg.mid, dims.shin, SH, trousers, 1.14, 0.04, 0, 1)
         for (let i = 0; i < 3; i++) {
-          part(leg.mid, band(0.1 * B, 0.1 * B, 0.018, 8), m.leather, {
-            p: [0, -0.12 - i * 0.08, 0],
+          part(leg.mid, band(0.07 * B, 0.07 * B, 0.016, 7), m.leather, {
+            p: [0, -0.14 - i * 0.08, 0],
             r: [i % 2 ? 0.25 : -0.25, 0, 0],
             s: [1 - i * 0.1, 1, 1 - i * 0.1],
           })
         }
       }
-      patches(ctx, [{ parent: rig.legL.root, p: [0, -0.15, 0.12 * B] }])
-      for (const arm of [rig.armL, rig.armR]) {
-        bracer(ctx, arm)
-        part(arm.root, band(0.09 * B, 0.09 * B, 0.03, 8), m.metal, { p: [0, -0.2, 0] })
-      }
+      patches(ctx, [{ parent: rig.legL.root, p: [0, -0.15, 0.09 * B] }])
+      bracer(ctx, rig.armL)
+      part(rig.armR.root, band(0.06 * B, 0.06 * B, 0.025, 8), m.gold, { p: [0, -0.18, 0] })
       break
     }
     case 'hoplo': {
-      // 亚麻胸甲 + 阵营色垂片；绗缝长裤 + 短护胫；持枪臂绗缝护臂，左臂一面小圆盾（装饰）
+      // 亚麻胸甲（金边）+ 阵营色垂片；左肩一大块层叠肩甲，右臂绗缝袖；左臂小圆盾
       if (tier === 3) cuirass(ctx)
-      else part(spine, ctx.torso(1.06, 0, 0.5), m.linen)
-      ctx.coverTorso(0.5)
-      // 肩甲：两片盖在肩头的亚麻板
-      for (const s of [-1, 1]) {
-        const arm = s < 0 ? rig.armL : rig.armR
-        part(
-          arm.root,
-          new THREE.BoxGeometry(0.2 * B, 0.03, 0.2 * B),
-          tier === 3 ? m.metal : m.linen,
-          {
-            p: [s * 0.01, 0.03, 0],
-            r: [0, 0, -s * 0.25],
-          },
-        )
+      else {
+        part(spine, ctx.torso(1.05, 0, 0.44), m.linen)
+        part(spine, band(sx * 0.6, sx * 0.6, 0.016, 10), m.gold, {
+          p: [0, 0.44, 0],
+          s: [1, 1, 0.8],
+        })
+        // 胸口一块阵营色的护心
+        part(spine, new THREE.BoxGeometry(0.13, 0.12, 0.02), m.cloth, {
+          p: [0, 0.3, 0.155 * B * 1.04],
+          r: [-0.1, 0, Math.PI / 4],
+        })
       }
-      belt(ctx, m.leather, 0.07, m.metal)
-      // 垂片（pteruges）：腰下一圈阵营色布条
+      ctx.coverTorso(0.44)
+      pauldron(ctx, rig.armL, -1, tier === 3 ? m.metal : m.linen, 1.1)
+      belt(ctx, m.leather, 0.06, m.gold)
       for (let i = 0; i < 10; i++) {
         const a = (i / 10) * Math.PI * 2
-        const x = Math.sin(a) * dims.waistX * 1.2
-        const z = Math.cos(a) * dims.waistX * 0.9
-        part(hips, new THREE.BoxGeometry(0.065, 0.17, 0.02), i % 2 ? m.cloth : m.trim, {
-          p: [x, -0.04, z],
+        const x = Math.sin(a) * dims.waistX * 1.22
+        const z = Math.cos(a) * dims.waistX * 0.98
+        part(hips, new THREE.BoxGeometry(0.05, 0.15, 0.016), i % 2 ? m.cloth : m.trim, {
+          p: [x, -0.03, z],
           r: [Math.cos(a) * 0.12, a, 0],
         })
       }
+      tails(ctx, 0.5)
       for (const leg of [rig.legL, rig.legR]) {
-        sleeve(leg.root, dims.thigh, THIGH(B), m.padding, 1.1, 0.06)
-        sleeve(leg.mid, dims.shin, SHIN(B), m.padding, 1.1, 0.04, 0, 1)
-        for (let i = 0; i < 3; i++) {
-          part(leg.root, band(0.125 * B, 0.12 * B, 0.012, 8), m.dark, {
-            p: [0, -0.08 - i * 0.1, 0],
-            s: [1 - i * 0.08, 1, 1 - i * 0.08],
-          })
-        }
+        sleeve(leg.root, dims.thigh, TH, m.padding, 1.1, 0.06)
+        sleeve(leg.mid, dims.shin, SH, m.padding, 1.1, 0.04, 0, 1)
         greave(ctx, leg.mid, false)
       }
-      sleeve(rig.armR.root, dims.upper, UPPER(B), m.padding, 1.12, 0.06)
+      sleeve(rig.armR.root, dims.upper, UP, m.padding, 1.14, 0.06)
       bracer(ctx, rig.armR)
       bracer(ctx, rig.armL)
-      // 小圆盾（parma）：凸面朝左外侧，阵营色盾面、金属包边和盾心
-      const parma = joint(rig.armL.mid, 'parma', [-0.08, -dims.fore * 0.5, 0])
+      // 小圆盾（parma）：凸面朝左外侧，阵营色盾面、金包边、纹章
+      const parma = joint(rig.armL.mid, 'parma', [-0.06, -dims.fore * 0.5, 0])
       parma.rotation.set(0, 0, Math.PI / 2)
-      part(parma, cap(0.19, 0.5, 7), m.cloth, { s: [1, 0.3, 1] })
-      part(parma, new THREE.TorusGeometry(0.19, 0.014, 4, 10), m.metal, {
+      part(parma, cap(0.16, 0.5, 8), m.cloth, { s: [1, 0.28, 1] })
+      part(parma, new THREE.TorusGeometry(0.16, 0.012, 3, 8), m.gold, {
         r: [Math.PI / 2, 0, 0],
       })
-      part(parma, cap(0.06, 0.5, 8), m.metal, { p: [0, 0.05, 0] })
-      cape(ctx)
+      const pe = joint(parma, 'emblem', [0, 0.046, 0])
+      pe.rotation.set(-Math.PI / 2, 0, 0)
+      emblem(pe, ctx, 0.08)
+      if (tier >= 2) sideCape(ctx, 1, 0.85)
       break
     }
     case 'veles': {
-      // 短束腰外衣（阵营色）+ 斜挎皮带；赤脚绑凉鞋；最轻
-      part(spine, ctx.torso(1.05, 0, 0.47), m.cloth)
-      ctx.coverTorso(0.47)
-      part(hips, ctx.pelvis(1.1, 0.12), m.cloth)
-      // 外衣下摆的镶边
-      part(hips, cyl(dims.hipX * 1.3, dims.hipX * 1.38, 0.035, 10), m.trim, {
-        p: [0, -0.27, 0.0],
+      // 单肩短外衣（只盖右肩）+ 斜挎背带；左臂缠布一直到肘；腰间一条长飘带
+      part(spine, ctx.torso(1.04, 0, 0.36), m.cloth)
+      part(spine, new THREE.BoxGeometry(0.085, 0.28, 0.26 * B), m.cloth, {
+        p: [sx * 0.42, 0.38, -0.005],
+        r: [0, 0, 0.32],
+      })
+      ctx.coverTorso(0.36)
+      part(hips, ctx.pelvis(1.1, 0.1), m.cloth)
+      part(hips, cyl(dims.hipX * 1.3, dims.hipX * 1.38, 0.03, 10), m.gold, {
+        p: [0, -0.24, 0.0],
         s: [1, 1, 0.85],
       })
-      belt(ctx, m.leather, 0.05, m.metal)
+      belt(ctx, m.leather, 0.045, m.gold)
+      tails(ctx, 0.7, 0.04)
       // 斜挎背带：从右肩到左腰，挂背后的投枪捆
-      part(spine, new THREE.BoxGeometry(0.05, 0.66, 0.38 * B), m.leather, {
-        p: [0, 0.3, -0.005],
-        r: [0, 0, -0.62],
+      part(spine, new THREE.BoxGeometry(0.04, 0.56, 0.3 * B), m.leather, {
+        p: [0, 0.26, -0.005],
+        r: [0, 0, -0.55],
       })
-      patches(ctx, [{ parent: spine, p: [0.07 * B, 0.12, 0.17 * B] }])
+      patches(ctx, [{ parent: spine, p: [0.05 * B, 0.12, 0.13 * B] }])
       for (const leg of [rig.legL, rig.legR]) {
         for (let i = 0; i < 3; i++) {
-          part(leg.mid, band(0.075 * B, 0.075 * B, 0.014, 8), m.leather, {
-            p: [0, -dims.shin * 0.62 - i * 0.06, 0],
+          part(leg.mid, band(0.055 * B, 0.055 * B, 0.012, 7), m.leather, {
+            p: [0, -dims.shin * 0.62 - i * 0.055, 0],
             r: [i % 2 ? 0.3 : -0.3, 0, 0],
           })
         }
       }
+      sleeve(rig.armL.mid, dims.fore, FO, m.linen, 1.12, 0.03, 0, 1)
       bracer(ctx, rig.armR)
-      bracer(ctx, rig.armL)
-      cape(ctx)
+      if (tier >= 2) sideCape(ctx, -1, 0.7)
       break
     }
     case 'archer': {
-      // 鳞甲短背心：一排排往下张开的鳞片带，每带上亮下暗 = 鳞片纹
-      // 普通、优秀是皮鳞，天才以上才是金属鳞
+      // 鳞甲短背心；持弓的左臂一条长袖，右臂露出来戴射手护臂；腰后一片开衩长下摆
       const scale = tier <= 1 ? m.leatherLight : m.metal
-      const rows = 5
+      const rows = 4
       for (let i = 0; i < rows; i++) {
-        const y0 = (i * 0.46) / rows
-        const y1 = y0 + 0.46 / rows + 0.025
+        const y0 = (i * 0.4) / rows
+        const y1 = y0 + 0.4 / rows + 0.022
         part(spine, ctx.torso(1.045 + (rows - i) * 0.004, y0, y1), scale)
       }
-      ctx.coverTorso(0.46)
-      // 阵营色长袖 + 长裤，皮靴
-      for (const arm of [rig.armL, rig.armR]) {
-        sleeve(arm.root, dims.upper, UPPER(B), m.cloth, 1.12, 0.06)
-        sleeve(arm.mid, dims.fore, FORE(B), m.cloth, 1.1, 0.03, 0, 0.6)
-        bracer(ctx, arm)
-      }
-      part(
-        spine,
-        new THREE.CylinderGeometry(dims.waistX * 1.2, dims.waistX * 1.25, 0.09, 10),
-        m.trim,
-        {
-          p: [0, 0.03, 0],
-          s: [1, 1, 0.76],
-        },
-      )
+      part(spine, band(sx * 0.6, sx * 0.62, 0.016, 10), m.gold, { p: [0, 0.4, 0], s: [1, 1, 0.8] })
+      ctx.coverTorso(0.4)
+      sleeve(rig.armL.root, dims.upper, UP, m.cloth, 1.14, 0.06)
+      sleeve(rig.armL.mid, dims.fore, FO, m.cloth, 1.12, 0.03, 0, 0.62)
+      bracer(ctx, rig.armL)
+      bracer(ctx, rig.armR, m.metal)
+      pauldron(ctx, rig.armL, -1, scale, 0.85)
       part(hips, ctx.pelvis(1.06, 0.05), m.cloth)
-      belt(ctx, m.leather, 0.06, m.metal)
-      for (const leg of [rig.legL, rig.legR]) {
-        sleeve(leg.root, dims.thigh, THIGH(B), m.cloth, 1.1, 0.06)
-        sleeve(leg.mid, dims.shin, SHIN(B), m.leather, 1.14, 0.03, 0, 1)
+      belt(ctx, m.leather, 0.05, m.gold)
+      // 开衩长下摆：腰后两片，到膝盖下
+      const coat = joint(hips, 'cape', [0, 0.05, -dims.waistX * 0.9])
+      for (const s of [-1, 1]) {
+        part(coat, new THREE.BoxGeometry(0.13 * B, 0.62, 0.018), m.cloth, {
+          p: [s * 0.075 * B, -0.31, -0.02],
+          r: [0.08, 0, s * 0.08],
+        })
+        part(coat, new THREE.BoxGeometry(0.135 * B, 0.024, 0.024), m.gold, {
+          p: [s * 0.075 * B + s * 0.05, -0.61, -0.07],
+          r: [0.08, 0, s * 0.08],
+        })
       }
-      patches(ctx, [{ parent: rig.legR.root, p: [0, -0.12, 0.12 * B] }])
-      cape(ctx)
+      for (const leg of [rig.legL, rig.legR]) {
+        sleeve(leg.root, dims.thigh, TH, m.cloth, 1.1, 0.06)
+        sleeve(leg.mid, dims.shin, SH, m.leather, 1.16, 0.03, 0, 1)
+      }
+      patches(ctx, [{ parent: rig.legR.root, p: [0, -0.12, 0.09 * B] }])
       break
     }
     case 'pugil': {
-      // 赤膊（唯一允许大面积露肉的流派）；阵营色短裤；前臂缠皮到肘；脖子更粗
-      part(hips, ctx.pelvis(1.08, 0.08), m.cloth)
-      belt(ctx, m.leather, 0.06, tier >= 1 ? m.metal : undefined)
-      part(spine, cyl(0.105 * B, 0.13 * B, 0.16), m.skin, { p: [0, 0.62, -0.01] })
+      // 赤膊（腹肌、胸肌下缘用排线画）；阵营色短裤 + 腰后长布条；前臂缠皮；脖子更粗
+      part(hips, ctx.pelvis(1.08, 0.07), m.cloth)
+      belt(ctx, m.leather, 0.06, tier >= 1 ? m.gold : undefined)
+      tails(ctx, 0.58)
+      part(spine, cyl(0.06 * B, 0.08 * B, 0.13), m.skin, { p: [0, 0.54, -0.01] })
       for (const arm of [rig.armL, rig.armR]) {
-        for (let i = 0; i < 5; i++) {
-          part(arm.mid, band(0.09 * B, 0.088 * B, 0.05, 8), i % 2 ? m.leatherLight : m.leather, {
-            p: [0, -0.03 - i * 0.05, 0],
+        for (let i = 0; i < 4; i++) {
+          part(arm.mid, band(0.058 * B, 0.056 * B, 0.045, 7), i % 2 ? m.leatherLight : m.leather, {
+            p: [0, -0.03 - i * 0.045, 0],
             r: [i % 2 ? 0.18 : -0.18, 0, 0],
           })
         }
       }
-      patches(ctx, [{ parent: hips, p: [-0.1 * B, -0.12, 0.15 * B] }])
+      if (tier >= 2) pauldron(ctx, rig.armL, -1, m.metal, 0.8)
+      patches(ctx, [{ parent: hips, p: [-0.08 * B, -0.1, 0.115 * B] }])
       break
     }
   }
@@ -621,6 +725,21 @@ function dome(head: THREE.Object3D, mat: THREE.Material, r = R * 1.18) {
     p: [0, CY + 0.03, -0.005],
     r: [-0.22, 0, 0],
     s: [1, 1.1, 1.06],
+  })
+}
+
+/** 半盔：只扣住头顶一块、往后仰，前额的刘海、两鬓和后脑的头发都露在外面；下沿一道金边 */
+function halfHelm(ctx: KitCtx, head: THREE.Object3D, mat: THREE.Material) {
+  const r = R * 1.12
+  part(head, cap(r, 0.3, 10), mat, {
+    p: [0, CY + 0.07, -0.03],
+    r: [-0.45, 0, 0],
+    s: [0.95, 1.15, 1.05],
+  })
+  part(head, new THREE.TorusGeometry(r * 0.78, 0.008, 3, 12), ctx.m.gold, {
+    p: [0, CY + 0.1, -0.005],
+    r: [Math.PI / 2 - 0.45, 0, 0],
+    s: [1.2, 1.32, 1],
   })
 }
 
@@ -725,9 +844,9 @@ export function buildHelmet(head: THREE.Group, ctx: KitCtx): void {
         new THREE.Vector3(0, CY + 0.38 * g, 0.0),
         new THREE.Vector3(0, CY + 0.36 * g, 0.12),
       ])
-      part(head, new THREE.TubeGeometry(curve, 9, 0.036 * g, 6), m.metal)
+      part(head, new THREE.TubeGeometry(curve, 6, 0.036 * g, 5), m.metal)
       const tip = curve.getPointAt(1)
-      part(head, new THREE.SphereGeometry(0.06 * g, 8, 5), m.metal, {
+      part(head, new THREE.SphereGeometry(0.06 * g, 6, 4), m.metal, {
         p: [tip.x, tip.y, tip.z],
         s: [0.75, 0.9, 1.15],
       })
@@ -750,18 +869,10 @@ export function buildHelmet(head: THREE.Group, ctx: KitCtx): void {
       break
     }
     case 'hoplo': {
-      dome(head, m.metal)
-      helmetBands(ctx, head)
-      // 护颊：两片弧形板，脸整个露出来
-      for (const s of [-1, 1]) {
-        part(head, new THREE.BoxGeometry(0.018, 0.11, 0.08), m.metal, {
-          p: [s * R * 1.08, CY - 0.03, 0.04],
-          r: [0.1, s * 0.3, 0],
-        })
-      }
+      halfHelm(ctx, head, m.metal)
       // 两侧插的羽毛（阵营色）：短、弯，向外、向后各倾 30°
       for (const s of [-1, 1]) {
-        const f = joint(head, 'feather', [s * R * 1.05, CY + 0.09, -0.02])
+        const f = joint(head, 'feather', [s * R * 0.95, CY + 0.12, -0.04])
         f.rotation.set(-0.52, 0, -s * 0.52)
         mane(
           f,
@@ -776,33 +887,33 @@ export function buildHelmet(head: THREE.Group, ctx: KitCtx): void {
         part(f, cyl(0.014, 0.018, 0.04, 5), m.metal)
       }
       // 中间短冠
-      const crest = joint(head, 'crest', [0, CY + 0.16, -0.01])
+      const crest = joint(head, 'crest', [0, CY + 0.19, -0.04])
       mane(
         crest,
         [
-          [0, 0.0, 0.09],
+          [0, 0.0, 0.07],
           [0, 0.04, 0.0],
           [0, 0.0, -0.1],
         ],
         m.trim,
-        { count: 5, r: 0.028, width: 0.7, taper: 0.4 },
+        { count: 4, r: 0.03, width: 0.7, taper: 0.4 },
       )
       break
     }
     case 'archer': {
-      // 东方式尖顶盔 + 护颈布
-      dome(head, m.metal)
-      helmetBands(ctx, head)
-      part(head, new THREE.ConeGeometry(0.11, 0.2 * big, 10), m.metal, {
-        p: [0, CY + 0.2 + 0.05 * big, -0.015],
+      // 东方式尖顶半盔：扣在头顶往后仰，尖顶高高竖起；后面垂一片护颈布
+      halfHelm(ctx, head, m.metal)
+      part(head, new THREE.ConeGeometry(0.075, 0.22 * big, 8), m.metal, {
+        p: [0, CY + 0.25 + 0.06 * big, -0.07],
+        r: [-0.35, 0, 0],
       })
-      part(head, new THREE.SphereGeometry(0.02, 5, 4), tier >= 2 ? m.trim : m.metal, {
-        p: [0, CY + 0.3 + 0.12 * big, -0.015],
+      part(head, new THREE.SphereGeometry(0.02, 5, 4), tier >= 2 ? m.trim : m.gold, {
+        p: [0, CY + 0.34 + 0.13 * big, -0.115 - 0.04 * big],
       })
-      const rr = R * 1.25
-      part(head, curvedBoard(rr, 3.3, 0.17, 0.012, 10), m.cloth, {
-        p: [0, CY - 0.05, -rr],
-        r: [0, Math.PI, 0],
+      const rr = R * 1.15
+      part(head, curvedBoard(rr, 2.6, 0.13, 0.01, 8), m.cloth, {
+        p: [0, CY - 0.03, -rr - 0.01],
+        r: [0.15, Math.PI, 0],
       })
       break
     }
