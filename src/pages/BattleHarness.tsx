@@ -17,6 +17,8 @@ import { Battle3D, type Battle3DFighter } from '../scene/battle/Battle3D'
 import { useI18n } from '../hooks/useI18n'
 import { SIDEBAR_SHARE, TICKER_SHARE } from '../lib/orientation'
 import { useGraphicsStore } from '../store/graphics'
+import { useLocaleStore } from '../store/locale'
+import { isLocale } from '../i18n'
 
 const q = new URLSearchParams(location.search)
 const N = Math.min(6, Math.max(1, Number(q.get('n') ?? 3)))
@@ -29,6 +31,9 @@ const SPEED = Number(q.get('speed') ?? 1)
 const UI = q.get('ui') === '1'
 const PROMPT = q.get('prompt') === '1'
 const LOG_OPEN = q.get('log') === '1'
+/** &lang=zh|en|de：指定界面语言（不给就和正式页面一样：先看存过的，再看浏览器语言，中文手机默认中文） */
+const LANG = q.get('lang')
+if (isLocale(LANG)) useLocaleStore.getState().setLocale(LANG)
 /** &stiff=1：关掉动作混合 / 呼吸 / 步伐，和旧版对比用 */
 const STIFF = q.get('stiff') === '1'
 /** 逐帧截图：脚本设 window.__wsTime（秒），事件进度和动作都按它走 */

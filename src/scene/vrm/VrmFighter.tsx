@@ -515,6 +515,8 @@ export function VrmFighter({
         v.scene.userData.kit = true
       }
       v.scene.userData.fighter = true
+      // 冲击帧只留交手两人：按这个认人（IMPACT_GATE.keep）
+      v.scene.userData.fighterId = instance
       setKit((v.scene.userData.vrmKit as VrmKit | undefined) ?? null)
       ;(window as unknown as { __vrm?: VRM }).__vrm = v
       setVrm(v)

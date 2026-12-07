@@ -10,6 +10,7 @@
 // 纯函数、只往后追加：同一串事件前缀排出来的时间表前缀不变——直播（事件还在流进来）
 // 和重看完全一样，逐帧截图也稳定。只读事件和招式时长，不碰 three。
 
+import { WEAPONS } from '../../data/weapons'
 import type { BattleEvent, Pos } from '../../models/Battle'
 import { VRM_ATTACK, type VrmGear } from '../vrm/pose'
 
@@ -25,6 +26,8 @@ export const PACE = {
   turn: 0.15,
   /** 每秒走几格 */
   cellsPerSec: 3,
+  /** 中途换上的投枪 / 箭在空中飞的时间 */
+  proxyFlight: 0.4,
   /** 出招前镜头推近 */
   push: 0.35,
   /** 收招后停一下再轮到下一个 */
@@ -69,7 +72,17 @@ export interface TLAttack {
   result?: 'hit' | 'block' | 'miss'
   /** 这一下打死了人（整屏特写 + 慢动作） */
   kill?: boolean
+  /**
+   * 中途换了远程武器（投枪 / 弓箭），身上还是原流派的装备和动作：
+   * 照原动作出手，另外飞一支投枪 / 箭过去（Battle3D 的 Projectile 画）
+   */
+  proxy?: 'javelin' | 'arrow'
+  /** 重击：一下掉了目标 HEAVY_SHARE 以上的血（和击杀一起才给冲击帧） */
+  heavy?: boolean
 }
+
+/** 一下打掉目标满血的这么多算重击（战斗规则里没有暴击，按伤害占比认） */
+export const HEAVY_SHARE = 0.25
 
 export interface TLTurn {
   actor: string
@@ -231,6 +244,7 @@ export function extendTimeline(
   events: readonly BattleEvent[],
   gearOf: (id: string) => VrmGear,
   inside: (x: number, y: number) => boolean = () => true,
+  maxHpOf: (id: string) => number | undefined = () => undefined,
 ) {
   for (let i = tl.count; i < events.length; i++) {
     const e = events[i]
@@ -241,6 +255,8 @@ export function extendTimeline(
       tl.reveal.push(at)
       if (e.type === 'damage') {
         p.result = 'hit'
+        const max = maxHpOf(e.targetId)
+        if (max && e.amount >= max * HEAVY_SHARE) p.heavy = true
         push(tl.hurts, e.targetId, { t: p.hit, by: e.attackerId, block: false })
         push(tl.hp, e.targetId, { t: p.hit, hp: Math.max(0, e.remainingHp) })
       } else if (e.type === 'block') {
@@ -312,6 +328,15 @@ export function extendTimeline(
       case 'attack-attempt': {
         const gear = gearOf(e.attackerId)
         const spec = VRM_ATTACK[gear]
+        const specRanged = spec.kind === 'shoot' || spec.kind === 'throw'
+        // 这一下实际用的武器（可能是中途换上的）
+        const wt = WEAPONS.find((w) => w.name === e.weapon)?.type
+        const proxy =
+          !specRanged && (wt === 'Spire' || wt === 'Arrow')
+            ? wt === 'Spire'
+              ? ('javelin' as const)
+              : ('arrow' as const)
+            : undefined
         const pushAt = tl.cursor
         const t0 = pushAt + PACE.push
         const a: TLAttack = {
@@ -321,9 +346,11 @@ export function extendTimeline(
           push: pushAt,
           t0,
           strike: t0 + spec.strikeFrom * spec.dur,
-          hit: t0 + spec.hit * spec.dur,
-          end: t0 + spec.dur,
-          ranged: spec.kind === 'shoot' || spec.kind === 'throw',
+          // 换上的投枪 / 箭要飞一会儿：命中往后挪 PACE.proxyFlight
+          hit: t0 + spec.hit * spec.dur + (proxy ? PACE.proxyFlight : 0),
+          end: t0 + spec.dur + (proxy ? PACE.proxyFlight : 0),
+          ranged: specRanged || !!proxy,
+          proxy,
         }
         tl.attacks.push(a)
         tl.pending = a

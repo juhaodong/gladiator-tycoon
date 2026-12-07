@@ -15,7 +15,7 @@
 
 import { Html } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 
 import type { WeaponType } from '../../data/weapons'
@@ -26,6 +26,7 @@ import { type FitWindow, solve } from '../arena/fit'
 import { clearShot, onSand, overSand, TEAM_BLUE, TEAM_RED } from '../arena/layout'
 import { gearOf } from '../fighter/kit'
 import { SceneCanvas } from '../SceneCanvas'
+import { IMPACT_GATE, IMPACT_ON } from '../stage'
 import { type VrmGear } from '../vrm/pose'
 import { VrmFighter } from '../vrm/VrmFighter'
 import {
@@ -104,7 +105,7 @@ interface Anim {
   hp?: number
   /** 头顶名牌的显示程度 0..1 */
   tag: number
-  /** 站在镜头和焦点之间的旁人（压得更暗） */
+  /** 特写里挡住交手两人、换不开机位的旁人（整个不画） */
   front: boolean
   /** 名牌往上错开（和行动者挨得太近） */
   tagUp: boolean
@@ -306,8 +307,21 @@ function Player({
 }) {
   useFrame(({ clock }) => {
     if (events.length < stage.tl.count) resetStage(stage)
-    extendTimeline(stage.tl, events, (id) => gearOfId.get(id) ?? 'pugil', inside)
-    if (stage.clock) (window as { __tl?: Timeline }).__tl = stage.tl
+    extendTimeline(
+      stage.tl,
+      events,
+      (id) => gearOfId.get(id) ?? 'pugil',
+      inside,
+      (id) => fighters.find((f) => f.id === id)?.maxHp,
+    )
+    if (stage.clock) {
+      const w = window as { __tl?: Timeline; __seekT?: (t: number) => void }
+      w.__tl = stage.tl
+      // 截图脚本：直接把演出时间拨到 t（看某一招的某一刻）
+      w.__seekT = (t) => {
+        stage.T = t
+      }
+    }
     play(stage, stage.clock ? stage.clock() : clock.elapsedTime, index, playing, speed, onIndex)
     sample(stage, fighters, toWorld)
   })
@@ -325,6 +339,8 @@ function resetStage(st: Stage) {
 function placeFighter(g: THREE.Group, a: Anim) {
   g.position.set(a.x, 0, a.z)
   g.rotation.y = a.face
+  // 特写里挡住交手两人、又换不开机位的旁人：连人带盾整个不画
+  g.visible = !a.front
 }
 
 /** 头顶名牌：名字 + 血条，直接改 DOM（不走 React 渲染） */
@@ -333,7 +349,7 @@ function paintTag(el: HTMLDivElement | null, bar: HTMLDivElement | null, a: Anim
   el.style.opacity = String(a.tag)
   // 两人名牌挨得近：被打的那个往上错开一行
   el.style.transform = a.tagUp ? 'translateY(-30px)' : ''
-  el.style.display = a.tag > 0.01 ? 'block' : 'none'
+  el.style.display = a.tag > 0.01 && !a.front ? 'block' : 'none'
   if (bar && max) bar.style.width = `${Math.max(0, Math.min(1, (a.hp ?? max) / max)) * 100}%`
 }
 
@@ -517,6 +533,69 @@ function AimLine({ stage, fighters }: { stage: Stage; fighters: readonly Battle3
   )
 }
 
+/**
+ * 中途换上的投枪 / 箭（身上的装备还是原流派的）：出手到命中这段从出手的人肩头飞到目标胸口，
+ * 投枪走一道弧、箭几乎走直线；命中后插在目标身上留 0.3 秒。
+ */
+const JAV_GEO = (() => {
+  const shaft = new THREE.CylinderGeometry(0.018, 0.018, 1.3, 6).rotateX(Math.PI / 2)
+  const tip = new THREE.ConeGeometry(0.045, 0.16, 6).rotateX(Math.PI / 2).translate(0, 0, 0.73)
+  return { shaft, tip }
+})()
+const ARROW_GEO = (() => {
+  const shaft = new THREE.CylinderGeometry(0.01, 0.01, 0.75, 5).rotateX(Math.PI / 2)
+  const tip = new THREE.ConeGeometry(0.026, 0.09, 5).rotateX(Math.PI / 2).translate(0, 0, 0.42)
+  return { shaft, tip }
+})()
+const WOOD = new THREE.MeshBasicMaterial({ color: '#8A5A2B' })
+const STEEL = new THREE.MeshBasicMaterial({ color: '#D8DDE3' })
+
+function flyProjectile(g: THREE.Group, stage: Stage, kind: 'javelin' | 'arrow') {
+  const att = attackAt(stage.tl, stage.T)
+  const a = att && stage.anims.get(att.id)
+  const b = att && stage.anims.get(att.target)
+  if (!att || att.proxy !== kind || !a || !b || stage.T < att.strike) {
+    g.visible = false
+    return
+  }
+  const span = Math.max(0.05, att.hit - att.strike)
+  const k = Math.min(1, (stage.T - att.strike) / span)
+  if (k >= 1 && (att.result !== 'hit' || stage.T > att.hit + 0.3)) {
+    g.visible = false
+    return
+  }
+  const from = new THREE.Vector3(a.x, 1.45, a.z)
+  const to = new THREE.Vector3(b.x, 1.15, b.z)
+  // 落空 / 被挡：从目标身边擦过去
+  if (att.result && att.result !== 'hit') to.add(new THREE.Vector3(0.5, -0.4, 0.5))
+  const arc = kind === 'javelin' ? Math.min(1.6, from.distanceTo(to) * 0.12) : 0.15
+  const at = (t: number) =>
+    from
+      .clone()
+      .lerp(to, t)
+      .add(new THREE.Vector3(0, arc * 4 * t * (1 - t), 0))
+  const p = at(k)
+  const ahead = at(Math.min(1, k + 0.02))
+  if (k >= 0.98) ahead.copy(p).add(to.clone().sub(from).normalize())
+  g.visible = !IMPACT_ON.value
+  g.position.copy(p)
+  g.lookAt(ahead)
+}
+
+function Projectile({ stage, kind }: { stage: Stage; kind: 'javelin' | 'arrow' }) {
+  const g = useRef<THREE.Group>(null)
+  const geo = kind === 'javelin' ? JAV_GEO : ARROW_GEO
+  useFrame(() => {
+    if (g.current) flyProjectile(g.current, stage, kind)
+  })
+  return (
+    <group ref={g} visible={false}>
+      <mesh geometry={geo.shaft} material={WOOD} />
+      <mesh geometry={geo.tip} material={STEEL} />
+    </group>
+  )
+}
+
 // ── 镜头 ─────────────────────────────────────────────────────────────
 
 /**
@@ -602,6 +681,8 @@ interface Shot {
   others: THREE.Vector3[]
   /** 硬切（隔得远的出招：命中前一瞬切到目标） */
   cut?: boolean
+  /** 飞行物来的方向（方位角）：镜头站在它的侧面 */
+  side?: number
 }
 
 function shotOf(st: Stage, fighters: readonly Battle3DFighter[]): Shot {
@@ -624,12 +705,20 @@ function shotOf(st: Stage, fighters: readonly Battle3DFighter[]): Shot {
     // 远程（弓、投枪）隔得远：先拍出手的人，命中前一瞬切到目标；近战一律两人同框
     const far = att.ranged && a && b ? Math.hypot(a.x - b.x, a.z - b.z) > 4.5 : false
     if (far) {
-      const onTarget = T >= att.hit - 0.06
+      // 换上的投枪 / 箭飞得久：飞到一半就切过去，让人看见它扎进去
+      const onTarget = T >= (att.proxy ? (att.strike + att.hit) / 2 : att.hit - 0.06)
       const who = onTarget ? att.target : att.id
+      // 切到目标时从飞行路线的侧面拍，并把最后 2.5 米的来路框进去：看得见投枪 / 箭飞进来
+      const fx = a!.x - b!.x
+      const fz = a!.z - b!.z
+      const fl = Math.hypot(fx, fz) || 1
+      const lead =
+        onTarget && att.proxy ? [boxAt(b!.x + (fx / fl) * 2.5, b!.z + (fz / fl) * 2.5)] : []
       return {
         key: `r${att.t0}${onTarget}`,
         ids: [who],
-        boxes: box(who),
+        boxes: [...box(who), ...lead],
+        side: onTarget ? Math.atan2(fx, fz) : undefined,
         win: 'duel',
         look: [pos(who)],
         others: othersBut(who),
@@ -780,20 +869,53 @@ function wallTopHigh(cam: THREE.PerspectiveCamera, target: THREE.Vector3) {
   return (1 - p.y) / 2 <= 0.25
 }
 
-/** 特写：别的人比主角离镜头近 1.5 米以上、又在画面里的机位不要（前景会糊半个人） */
-function noForeground(cam: THREE.PerspectiveCamera, shot: Shot, st: Stage) {
+/** 一个人在屏幕上占的框（NDC）：以 (x,z) 为中心、半径 r、高 h 的柱子的 8 个角投影 */
+function screenRect(cam: THREE.PerspectiveCamera, x: number, z: number, r: number, h: number) {
+  const out = [Infinity, Infinity, -Infinity, -Infinity]
+  const v = new THREE.Vector3()
+  for (const dx of [-r, r])
+    for (const dz of [-r, r])
+      for (const y of [0, h]) {
+        v.set(x + dx, y, z + dz).project(cam)
+        out[0] = Math.min(out[0], v.x)
+        out[1] = Math.min(out[1], v.y)
+        out[2] = Math.max(out[2], v.x)
+        out[3] = Math.max(out[3], v.y)
+      }
+  return out
+}
+
+/**
+ * 特写里挡人的旁人（K4）：比交手两人里离镜头近的那个还近、又在屏幕上和两人的框重叠的活人。
+ * 半径按 0.8 米算，把盾也算进去。
+ */
+function occluders(cam: THREE.PerspectiveCamera, ids: string[], st: Stage) {
   let near = Infinity
-  for (const id of shot.ids) {
+  const main = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const id of ids) {
     const a = st.anims.get(id)
-    if (a) near = Math.min(near, Math.hypot(a.x - cam.position.x, a.z - cam.position.z))
+    if (!a) continue
+    near = Math.min(near, Math.hypot(a.x - cam.position.x, a.z - cam.position.z))
+    const r = screenRect(cam, a.x, a.z, 0.45, 1.9)
+    main[0] = Math.min(main[0], r[0])
+    main[1] = Math.min(main[1], r[1])
+    main[2] = Math.max(main[2], r[2])
+    main[3] = Math.max(main[3], r[3])
   }
+  const out: string[] = []
   for (const [id, a] of st.anims) {
-    if (shot.ids.includes(id) || a.dieAt > 0) continue
-    if (Math.hypot(a.x - cam.position.x, a.z - cam.position.z) > near - 1.5) continue
-    const v = new THREE.Vector3(a.x, 1, a.z).project(cam)
-    if (Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 && v.z < 1) return false
+    if (ids.includes(id) || a.dieAt > 0) continue
+    if (Math.hypot(a.x - cam.position.x, a.z - cam.position.z) >= near) continue
+    const r = screenRect(cam, a.x, a.z, 0.8, 2.1)
+    if (r[2] < main[0] || r[0] > main[2] || r[3] < main[1] || r[1] > main[3]) continue
+    out.push(id)
   }
-  return true
+  return out
+}
+
+/** 特写机位：没有旁人挡住交手两人 */
+function noForeground(cam: THREE.PerspectiveCamera, shot: Shot, st: Stage) {
+  return occluders(cam, shot.ids, st).length === 0
 }
 
 /** 新机位和现在的差多少：差不多就不动 */
@@ -838,6 +960,13 @@ function driveCamera(
       for (const b of shot.boxes) c.add(b.getCenter(new THREE.Vector3()))
       c.divideScalar(shot.boxes.length)
       prefer = Math.hypot(c.x, c.z) > 1.5 ? Math.atan2(-c.x, -c.z) : (cs.cur?.az ?? -Math.PI / 2)
+      if (shot.side !== undefined) {
+        // 两个侧面里取靠场地中心那边的
+        const l = shot.side + Math.PI / 2
+        const r = shot.side - Math.PI / 2
+        const toC = (az: number) => -(Math.sin(az) * c.x + Math.cos(az) * c.z)
+        prefer = toC(l) >= toC(r) ? l : r
+      }
     } else {
       // 全景：竖屏画面窄，沿着大家散开最长的那条轴看（散开的方向进纵深，横向就窄了）；
       // 两个方向里取离现在方位近的（开场从蓝方身后看）
@@ -889,15 +1018,9 @@ function driveCamera(
   ctl.target.copy(c.target)
   cam.position.copy(c.target).addScaledVector(dirOf(c.az, c.pitch), c.dist)
   cam.lookAt(c.target)
-  // 特写时挡在镜头前面的旁人：比主角离镜头近 1 米以上的，压暗到一半（下一帧生效）
-  let near = Infinity
-  for (const id of shot.ids) {
-    const a = st.anims.get(id)
-    if (a) near = Math.min(near, Math.hypot(a.x - cam.position.x, a.z - cam.position.z))
-  }
-  for (const [id, a] of st.anims)
-    a.front =
-      !shot.ids.includes(id) && Math.hypot(a.x - cam.position.x, a.z - cam.position.z) < near - 1
+  // 换不开机位、还挡着交手两人的旁人：整个不画（placeFighter 读 front）
+  const block = shot.win === 'duel' ? occluders(cam, shot.ids, st) : []
+  for (const [id, a] of st.anims) a.front = block.includes(id)
 }
 
 function BattleCam({
@@ -986,6 +1109,23 @@ export function Battle3D({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   )
+  // 冲击帧只给重击和击杀，画面里只留交手两人（K4）
+  useEffect(() => {
+    const att = () => attackAt(stage.tl, stage.T)
+    IMPACT_GATE.allow = () => {
+      const a = att()
+      // 只在时间表的命中时刻放（换上的投枪：出手动作自己的「命中」早于投枪飞到，不算）
+      return !!a && (!!a.kill || !!a.heavy) && stage.T >= a.hit - 0.05
+    }
+    IMPACT_GATE.keep = (id) => {
+      const a = att()
+      return !a || id === a.id || id === a.target
+    }
+    return () => {
+      IMPACT_GATE.allow = () => true
+      IMPACT_GATE.keep = undefined
+    }
+  }, [stage])
   const camera: [number, number, number] = portrait ? [-14, 12, 0.1] : [-3, 16, 11]
   return (
     <SceneCanvas
@@ -1026,6 +1166,8 @@ export function Battle3D({
         />
       ))}
       <AimLine stage={stage} fighters={fighters} />
+      <Projectile stage={stage} kind="javelin" />
+      <Projectile stage={stage} kind="arrow" />
       <BattleCam
         stage={stage}
         fighters={fighters}
