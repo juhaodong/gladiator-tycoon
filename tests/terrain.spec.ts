@@ -112,6 +112,33 @@ describe('带地形的整场战斗', () => {
     }
   })
 
+  it('规则型 AI 会占高台、少站沙坑', async () => {
+    let onPlatform = 0
+    let inPit = 0
+    let moves = 0
+    for (let seed = 1; seed <= 24; seed++) {
+      const out = await runBattle({
+        blueRoster: squad(seed, 3),
+        redRoster: squad(seed + 100, 3),
+        seed,
+      })
+      const begin = out.events[0]
+      if (begin.type !== 'battle-begin') throw new Error('第一条不是 battle-begin')
+      const of = (kind: string) =>
+        new Set((begin.terrain ?? []).filter((c) => c.kind === kind).map((c) => posKey(c.pos)))
+      const platform = of('platform')
+      const pit = of('pit')
+      for (const e of out.events) {
+        if (e.type !== 'move') continue
+        moves++
+        if (platform.has(posKey(e.to))) onPlatform++
+        if (pit.has(posKey(e.to))) inPit++
+      }
+    }
+    // 场上高台只有 2 格、沙坑 12 格：不挑的话落在沙坑的次数会是高台的好几倍
+    expect(onPlatform).toBeGreaterThan(inPit)
+  })
+
   it('同 seed 两次跑出一模一样的事件流', async () => {
     const run = () => runBattle({ blueRoster: squad(5, 3), redRoster: squad(105, 3), seed: 5 })
     expect((await run()).events).toEqual((await run()).events)

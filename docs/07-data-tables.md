@@ -489,4 +489,12 @@ export const RARES = [
 | `edgeCols` | 6 | 离左右两端至少几列（让开出场带） |
 | `spacing` | 3 | 立柱、高台彼此至少隔几格 |
 
+规则型 AI 怎么看地形（`TERRAIN_AI`，都折成移动点）：
+
+| 参数 | 值 | 含义 |
+|---|---|---|
+| `platformWorth` | 4 | 同样够得着人时，高台值得多走几点去站 |
+| `pitCost` | 3 | 沙坑要省下几点才肯站 |
+| `rangedSeekFar` | 3 | 武器 far 大于它算远程：够得着人时一步能上高台就先上 |
+
 改这些数会直接改变战术空间，改完跑 `tests/terrain.spec.ts` 和整套平衡测试。

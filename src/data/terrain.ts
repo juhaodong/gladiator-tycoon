@@ -32,6 +32,17 @@ export const TERRAIN = {
 } as const
 
 /**
+ * 规则型 AI 挑落脚点时怎么看地形（docs/02 §4.1）。两个数都折成「移动点」：
+ * 同样能打到人的两个格子，高台值得多走 platformWorth 点去站，沙坑要省下 pitCost 点才肯站。
+ */
+export const TERRAIN_AI = {
+  platformWorth: 4,
+  pitCost: 3,
+  /** 远程武器（far 大于这个数）已经够得着人、但脚下不是高台：这一步走得到高台就先上去 */
+  rangedSeekFar: 3,
+} as const
+
+/**
  * 每场的地形怎么摆（玩家自己布置的「地形编辑器」还没做，见 docs/99 §7）。
  * 只生成左半场，再按竖直中线镜像到右半场 —— 两边拿到的地形一模一样，谁也不占便宜。
  */
