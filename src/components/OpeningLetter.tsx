@@ -16,9 +16,9 @@ interface Props {
 export function OpeningLetter({ managerName, gold, onClose }: Props) {
   const { t, rich } = useI18n()
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-stone-950/90 px-4 py-8 backdrop-blur-sm">
-      <div className="relative w-full max-w-xl overflow-hidden rounded-sm bg-parchment-100 shadow-2xl shadow-black/80">
-        <div className="h-1.5 bg-gradient-to-r from-bronze-600 via-bronze-400 to-bronze-600" />
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-night-950/85 px-4 py-8 backdrop-blur-sm">
+      <div className="relative w-full max-w-xl overflow-hidden parchment cut-card [--cut:18px] shadow-2xl shadow-black/80">
+        <div className="h-1.5 bg-gradient-to-r from-cobalt-500 via-gold-400 to-cobalt-500" />
 
         <div className="px-8 py-7 text-ink-900">
           <div className="text-[10px] uppercase tracking-[0.35em] text-ink-500">

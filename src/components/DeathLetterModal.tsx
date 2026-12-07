@@ -56,18 +56,18 @@ export function DeathLetterModal({
   const topStatIdx = f.properties.reduce((best, v, i, arr) => (v > arr[best] ? i : best), 0)
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-stone-950/90 px-4 py-8 backdrop-blur-sm">
-      <div className="relative w-full max-w-xl overflow-hidden rounded-sm bg-parchment-100 shadow-2xl shadow-black/80">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-night-950/85 px-4 py-8 backdrop-blur-sm">
+      <div className="relative w-full max-w-xl overflow-hidden parchment cut-card [--cut:18px] shadow-2xl shadow-black/80">
         {/* 羊皮纸上下焦边 */}
-        <div className="h-1.5 bg-gradient-to-r from-blood-700 via-blood-600 to-blood-700" />
+        <div className="h-1.5 bg-gradient-to-r from-verm-700 via-verm-500 to-verm-700" />
 
-        <div className="px-8 py-7 text-stone-900">
+        <div className="px-8 py-7 text-ink-900">
           <div className="text-center">
-            <div className="text-[10px] uppercase tracking-[0.4em] text-stone-500">IN MEMORIAM</div>
+            <div className="text-[10px] uppercase tracking-[0.4em] text-ink-500">IN MEMORIAM</div>
             <h2 className="mt-2 font-serif text-3xl font-semibold tracking-wide">
               {i18n.fullName(f)}
             </h2>
-            <div className="mt-1 text-xs text-stone-600">
+            <div className="mt-1 text-xs text-ink-500">
               {t('deathLetter.meta', {
                 culture: i18n.culture(f.cultureName),
                 rare: i18n.rare(f.rare),
@@ -78,19 +78,19 @@ export function DeathLetterModal({
             </div>
           </div>
 
-          <div className="my-5 h-px bg-stone-900/15" />
+          <div className="my-5 h-px bg-ink-900/15" />
 
           {/* 生平 */}
-          <div className="space-y-1.5 font-serif text-sm leading-6 text-stone-800">
+          <div className="space-y-1.5 font-serif text-sm leading-6 text-ink-700">
             {bio.map((line, i) => (
-              <p key={i} className={i === bio.length - 1 && bio.length > 1 ? 'text-stone-600' : ''}>
+              <p key={i} className={i === bio.length - 1 && bio.length > 1 ? 'text-ink-500' : ''}>
                 {line}
               </p>
             ))}
           </div>
 
           {/* 履历数字 */}
-          <div className="mt-5 grid grid-cols-4 gap-2 rounded-sm bg-stone-900/5 px-3 py-2.5 text-center">
+          <div className="mt-5 grid grid-cols-4 gap-2 rounded-sm bg-cobalt-500/10 px-3 py-2.5 text-center">
             <Fact
               label={t('deathLetter.fights')}
               value={t('deathLetter.times', { n: record.fights })}
@@ -108,18 +108,18 @@ export function DeathLetterModal({
               value={`${zh ? i18n.property(topStatIdx) : i18n.propertyShort(topStatIdx)} ${f.properties[topStatIdx]}`}
             />
           </div>
-          <div className="mt-1.5 text-center text-[10px] text-stone-500">
+          <div className="mt-1.5 text-center text-[10px] text-ink-500">
             {t('deathLetter.usual', { prof: i18n.proficiency(f.preferredWeapon) })}
           </div>
 
           {/* 死因 */}
           <div className="mt-5 border-l-2 border-blood-700/50 bg-blood-700/5 py-2 pl-3">
-            <div className="text-[10px] uppercase tracking-widest text-stone-500">
+            <div className="text-[10px] uppercase tracking-widest text-ink-500">
               {t('deathLetter.end')}
             </div>
-            <p className="mt-1 font-serif text-sm leading-6 text-stone-800">{endLine}</p>
+            <p className="mt-1 font-serif text-sm leading-6 text-ink-700">{endLine}</p>
             {fallen.killerName && (
-              <p className="mt-1 text-xs text-stone-600">
+              <p className="mt-1 text-xs text-ink-500">
                 {t('deathLetter.execution', { name: i18n.givenName(fallen.killerName) })}
                 {fallen.weapon && ` · ${i18n.weapon(fallen.weapon)}`}
                 {fallen.skillName && ` · ${i18n.skill(fallen.skillName)}`}
@@ -129,7 +129,7 @@ export function DeathLetterModal({
 
           {/* 送别 */}
           <div className="mt-6 flex items-center justify-between gap-3">
-            <p className="text-[11px] leading-4 text-stone-600">
+            <p className="text-[11px] leading-4 text-ink-500">
               {canAffordFuneral ? (
                 <>
                   {t('deathLetter.funeralLine1', {
@@ -153,7 +153,7 @@ export function DeathLetterModal({
             <div className="flex shrink-0 gap-2">
               <button
                 onClick={onDismiss}
-                className="rounded-sm px-3 py-2 text-xs text-stone-600 underline underline-offset-2 hover:text-stone-900"
+                className="rounded-sm px-3 py-2 text-xs text-ink-500 underline underline-offset-2 hover:text-white"
               >
                 {t('deathLetter.dismiss')}
               </button>
@@ -164,7 +164,7 @@ export function DeathLetterModal({
           </div>
 
           {remaining > 0 && (
-            <div className="mt-3 text-center text-[10px] text-stone-500">
+            <div className="mt-3 text-center text-[10px] text-ink-500">
               {t('deathLetter.remaining', { n: remaining })}
             </div>
           )}
@@ -179,8 +179,8 @@ const CJK = /[\u4e00-\u9fff]/
 function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-[9px] tracking-wider text-stone-500">{label}</div>
-      <div className="font-serif text-sm tabular-nums text-stone-900">{value}</div>
+      <div className="text-[9px] tracking-wider text-ink-500">{label}</div>
+      <div className="font-serif text-sm tabular-nums text-ink-900">{value}</div>
     </div>
   )
 }

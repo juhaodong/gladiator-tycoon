@@ -90,22 +90,24 @@ export function BattleEndModal({
       onClick={onClose}
     >
       <div
-        className="parchment relative w-full max-w-2xl overflow-hidden rounded-sm"
+        className="parchment cut-card relative w-full max-w-2xl overflow-hidden [--cut:22px]"
         style={{ animation: 'report-drop 340ms cubic-bezier(.2,.8,.3,1) both' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div
           className={`h-1.5 ${
             won
-              ? 'bg-gradient-to-r from-bronze-600 via-bronze-400 to-bronze-600'
-              : 'bg-gradient-to-r from-blood-700 via-blood-600 to-blood-700'
+              ? 'bg-gradient-to-r from-cobalt-500 via-gold-400 to-cobalt-500'
+              : 'bg-gradient-to-r from-verm-700 via-verm-500 to-verm-700'
           }`}
         />
 
         {/* 盖章 */}
         <div
-          className={`pointer-events-none absolute right-7 top-16 grid h-24 w-24 place-items-center rounded-full border-4 font-serif text-4xl ${
-            won ? 'border-bronze-600 text-bronze-600' : 'border-blood-600 text-blood-600'
+          className={`pointer-events-none absolute right-7 top-16 grid h-24 w-24 rotate-[-12deg] place-items-center rounded-full border-4 text-4xl font-black ${
+            won
+              ? 'border-gold-400 text-gold-400 shadow-[0_0_24px_rgba(240,200,110,.35)]'
+              : 'border-verm-500 text-verm-500'
           }`}
           style={{ animation: 'stamp-slam 520ms 260ms cubic-bezier(.2,.9,.3,1) both' }}
         >
@@ -115,11 +117,15 @@ export function BattleEndModal({
         <div className="px-9 pb-7 pt-8">
           {/* 判决 */}
           <div className="text-center">
-            <div className="text-[10px] uppercase tracking-[0.5em] text-ink-500">Finis</div>
+            <div
+              className={`kicker text-sm ${won ? 'text-gold-400' : drew ? 'text-ink-500' : 'text-verm-300'}`}
+            >
+              {drew ? 'DRAW' : won ? 'VICTORY' : 'DEFEAT'}
+            </div>
             <h2
-              className={`mt-2 font-serif text-5xl font-bold ${
+              className={`title-hero mt-1 text-5xl ${
                 locale === 'zh' ? 'tracking-[0.22em]' : 'tracking-[0.12em]'
-              } ${won ? 'text-ink-900' : drew ? 'text-ink-700' : 'text-blood-700'}`}
+              } ${won ? 'text-parchment-50 drop-shadow-[0_0_18px_rgba(47,107,255,.6)]' : drew ? 'text-ink-700' : 'text-verm-300'}`}
             >
               {verdict}
             </h2>
@@ -131,11 +137,11 @@ export function BattleEndModal({
               <span className="h-px flex-1 bg-ink-900/25" />
             </div>
             {mvpName && (
-              <div className="mt-3 inline-flex items-center gap-2 rounded-sm border border-bronze-600/50 bg-bronze-600/10 px-3 py-1">
+              <div className="mt-3 inline-flex items-center gap-2 cut border border-gold-400/50 bg-gold-400/10 px-4 py-1 [--cut:8px]">
                 <span className="text-[10px] uppercase tracking-[0.25em] text-ink-500">
                   {t('battleEnd.mvp')}
                 </span>
-                <span className="font-serif text-base text-bronze-600">{mvpName}</span>
+                <span className="text-base font-bold text-gold-400">{mvpName}</span>
               </div>
             )}
           </div>
@@ -173,8 +179,8 @@ export function BattleEndModal({
                 </div>
                 <div className="shrink-0 text-right">
                   <div
-                    className={`font-serif text-4xl tabular-nums leading-none ${
-                      settlement.gold > 0 ? 'text-ink-900' : 'text-ink-300'
+                    className={`num text-5xl leading-none ${
+                      settlement.gold > 0 ? 'text-gold-400' : 'text-ink-300'
                     }`}
                   >
                     {settlement.gold > 0 ? '+' : ''}
@@ -233,7 +239,7 @@ export function BattleEndModal({
               )}
 
               {statusUp !== undefined && (
-                <div className="mt-3 border-t border-ink-900/15 pt-2 text-center font-serif text-sm text-bronze-600">
+                <div className="mt-3 border-t border-ink-900/15 pt-2 text-center text-sm font-bold text-gold-400">
                   {t('battleEnd.statusUp', { n: statusUp, title: titleText })}
                 </div>
               )}
@@ -278,7 +284,7 @@ export function BattleEndModal({
           <div className="mt-8 flex justify-center gap-3">
             <button
               onClick={onReplay}
-              className="rounded-sm border border-ink-900/25 px-5 py-2 font-serif text-sm tracking-widest text-ink-700 transition hover:border-ink-900/50 hover:text-ink-900"
+              className="cut btn-gold-ghost px-5 py-2 text-sm font-bold tracking-widest [--cut:8px]"
             >
               {t('battleEnd.replay')}
             </button>
@@ -305,8 +311,8 @@ function Tally({
     <div>
       <div className="mb-2 flex items-baseline justify-between">
         <span
-          className={`rounded-[1px] px-1.5 py-0.5 text-[10px] tracking-widest text-parchment-50 ${
-            isBlue ? 'bg-[#3d5a8c]' : 'bg-blood-700'
+          className={`cut px-2 py-0.5 text-[10px] font-bold tracking-widest text-white [--cut:5px] ${
+            isBlue ? 'bg-cobalt-500' : 'bg-verm-500'
           }`}
         >
           {isBlue ? t('battleEnd.ours') : t('battleEnd.theirs')}
@@ -367,12 +373,11 @@ function Figure({
   hint?: string
   tone?: 'good' | 'bad'
 }) {
-  const cls =
-    tone === 'good' ? 'text-bronze-600' : tone === 'bad' ? 'text-blood-700' : 'text-ink-900'
+  const cls = tone === 'good' ? 'text-gold-400' : tone === 'bad' ? 'text-blood-700' : 'text-ink-900'
   return (
     <div>
       <div className="text-[10px] text-ink-500">{label}</div>
-      <div className={`font-serif text-lg tabular-nums ${cls}`}>{value}</div>
+      <div className={`num text-2xl ${cls}`}>{value}</div>
       {hint && <div className="text-[10px] text-ink-300">{hint}</div>}
     </div>
   )

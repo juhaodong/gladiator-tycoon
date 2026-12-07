@@ -12,8 +12,13 @@ const OFFLINE_USER = {
   email: null,
 } as unknown as User
 
+let offlineListener: ((user: User | null) => void) | null = null
+
 export async function signInWithGoogle(): Promise<User> {
-  if (OFFLINE) return OFFLINE_USER
+  if (OFFLINE) {
+    offlineListener?.(OFFLINE_USER)
+    return OFFLINE_USER
+  }
   const cred = await signInWithPopup(auth, googleProvider)
   return cred.user
 }
@@ -25,8 +30,13 @@ export async function signOut(): Promise<void> {
 
 export function subscribeAuth(cb: (user: User | null) => void): () => void {
   if (OFFLINE) {
-    queueMicrotask(() => cb(OFFLINE_USER))
-    return () => {}
+    // ?offline=out：先停在登录页（看登录页用），点登录才进
+    const out = new URLSearchParams(window.location.search).get('offline') === 'out'
+    offlineListener = cb
+    queueMicrotask(() => cb(out ? null : OFFLINE_USER))
+    return () => {
+      offlineListener = null
+    }
   }
   return onAuthStateChanged(auth, cb)
 }
