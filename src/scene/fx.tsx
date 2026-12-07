@@ -593,7 +593,7 @@ export function Onomatopoeia({
       if (dir.lengthSq() < 1e-6) dir.set(0, 1)
       dir.normalize()
       // 放在命中点外侧：中心离命中点 1.1 个字宽
-      const c = new THREE.Vector2(hit.x * aspect, hit.y).addScaledVector(dir, half * 1.1)
+      const c = new THREE.Vector2(hit.x * aspect, hit.y).addScaledVector(dir, half * 0.9)
       // 躲脸：所有人的头（屏幕上半径约 0.9 个头高）不许被字盖住
       const faces: THREE.Vector2[] = []
       for (const r of LIVE_RIGS) {
@@ -642,7 +642,8 @@ export function Onomatopoeia({
       // 候选：出手方向外侧，然后逐步往斜上 / 正上挪；取第一个不压脸的，都压就取压得最少的
       const hit2 = new THREE.Vector2(hit.x * aspect, hit.y)
       const cands: THREE.Vector2[] = [clampC(c.clone())]
-      for (const k of [1.1, 1.6, 2.1, 2.6, 3.1])
+      // 离命中点最多约一个人宽（K2：字跑到空沙地上就看不出打在哪）
+      for (const k of [0.9, 1.2, 1.5])
         for (const sx of [Math.sign(dir.x) || 1, 0, -(Math.sign(dir.x) || 1)])
           cands.push(clampC(hit2.clone().add(new THREE.Vector2(sx * half * 0.9, half * k))))
       let best = cands[0]
