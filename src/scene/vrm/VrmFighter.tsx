@@ -279,6 +279,8 @@ export interface VrmFighterProps {
    * 片段自己是连续的，不再过姿势混合。
    */
   clip?: () => ClipPose | null
+  /** 出招进度 t（0..1）时的片段姿势：特效量刀光、命中点时要把人摆回过去的时刻 */
+  clipAt?: (t: number) => ClipPose | null
 }
 
 const DOWN_TMP = { q: new THREE.Quaternion(), p: new THREE.Vector3() }
@@ -467,6 +469,7 @@ export function VrmFighter({
   placeRef,
   downTime,
   clip,
+  clipAt,
 }: VrmFighterProps) {
   const bodyRef = useRef<THREE.Group>(null)
   const [vrm, setVrm] = useState<VRM | null>(null)
@@ -629,7 +632,10 @@ export function VrmFighter({
       gripRef.current = !!cp
       kit.clipGrip(!!cp)
     }
-    if (cp) pose = { clip: cp, leftGrip: pose.leftGrip, rightGrip: pose.rightGrip }
+    if (cp) {
+      const hero = VRM_HERO[gear]
+      pose = { clip: cp, leftGrip: hero.leftGrip, rightGrip: hero.rightGrip }
+    }
     applyVrmPose(vrm, pose)
     if (attack) kit?.update(pose)
     if (downT >= 0) placeBody(bodyRef.current, downT, url.includes('Male') ? 1.85 : 1.68)
@@ -665,8 +671,11 @@ export function VrmFighter({
           at={() => tRef.current}
           poseAt={(t) => {
             // 量完刀光再摆回来时：战斗里摆回混合后的姿势
-            const p =
-              fluid && t === tRef.current && mixRef.current
+            const c = clipAt?.(t)
+            const hero = VRM_HERO[gear]
+            const p = c
+              ? { clip: c, leftGrip: hero.leftGrip, rightGrip: hero.rightGrip }
+              : fluid && t === tRef.current && mixRef.current
                 ? mixRef.current
                 : vrmAttackPose(gear, t)
             applyVrmPose(vrm, p)

@@ -99,6 +99,7 @@ export function BattleHarness() {
         portrait={portrait}
         clock={clock}
         fluid={!STIFF}
+        {...(q.get('clips') === '0' ? { clips: false } : {})}
         reserveRight={UI && !portrait ? 0.28 : 0}
       />
       {UI && (

@@ -2027,13 +2027,17 @@ export function buildVrmKit(
     )
   const qa = new THREE.Quaternion()
   const qb = new THREE.Quaternion()
+  let clipOn = false
   const update = (pose: VrmPose) => {
     vrm.scene.updateMatrixWorld(true)
     const sq = vrm.scene.getWorldQuaternion(new THREE.Quaternion())
     if (S < 0) sq.multiply(new THREE.Quaternion().setFromAxisAngle(Y, Math.PI))
     const w = pose.tipW ?? 0
     for (const { obj, hand } of held) {
-      const r = obj.userData.rest as { p: THREE.Vector3; q: THREE.Quaternion }
+      const r = ((clipOn && obj.userData.clipRest) || obj.userData.rest) as {
+        p: THREE.Vector3
+        q: THREE.Quaternion
+      }
       obj.position.copy(r.p)
       obj.quaternion.copy(r.q)
       if (w <= 0) continue
@@ -2080,6 +2084,7 @@ export function buildVrmKit(
   const kit: VrmKit = {
     update,
     clipGrip: (on: boolean) => {
+      clipOn = on
       for (const { obj } of held) {
         const r = (on && obj.userData.clipRest) || obj.userData.rest
         obj.position.copy(r.p)
