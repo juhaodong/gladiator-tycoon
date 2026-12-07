@@ -3,13 +3,16 @@
 
 import { FirebaseSaveRepository } from '../repositories/FirebaseSaveRepository'
 import { FirebaseReplayRepository } from '../repositories/ReplayRepository'
+import { LocalReplayRepository, LocalSaveRepository } from '../repositories/LocalSaveRepository'
+import { OFFLINE } from '../lib/offline'
 import { BattleService } from './BattleService'
 import { MatchService } from './MatchService'
 import { RecruitService } from './RecruitService'
 import { SaveService } from './SaveService'
 
-const saveRepo = new FirebaseSaveRepository()
-const replayRepo = new FirebaseReplayRepository()
+// ?offline 沙盒（仅开发服务器）：存档放 localStorage，不碰 Firestore
+const saveRepo = OFFLINE ? new LocalSaveRepository() : new FirebaseSaveRepository()
+const replayRepo = OFFLINE ? new LocalReplayRepository() : new FirebaseReplayRepository()
 
 export const saveService = new SaveService(saveRepo)
 export const recruitService = new RecruitService(saveService)

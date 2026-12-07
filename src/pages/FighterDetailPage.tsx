@@ -1,7 +1,8 @@
 import { useState } from 'react'
 
 import { Button } from '../components/Button'
-import { FighterCard } from '../components/FighterCard'
+import { HeroPanel } from '../components/hero/HeroPanel'
+import { PageHeader } from '../components/ui/PageHeader'
 import { PROFICIENCY_NAMES } from '../data/proficiencies'
 import { askOptions, brokerPrice, generateDaySchedule, isListed } from '../domain/progression'
 import { LISTING_DAYS } from '../data/roster'
@@ -10,6 +11,10 @@ import { ludusText } from '../i18n/glossary/ludus'
 import { matchService } from '../services'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
+
+/** 右两栏的面板与小标题 */
+const PANEL = 'parchment cut-card p-5 [--cut:14px]'
+const H3 = 'kicker text-sm text-gold-400'
 
 export function FighterDetailPage() {
   const save = useSaveStore((s) => s.save)
@@ -72,65 +77,77 @@ export function FighterDetailPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 px-6 py-8">
-      <header className="flex items-center justify-between">
-        <button
-          onClick={() => navigate('collection')}
-          className="text-sm text-stone-400 hover:text-bronze-400"
-        >
-          {t('detail.back')}
-        </button>
-        <h1 className="font-serif text-2xl text-bronze-400">{t('detail.title')}</h1>
-        <span />
-      </header>
+    <div className="mx-auto max-w-[92rem] space-y-6 px-10 py-6">
+      <PageHeader
+        kicker={t('kicker.record')}
+        title={t('detail.title')}
+        onBack={() => navigate('collection')}
+        backLabel={t('detail.back')}
+      />
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <FighterCard fighter={fighter} />
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_minmax(0,4fr)]">
+        <HeroPanel fighter={fighter} />
 
-        <div className="space-y-4">
-          <section className="rounded-md border border-stone-700 bg-stone-800/40 p-4">
-            <h3 className="text-sm uppercase tracking-wider text-stone-500">
-              {t('detail.proficiency')}
-            </h3>
-            <ul className="mt-2 space-y-1 text-sm">
-              {PROFICIENCY_NAMES.map((name, i) => (
-                <li
-                  key={name}
-                  className={`flex justify-between ${
-                    i === fighter.preferredWeapon ? 'text-bronze-400 font-medium' : 'text-stone-300'
-                  }`}
-                >
-                  <span>{i18n.proficiency(i)}</span>
-                  <span className="tabular-nums">{fighter.proficiencies[i]}</span>
-                </li>
-              ))}
+        <div className="space-y-5">
+          <section className={PANEL}>
+            <h3 className={H3}>{t('detail.proficiency')}</h3>
+            <ul className="mt-3 space-y-2 text-sm">
+              {PROFICIENCY_NAMES.map((name, i) => {
+                const top = i === fighter.preferredWeapon
+                const v = fighter.proficiencies[i]
+                return (
+                  <li key={name} className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-3">
+                    <span className={top ? 'font-bold text-gold-400' : 'text-ink-700'}>
+                      {i18n.proficiency(i)}
+                    </span>
+                    <span className="h-2 -skew-x-12 bg-night-950/80">
+                      <span
+                        className={`block h-full ${top ? 'bg-gradient-to-r from-gold-600 to-gold-400' : 'bg-gradient-to-r from-cobalt-700 to-cobalt-400'}`}
+                        style={{ width: `${Math.min(100, v)}%` }}
+                      />
+                    </span>
+                    <span
+                      className={`num text-right text-lg ${top ? 'text-gold-400' : 'text-white'}`}
+                    >
+                      {v}
+                    </span>
+                  </li>
+                )
+              })}
             </ul>
           </section>
 
-          <section className="rounded-md border border-stone-700 bg-stone-800/40 p-4">
-            <h3 className="text-sm uppercase tracking-wider text-stone-500">{t('detail.mode')}</h3>
+          <section className={`${PANEL} whitespace-pre-line text-sm leading-7 text-ink-700`}>
+            <h3 className={H3}>{t('detail.story')}</h3>
+            <div className="mt-2">{i18n.story(fighter)}</div>
+          </section>
+        </div>
+
+        <div className="space-y-5">
+          <section className={PANEL}>
+            <h3 className={H3}>{t('detail.mode')}</h3>
             <div className="mt-2 flex gap-2">
               <Button
-                variant={fighter.strategist === 'rule-based' ? 'primary' : 'secondary'}
+                variant={fighter.strategist === 'rule-based' ? 'secondary' : 'ghost'}
                 onClick={() => void setStrategist(fighter.id, 'rule-based')}
               >
                 {t('detail.ruleBased')}
               </Button>
               <Button
-                variant={fighter.strategist === 'llm' ? 'primary' : 'secondary'}
+                variant={fighter.strategist === 'llm' ? 'secondary' : 'ghost'}
                 onClick={() => void setStrategist(fighter.id, 'llm')}
               >
                 {t('detail.llm')}
               </Button>
             </div>
-            <p className="mt-2 text-xs text-stone-500">
+            <p className="mt-2 text-xs text-ink-500">
               {fighter.strategist === 'llm' ? t('detail.llmHint') : t('detail.ruleHint')}
             </p>
 
             {fighter.strategist === 'llm' && (
-              <div className="mt-3 rounded-sm border border-stone-700 bg-stone-900/50 p-3">
+              <div className="mt-3 rounded-sm border border-cobalt-500/30 bg-night-950/50 p-3">
                 <div className="flex items-baseline justify-between">
-                  <span className="text-xs uppercase tracking-wider text-stone-500">
+                  <span className="text-xs uppercase tracking-wider text-ink-500">
                     DeepSeek API Key
                   </span>
                   <span
@@ -144,10 +161,10 @@ export function FighterDetailPage() {
                   value={keyInput}
                   onChange={(e) => setKeyInput(e.target.value)}
                   placeholder="sk-..."
-                  className="mt-2 w-full rounded-sm border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-xs text-stone-200"
+                  className="mt-2 w-full rounded-sm border border-cobalt-500/30 bg-night-950 px-2 py-1 font-mono text-xs text-ink-900"
                 />
                 <div className="mt-2 flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-stone-500">{t('detail.keyNote')}</span>
+                  <span className="text-[11px] text-ink-500">{t('detail.keyNote')}</span>
                   <Button
                     variant="secondary"
                     onClick={() => void onSaveKey()}
@@ -163,10 +180,8 @@ export function FighterDetailPage() {
             )}
           </section>
 
-          <section className="rounded-md border border-stone-700 bg-stone-800/40 p-4">
-            <h3 className="text-sm uppercase tracking-wider text-stone-500">
-              {t('detail.sendOut')}
-            </h3>
+          <section className={PANEL}>
+            <h3 className={H3}>{t('detail.sendOut')}</h3>
             <Button onClick={onBattle} disabled={!canBattle} className="mt-2 w-full">
               {t('detail.fightDaily')}
             </Button>
@@ -176,18 +191,18 @@ export function FighterDetailPage() {
               </p>
             )}
             {listed && <p className="mt-1 text-xs text-blood-600">{t('detail.listedNoFight')}</p>}
-            {!nextDaily && <p className="mt-1 text-xs text-stone-500">{t('detail.noDaily')}</p>}
+            {!nextDaily && <p className="mt-1 text-xs text-ink-500">{t('detail.noDaily')}</p>}
             <button
               onClick={() => navigate('home')}
-              className="mt-2 w-full text-xs text-stone-500 underline hover:text-bronze-400"
+              className="mt-2 w-full text-xs text-ink-500 underline hover:text-bronze-400"
             >
               {t('detail.viewSchedule')}
             </button>
           </section>
 
           {/* 出手 —— 床位有限，总有人要走 */}
-          <section className="rounded-md border border-stone-700 bg-stone-800/40 p-4">
-            <h3 className="text-sm uppercase tracking-wider text-stone-500">{t('detail.letGo')}</h3>
+          <section className={PANEL}>
+            <h3 className={H3}>{t('detail.letGo')}</h3>
             <p className="mt-1 text-xs text-ink-500">
               {t('detail.valuation', { value: fighter.value })}
             </p>
@@ -210,12 +225,12 @@ export function FighterDetailPage() {
             ) : (
               <div className="mt-3 space-y-3">
                 <div>
-                  <div className="text-[10px] uppercase tracking-widest text-stone-500">
+                  <div className="text-[10px] uppercase tracking-widest text-ink-500">
                     {t('detail.brokerTitle')}
                   </div>
                   <button
                     onClick={() => void sellToBroker(fighter.id)}
-                    className="mt-1 w-full rounded-sm border border-stone-600 px-3 py-2 text-left text-sm text-parchment-100 transition hover:border-bronze-400 hover:bg-bronze-600/10"
+                    className="mt-1 w-full cut border-0 bg-night-950/50 px-4 py-2 shadow-[inset_0_0_0_1px_rgba(91,140,255,.4)] text-left text-sm text-parchment-100 transition hover:bg-cobalt-500/20"
                   >
                     <span className="font-serif tabular-nums text-bronze-400">
                       {t('detail.brokerPrice', { price: brokerPrice(fighter) })}
@@ -225,7 +240,7 @@ export function FighterDetailPage() {
                 </div>
 
                 <div>
-                  <div className="text-[10px] uppercase tracking-widest text-stone-500">
+                  <div className="text-[10px] uppercase tracking-widest text-ink-500">
                     {t('detail.listTitle', { days: LISTING_DAYS })}
                   </div>
                   <div className="mt-1 space-y-1">
@@ -233,7 +248,7 @@ export function FighterDetailPage() {
                       <button
                         key={o.key}
                         onClick={() => void listOnMarket(fighter.id, o.key)}
-                        className="flex w-full items-baseline justify-between rounded-sm border border-stone-600 px-3 py-2 text-left transition hover:border-bronze-400 hover:bg-bronze-600/10"
+                        className="flex w-full items-baseline justify-between cut border-0 bg-night-950/50 px-4 py-2 shadow-[inset_0_0_0_1px_rgba(91,140,255,.4)] text-left transition hover:bg-cobalt-500/20"
                       >
                         <span className="text-sm text-parchment-100">
                           {ludusText(locale, 'roster', o.key, o.label, 'label')}
@@ -267,10 +282,6 @@ export function FighterDetailPage() {
           </section>
         </div>
       </div>
-
-      <section className="rounded-md border border-stone-700 bg-stone-900/60 p-4 font-serif leading-relaxed text-parchment-200 whitespace-pre-line">
-        {i18n.story(fighter)}
-      </section>
     </div>
   )
 }

@@ -6,6 +6,14 @@ import { defineMessages } from './define'
 
 export const core = defineMessages({
   zh: {
+    kicker: {
+      market: 'MARKET',
+      roster: 'ROSTER',
+      record: 'RECORD',
+      calendar: 'CALENDAR',
+      arena: 'ARENA',
+      result: 'RESULT',
+    },
     common: {
       back: '← 返回',
       backHome: '返回主页',
@@ -90,6 +98,14 @@ export const core = defineMessages({
     },
   },
   en: {
+    kicker: {
+      market: 'MARKET',
+      roster: 'ROSTER',
+      record: 'RECORD',
+      calendar: 'CALENDAR',
+      arena: 'ARENA',
+      result: 'RESULT',
+    },
     common: {
       back: '← Back',
       backHome: 'Back to home',
@@ -174,6 +190,14 @@ export const core = defineMessages({
     },
   },
   de: {
+    kicker: {
+      market: 'MARKET',
+      roster: 'ROSTER',
+      record: 'RECORD',
+      calendar: 'CALENDAR',
+      arena: 'ARENA',
+      result: 'RESULT',
+    },
     common: {
       back: '← Zurück',
       backHome: 'Zur Startseite',

@@ -46,16 +46,15 @@ export function StatusBar({
   const { t } = useI18n()
 
   return (
-    <div className="absolute right-5 top-5 z-20 flex items-stretch rounded-sm border border-bronze-600/50 bg-sand-800/92 shadow-[0_8px_28px_-10px_rgba(0,0,0,.9)] backdrop-blur-sm">
+    <div className="absolute right-6 top-4 z-20 flex items-stretch gap-2">
       <Cell
         label={t('statusBar.gold')}
         value={gold}
         glyph={<CoinGlyph />}
-        accent="text-bronze-400"
+        accent="text-gold-400"
         title={t('statusBar.goldTip')}
         onClick={onOpenLedger}
       />
-      <Divider />
       <Cell
         label={t('statusBar.prestige')}
         value={prestige}
@@ -69,14 +68,12 @@ export function StatusBar({
             : t('statusBar.prestigeTip', { n: toNextStatus })
         }
       />
-      <Divider />
       <Cell
         label={t('statusBar.influence')}
         value={influence}
         glyph={<ColumnGlyph />}
         title={t('statusBar.influenceTip')}
       />
-      <Divider />
       <Cell
         label={t('statusBar.lifestock')}
         value={lifestock}
@@ -89,12 +86,11 @@ export function StatusBar({
         title={lifestock < 0 ? t('statusBar.stockEmptyTip') : t('statusBar.stockTip')}
       />
 
-      <Divider />
       <button
         onClick={onSignOut}
         title={email ? t('statusBar.signOutAs', { email }) : t('statusBar.signOut')}
         aria-label={t('statusBar.signOut')}
-        className="grid place-items-center px-3 text-ink-300 transition hover:text-bronze-400"
+        className="cut grid place-items-center bg-night-800/90 px-4 text-ink-500 shadow-[inset_0_0_0_1px_rgba(91,140,255,.45)] transition hover:text-gold-400"
       >
         <PowerGlyph />
       </button>
@@ -102,15 +98,11 @@ export function StatusBar({
   )
 }
 
-function Divider() {
-  return <span className="my-2 w-px bg-bronze-600/45" />
-}
-
 function Cell({
   label,
   value,
   glyph,
-  accent = 'text-parchment-100',
+  accent = 'text-white',
   sub,
   subTone = 'text-ink-300',
   title,
@@ -132,17 +124,15 @@ function Cell({
     // 四格等宽：数字长度天天在变，不定宽的话整条栏会左右抽搐
     <Tag
       onClick={onClick}
-      className={`w-[6.75rem] px-3 py-2 text-right leading-tight ${
-        onClick ? 'transition hover:bg-bronze-600/15' : ''
+      className={`cut w-[7.5rem] bg-night-800/90 py-1.5 pl-4 pr-5 text-right leading-tight shadow-[inset_0_0_0_1px_rgba(91,140,255,.45)] [--cut:10px] ${
+        onClick ? 'transition hover:bg-cobalt-500/30' : ''
       }`}
       title={title}
     >
-      <div className="truncate text-[10px] tracking-[0.16em] text-parchment-200/80">{label}</div>
-      <div className={`mt-0.5 flex items-center justify-end gap-1.5 ${accent}`}>
+      <div className="truncate text-[10px] tracking-[0.16em] text-ink-500">{label}</div>
+      <div className={`flex items-center justify-end gap-1.5 ${accent}`}>
         <span className="shrink-0">{glyph}</span>
-        <span className="font-serif text-xl tabular-nums drop-shadow-[0_1px_4px_rgba(0,0,0,.9)]">
-          {value.toLocaleString()}
-        </span>
+        <span className="num text-2xl leading-none">{value.toLocaleString()}</span>
       </div>
       {/* 占位保高：只有两格有副标题，不留位置的话那两格会比另外两格矮一截 */}
       <div className={`h-[14px] truncate text-[10px] ${subTone}`}>{sub ?? ''}</div>

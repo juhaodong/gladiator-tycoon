@@ -410,3 +410,8 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     set({ battleSession: undefined })
   },
 }))
+
+// ?offline 沙盒：把 store 挂到 window 上，截图脚本好直接招人、加钱
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  ;(window as unknown as { __saveStore?: typeof useSaveStore }).__saveStore = useSaveStore
+}
