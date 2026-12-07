@@ -15,7 +15,7 @@ import * as THREE from 'three'
 import { Arena } from '../scene/arena/Arena'
 import { ArenaFit } from '../scene/arena/ArenaFit'
 import { BattleHarness } from './BattleHarness'
-import { cellToWorld, TEAM_BLUE, TEAM_RED } from '../scene/arena/layout'
+import { cellToWorld, clearShot, TEAM_BLUE, TEAM_RED } from '../scene/arena/layout'
 import { insideArena } from '../domain/combat/shape'
 import { GAME_CONSTANTS } from '../data/constants'
 import { VRM_ATTACK, VRM_GEARS, type VrmGear } from '../scene/vrm/pose'
@@ -108,6 +108,24 @@ const SYNC = new URLSearchParams(window.location.search).get('sync') === '1'
 /** 地址栏参数：?weapon=Long&anim=attack&t=0.3&view=side —— 截图、对比时把画面钉住 */
 function param(name: string): string | null {
   return new URLSearchParams(window.location.search).get(name)
+}
+
+/**
+ * 旧的程序化低模（q / front / side / hero / face… 和旧列队）已经废弃，只在 ?legacy=1 时出现。
+ * 其余情况一律进 VRM：不带参数打开工坊 = VRM 斗士在竞技场里（view=vrm&arena=1&fit=1）。
+ * 在模块加载时改写地址栏参数，下面所有 param() 读到的都是改写后的值。
+ */
+const LEGACY = param('legacy') === '1'
+if (!LEGACY && param('battle3d') !== '1') {
+  const sp = new URLSearchParams(window.location.search)
+  const v = sp.get('view')
+  if (!v) {
+    sp.set('view', 'vrm')
+    sp.set('arena', '1')
+    sp.set('fit', '1')
+  } else if (!['vrm', 'vrmface', 'vrmface34'].includes(v)) sp.set('view', 'vrm')
+  sp.delete('mode')
+  window.history.replaceState(null, '', `${window.location.pathname}?${sp}${window.location.hash}`)
 }
 
 // 剪影测试：整页只在加载时读一次（切换要刷新），材质里的全局开关跟着它
@@ -223,6 +241,11 @@ const fighterBox = (cell: [number, number]) => {
  * 出招特写演示（&duel=1）：蓝方第一个人每 DUEL_CYCLE 秒对红方第一个人出一招（红方那人挪到身前一格）。
  * 镜头：出手前 0.15 秒已经推到两人（推近用 0.35 秒缓动），收招 0.3 秒后用 0.45 秒拉回全景。
  */
+/** 竞技场默认机位（不带 vcam）：从看台一侧斜着往下看 */
+const ARENA_CAM: [number, number, number] =
+  window.innerHeight > window.innerWidth ? [-14, 12, 0.1] : [-5, 11, 12]
+/** 镜头被看台挡时从 40° 往上加俯角（和战斗页一样） */
+const ARENA_PITCHES = [40, 45, 50, 55, 60, 65, 70, 75, 80, 85].map((d) => (d * Math.PI) / 180)
 const DUEL = param('duel') === '1'
 const DUEL_CYCLE = 3.2
 const DUEL_START = 1.2
@@ -498,7 +521,7 @@ function Workshop() {
           }
           camera={
             mode === 'single' && VRM_VIEW(view)
-              ? (VCAM ?? SINGLE_CAM[view])
+              ? (VCAM ?? (ARENA ? ARENA_CAM : SINGLE_CAM[view]))
               : mode === 'single'
                 ? FACE_VIEW(view)
                   ? [SINGLE_CAM[view][0], 1.74 * single.height, SINGLE_CAM[view][2]]
@@ -537,7 +560,14 @@ function Workshop() {
             />
           )}
           {ARENA && <ArenaTeams />}
-          {ARENA && param('fit') === '1' && <ArenaFit boxes={arenaBoxes} focus={duelFocus} />}
+          {ARENA && param('fit') === '1' && (
+            <ArenaFit
+              boxes={arenaBoxes}
+              focus={duelFocus}
+              pitches={ARENA_PITCHES}
+              allowed={clearShot}
+            />
+          )}
           <AutoFrame
             enabled={
               mode === 'single'
@@ -678,7 +708,8 @@ function Workshop() {
       </div>
 
       <aside
-        hidden={CLEAN}
+        // 面板里全是旧模型的选项：不是 ?legacy=1 就不显示
+        hidden={CLEAN || !LEGACY}
         className="max-h-[44dvh] overflow-y-auto border-t border-sand-700 bg-sand-900/95 p-3 lg:max-h-none lg:w-96 lg:border-t-0 lg:border-l"
       >
         <Row label="">

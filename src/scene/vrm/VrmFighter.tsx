@@ -25,7 +25,9 @@ import {
   vrmHurtPose,
   VRM_ATTACK,
   VRM_HERO,
+  lerpPose,
   type VrmGear,
+  type VrmPose,
 } from './pose'
 import { VrmAttackFx } from './VrmFx'
 
@@ -248,6 +250,88 @@ export interface VrmFighterProps {
   halo?: boolean
   /** 倒地：光圈变灰 */
   down?: boolean
+  /**
+   * 战斗里用：姿势之间平滑混合（带一点跟随滞后）、待机呼吸、走动步伐。
+   * 工坊钉帧截图不开（混合有状态，钉帧就不确定了）。
+   */
+  fluid?: boolean
+  /** 走动：speed 0..1（相对跑步速度），phase 步伐相位（弧度，按走过的距离累加） */
+  motion?: () => { speed: number; phase: number }
+}
+
+/** 每人不同的呼吸相位 */
+function seedOf(s: string) {
+  let h = 0
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
+  return ((h >>> 0) % 1000) / 1000
+}
+
+const add3 = (a: [number, number, number] | undefined, b: [number, number, number]) =>
+  [(a?.[0] ?? 0) + b[0], (a?.[1] ?? 0) + b[1], (a?.[2] ?? 0) + b[2]] as [number, number, number]
+
+/**
+ * 待机：胸口起伏、重心在两脚间慢慢挪、头跟着轻微点一下。幅度很小——只是让站着的人「活着」。
+ * a = 0..1 的权重（出招 / 受击时为 0）。
+ */
+function idleLayer(p: VrmPose, t: number, ph: number, a: number): VrmPose {
+  if (a <= 0) return p
+  const br = Math.sin((t + ph * 7) * 2.1)
+  const sway = Math.sin((t + ph * 5) * 0.9)
+  const fk = { ...p.fk }
+  fk.chest = add3(fk.chest, [-0.035 * br * a, 0, 0])
+  fk.upperChest = add3(fk.upperChest, [-0.02 * br * a, 0.03 * sway * a, 0])
+  fk.hips = add3(fk.hips, [0, 0.04 * sway * a, 0.02 * sway * a])
+  fk.head = add3(fk.head, [0.025 * br * a, -0.03 * sway * a, 0])
+  return {
+    ...p,
+    fk,
+    hipsOffset: add3(p.hipsOffset, [0.025 * sway * a, (0.008 * br - 0.004) * a, 0]),
+  }
+}
+
+/**
+ * 走动：两脚交替迈步（落地时贴地、迈步时抬起），胯和胸反向扭，身体前倾，重心一步一沉。
+ * 叠在当前架势上，speed 越大越接近完整步伐。
+ */
+function walkLayer(p: VrmPose, speed: number, phase: number): VrmPose {
+  if (speed <= 0.01) return p
+  const k = Math.min(1, speed)
+  const s = Math.sin(phase)
+  const c = Math.cos(phase)
+  const stride = 0.32 * k
+  const foot = (limb: VrmPose['leftFoot'], side: number, sgn: number) => {
+    if (!limb) return limb
+    // 往两脚并拢的跑步站位靠，再按相位前后摆、迈步时抬脚
+    const base: [number, number, number] = [
+      limb.to[0] + (side * 0.13 - limb.to[0]) * 0.75 * k,
+      limb.to[1],
+      limb.to[2] + (0 - limb.to[2]) * 0.75 * k,
+    ]
+    const swing = sgn * s
+    const lift = Math.max(0, sgn * c) * 0.16 * k
+    return {
+      to: [base[0], base[1] + lift, base[2] + swing * stride] as [number, number, number],
+      pole: limb.pole,
+    }
+  }
+  const fk = { ...p.fk }
+  fk.hips = add3(fk.hips, [0.1 * k, 0.16 * s * k, 0])
+  fk.spine = add3(fk.spine, [0.1 * k, -0.1 * s * k, 0])
+  fk.chest = add3(fk.chest, [0.04 * k, -0.1 * s * k, 0])
+  fk.head = add3(fk.head, [-0.12 * k, 0.1 * s * k, 0])
+  return {
+    ...p,
+    fk,
+    hipsOffset: add3(p.hipsOffset, [0, -0.035 * Math.abs(c) * k + 0.03 * k, 0.05 * k]),
+    leftFoot: foot(p.leftFoot, 1, 1),
+    rightFoot: foot(p.rightFoot, -1, -1),
+  }
+}
+
+/** 平滑混合：往目标姿势按时间常数 tau 追（出手那一下 tau 很小，保住打击的脆） */
+function follow(cur: VrmPose | null, want: VrmPose, dt: number, tau: number) {
+  if (!cur) return want
+  return lerpPose(cur, want, 1 - Math.exp(-Math.min(dt, 0.1) / tau))
 }
 
 let HALO_TEX: THREE.Texture | null = null
@@ -294,10 +378,14 @@ export function VrmFighter({
   instance,
   halo = false,
   down = false,
+  fluid = false,
+  motion,
 }: VrmFighterProps) {
   const [vrm, setVrm] = useState<VRM | null>(null)
   const [kit, setKit] = useState<VrmKit | null>(null)
   const tRef = useRef<number | null>(null)
+  const mixRef = useRef<VrmPose | null>(null)
+  const phase = useMemo(() => seedOf(instance ?? gear), [instance, gear])
   const haloMat = useMemo(
     () =>
       new THREE.MeshBasicMaterial({
@@ -409,6 +497,20 @@ export function VrmFighter({
       if (a < 0.2) flash = 1 - a / 0.2
     }
     if (halo) paintHalo(haloMat, teamColor, flash, down)
+    if (fluid) {
+      const t = tRef.current
+      const spec = VRM_ATTACK[gear]
+      const busy = t !== null || flash > 0
+      // 出手到命中这一段几乎不混（打击要脆）；其余时间 70~110ms 的跟随，过渡不再跳
+      const striking = t !== null && t >= spec.strikeFrom - 0.02 && t <= spec.hitstopEnd
+      const m = motion?.()
+      let want = pose
+      if (!busy)
+        want = idleLayer(want, clock.elapsedTime, phase, 1 - Math.min(1, (m?.speed ?? 0) * 2))
+      if (m && t === null) want = walkLayer(want, m.speed, m.phase)
+      pose = follow(mixRef.current, want, dt, striking ? 0.018 : t !== null ? 0.07 : 0.11)
+      mixRef.current = pose
+    }
     applyVrmPose(vrm, pose)
     if (attack) kit?.update(pose)
     const em = vrm.expressionManager
@@ -438,7 +540,11 @@ export function VrmFighter({
           spec={VRM_ATTACK[gear]}
           at={() => tRef.current}
           poseAt={(t) => {
-            const p = vrmAttackPose(gear, t)
+            // 量完刀光再摆回来时：战斗里摆回混合后的姿势
+            const p =
+              fluid && t === tRef.current && mixRef.current
+                ? mixRef.current
+                : vrmAttackPose(gear, t)
             applyVrmPose(vrm, p)
             kit.update(p)
             vrm.scene.updateMatrixWorld(true)
