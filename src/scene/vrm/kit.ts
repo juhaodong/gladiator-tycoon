@@ -903,6 +903,8 @@ export interface VrmKit {
   update: (pose: VrmPose) => void
   /** 手持物换成动画片段用的握法（on = false 换回亮相时的握法） */
   clipGrip: (on: boolean) => void
+  /** 倒地后把盾放平（w：0 = 照常握着，1 = 盾面朝天躺在手边）；每帧摆完姿势后调 */
+  layShield: (w: number) => void
   weapon?: THREE.Object3D
   tip: (out: THREE.Vector3) => THREE.Vector3
   grip: (out: THREE.Vector3) => THREE.Vector3
@@ -2089,6 +2091,24 @@ export function buildVrmKit(
         const r = (on && obj.userData.clipRest) || obj.userData.rest
         obj.position.copy(r.p)
         obj.quaternion.copy(r.q)
+      }
+    },
+    layShield: (w: number) => {
+      for (const { obj, mode } of held) {
+        if (mode !== 'shield' || !obj.parent) continue
+        const r = (clipOn && obj.userData.clipRest) || obj.userData.rest
+        obj.quaternion.copy(r.q)
+        if (w <= 0) continue
+        obj.parent.updateWorldMatrix(true, false)
+        const pq = obj.parent.getWorldQuaternion(new THREE.Quaternion())
+        const wq = pq.clone().multiply(r.q)
+        // 盾面法线是局部 Y：倒向离它近的那一面（朝天或朝地），转得最少
+        const n = new THREE.Vector3(0, 1, 0).applyQuaternion(wq)
+        const flat = new THREE.Quaternion().setFromUnitVectors(
+          n,
+          new THREE.Vector3(0, n.y >= 0 ? 1 : -1, 0),
+        )
+        obj.quaternion.slerp(pq.invert().multiply(flat.multiply(wq)), Math.min(1, w))
       }
     },
     weapon: main?.obj,

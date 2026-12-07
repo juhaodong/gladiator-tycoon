@@ -278,6 +278,8 @@ export interface VrmFighterProps {
   chestRef?: { current: THREE.Object3D | null }
   /** 倒下后多少秒（负数 = 还站着）：三段倒地，身体留在原地 */
   downTime?: () => number
+  /** 盾放平多少（0..1）：用片段演倒地时由外面给；不给就按 downTime 算 */
+  shieldFlat?: () => number
   /**
    * 用现成动画片段摆全身（anim/clips.ts）：每帧读，返回 null 就照旧用手摆的姿势。
    * 片段自己是连续的，不再过姿势混合。
@@ -485,6 +487,7 @@ export function VrmFighter({
   placeRef,
   chestRef,
   downTime,
+  shieldFlat,
   clip,
   clipAt,
 }: VrmFighterProps) {
@@ -659,6 +662,10 @@ export function VrmFighter({
     }
     applyVrmPose(vrm, pose)
     if (attack) kit?.update(pose)
+    // 倒地：人躺下之后盾也放平（不然盾竖在身边）
+    kit?.layShield(
+      shieldFlat ? shieldFlat() : downT >= 0 ? Math.min(1, Math.max(0, (downT - 0.6) / 0.5)) : 0,
+    )
     if (downT >= 0) placeBody(bodyRef.current, downT, url.includes('Male') ? 1.85 : 1.68)
     const em = vrm.expressionManager
     if (em) for (const [k, v] of Object.entries(face)) em.setValue(k, v ?? 0)

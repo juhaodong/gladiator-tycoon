@@ -616,6 +616,14 @@ function Fighter3D({
     },
     [stage, f.id],
   )
+  // 倒地片段里人躺平之后，盾也跟着放平
+  const shieldFlat = useMemo(
+    () => () => {
+      const a = stage.anims.get(f.id)
+      return a && a.dieAt > 0 ? ease((stage.T - a.dieAt - 0.9) / 0.5) : 0
+    },
+    [stage, f.id],
+  )
   const down = useMemo(
     () => () => {
       const a = stage.anims.get(f.id)
@@ -660,6 +668,7 @@ function Fighter3D({
         placeRef={g}
         chestRef={chest}
         downTime={clips ? undefined : down}
+        shieldFlat={clips ? shieldFlat : undefined}
         clip={clips ? clip : undefined}
         clipAt={clips ? clipAt : undefined}
       />
