@@ -14,6 +14,7 @@ import { VrmFighter } from '../scene/vrm/VrmFighter'
 import * as THREE from 'three'
 import { Arena } from '../scene/arena/Arena'
 import { ArenaFit } from '../scene/arena/ArenaFit'
+import { AnimDemo } from './AnimDemo'
 import { BattleHarness } from './BattleHarness'
 import { cellToWorld, clearShot, TEAM_BLUE, TEAM_RED } from '../scene/arena/layout'
 import { insideArena } from '../domain/combat/shape'
@@ -116,7 +117,7 @@ function param(name: string): string | null {
  * 在模块加载时改写地址栏参数，下面所有 param() 读到的都是改写后的值。
  */
 const LEGACY = param('legacy') === '1'
-if (!LEGACY && param('battle3d') !== '1') {
+if (!LEGACY && param('battle3d') !== '1' && param('anim') !== '1') {
   const sp = new URLSearchParams(window.location.search)
   const v = sp.get('view')
   if (!v) {
@@ -431,6 +432,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 export default function WorkshopPage() {
+  if (param('anim') === '1') return <AnimDemo />
   if (param('battle3d') === '1') return <BattleHarness />
   return <Workshop />
 }

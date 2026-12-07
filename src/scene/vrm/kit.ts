@@ -901,6 +901,8 @@ const TIP_Y: Record<VrmGear, number> = {
 /** 挂好的装备：出招时每帧摆手持物，特效从这里读刃尖 */
 export interface VrmKit {
   update: (pose: VrmPose) => void
+  /** 手持物换成动画片段用的握法（on = false 换回亮相时的握法） */
+  clipGrip: (on: boolean) => void
   weapon?: THREE.Object3D
   tip: (out: THREE.Vector3) => THREE.Vector3
   grip: (out: THREE.Vector3) => THREE.Vector3
@@ -2003,6 +2005,16 @@ export function buildVrmKit(
     obj.matrixWorld.copy(obj.matrix)
     bone(hand).attach(obj)
     obj.userData.rest = { p: obj.position.clone(), q: obj.quaternion.clone() }
+    // 动画片段用的握法：T-pose 掌心朝下时，握着的东西沿前后方向穿过拳心、刃从拇指一侧朝前伸出。
+    // 标准化手骨静止时轴和规范坐标对齐，所以在手骨局部就是 (0, 0, S)。
+    if (mode === 'blade' || mode === 'pole') {
+      const fwd = new THREE.Vector3(0, 0, S)
+      const fl = bone(hand).worldToLocal(fist.clone())
+      obj.userData.clipRest = {
+        p: mode === 'blade' ? fl.addScaledVector(fwd, 0.06) : fl,
+        q: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), fwd),
+      }
+    }
   }
 
   // ── 出招时每帧摆手持物：先回到挂上去时的样子（跟着手腕），再按姿势给的指向转过去 ──
@@ -2067,6 +2079,13 @@ export function buildVrmKit(
   const tipLocal = new THREE.Vector3(0, TIP_Y[gear], 0)
   const kit: VrmKit = {
     update,
+    clipGrip: (on: boolean) => {
+      for (const { obj } of held) {
+        const r = (on && obj.userData.clipRest) || obj.userData.rest
+        obj.position.copy(r.p)
+        obj.quaternion.copy(r.q)
+      }
+    },
     weapon: main?.obj,
     tip: (out: THREE.Vector3) =>
       main ? out.copy(tipLocal).applyMatrix4(main.obj.matrixWorld) : out.set(0, 0, 0),

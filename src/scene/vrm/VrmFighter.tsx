@@ -3,6 +3,7 @@
 //
 // 只读 data/ 的类型，不碰 store / services / domain。
 
+import type { ClipPose } from '../anim/clips'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
@@ -273,6 +274,11 @@ export interface VrmFighterProps {
   placeRef?: React.Ref<THREE.Group>
   /** 倒下后多少秒（负数 = 还站着）：三段倒地，身体留在原地 */
   downTime?: () => number
+  /**
+   * 用现成动画片段摆全身（anim/clips.ts）：每帧读，返回 null 就照旧用手摆的姿势。
+   * 片段自己是连续的，不再过姿势混合。
+   */
+  clip?: () => ClipPose | null
 }
 
 const DOWN_TMP = { q: new THREE.Quaternion(), p: new THREE.Vector3() }
@@ -460,6 +466,7 @@ export function VrmFighter({
   spot,
   placeRef,
   downTime,
+  clip,
 }: VrmFighterProps) {
   const bodyRef = useRef<THREE.Group>(null)
   const [vrm, setVrm] = useState<VRM | null>(null)
@@ -468,6 +475,7 @@ export function VrmFighter({
   const mixRef = useRef<VrmPose | null>(null)
   const lastT = useRef<number | null>(null)
   const haloRef = useRef<THREE.Mesh>(null)
+  const gripRef = useRef(false)
   const mats = useRef<{ list: OwnMat[]; dim: number } | null>(null)
   const phase = useMemo(() => seedOf(instance ?? gear), [instance, gear])
   const haloMat = useMemo(
@@ -616,6 +624,12 @@ export function VrmFighter({
       pose = follow(mixRef.current, want, fdt, striking ? 0.018 : t !== null ? 0.07 : 0.11)
       mixRef.current = pose
     }
+    const cp = clip?.()
+    if (kit && !!cp !== gripRef.current) {
+      gripRef.current = !!cp
+      kit.clipGrip(!!cp)
+    }
+    if (cp) pose = { clip: cp, leftGrip: pose.leftGrip, rightGrip: pose.rightGrip }
     applyVrmPose(vrm, pose)
     if (attack) kit?.update(pose)
     if (downT >= 0) placeBody(bodyRef.current, downT, url.includes('Male') ? 1.85 : 1.68)

@@ -9,6 +9,8 @@
 import * as THREE from 'three'
 import type { VRM, VRMHumanBoneName } from '@pixiv/three-vrm'
 
+import { clipBones, type ClipPose } from '../anim/clips'
+
 type V3 = [number, number, number]
 
 export interface Limb {
@@ -39,6 +41,11 @@ export interface VrmPose {
   tipW?: number
   /** 弓弦拉开程度 0..1（弦中点拉到右手） */
   bowDraw?: number
+  /**
+   * 现成动画片段的一帧（anim/clips.ts）：先把全身骨骼按它摆好，fk / 手脚 IK 有给的再盖上去。
+   * 臀部位移用片段自带的（hipsOffset 不再生效），脚会被落回地面。
+   */
+  clip?: ClipPose
 }
 
 /** 工坊调姿势用：?vp={json} 浅合并覆盖 */
@@ -54,6 +61,8 @@ const v = new THREE.Vector3()
 
 interface Rest {
   hips: THREE.Vector3
+  /** 静止时脚踝离地多高（场景局部坐标） */
+  ankle: number
   /** 每节骨骼静止时的世界朝向（指向子骨骼）和段长 */
   len: Map<VRMHumanBoneName, number>
   dir: Map<VRMHumanBoneName, THREE.Vector3>
@@ -76,6 +85,9 @@ function restOf(vrm: VRM): Rest {
   vrm.scene.updateMatrixWorld(true)
   r = {
     hips: h.getNormalizedBoneNode('hips')!.position.clone(),
+    ankle: vrm.scene.worldToLocal(
+      h.getNormalizedBoneNode('leftFoot')!.getWorldPosition(new THREE.Vector3()),
+    ).y,
     len: new Map(),
     dir: new Map(),
     rot: new Map(),
@@ -113,6 +125,66 @@ function aim(
   setWorldQuat(node, q)
 }
 
+const CLIP_PARENT: Partial<Record<VRMHumanBoneName, VRMHumanBoneName>> = {
+  spine: 'hips',
+  chest: 'spine',
+  upperChest: 'chest',
+  neck: 'upperChest',
+  head: 'neck',
+  leftShoulder: 'upperChest',
+  rightShoulder: 'upperChest',
+  leftUpperArm: 'leftShoulder',
+  rightUpperArm: 'rightShoulder',
+  leftLowerArm: 'leftUpperArm',
+  rightLowerArm: 'rightUpperArm',
+  leftHand: 'leftLowerArm',
+  rightHand: 'rightLowerArm',
+  leftUpperLeg: 'hips',
+  rightUpperLeg: 'hips',
+  leftLowerLeg: 'leftUpperLeg',
+  rightLowerLeg: 'rightUpperLeg',
+  leftFoot: 'leftLowerLeg',
+  rightFoot: 'rightLowerLeg',
+  leftToes: 'leftFoot',
+  rightToes: 'rightFoot',
+}
+const carry = new Map<VRMHumanBoneName, THREE.Quaternion>()
+const p1 = new THREE.Vector3()
+const p2 = new THREE.Vector3()
+
+/**
+ * 按动画片段的一帧摆全身。片段里是标准化骨骼的局部旋转（规范坐标），VRM0 的 x、z 取反。
+ * 底模缺的骨骼（比如没有 upperChest）把它的旋转并给子骨骼。最后把较低的那只脚落到片段里的高度，
+ * 这样腿长比例不同的底模脚也踩在地上。
+ */
+function applyClip(vrm: VRM, clip: ClipPose, rest: Rest, S: number) {
+  const h = vrm.humanoid
+  const names = clipBones()
+  carry.clear()
+  for (let b = 0; b < names.length; b++) {
+    const name = names[b]
+    const i = b * 4
+    q.set(clip.q[i] * S, clip.q[i + 1], clip.q[i + 2] * S, clip.q[i + 3])
+    const par = CLIP_PARENT[name]
+    const up = par ? carry.get(par) : undefined
+    if (up) q.premultiply(up)
+    const node = h.getNormalizedBoneNode(name)
+    if (node) node.quaternion.copy(q)
+    else carry.set(name, q.clone())
+  }
+  const hips = h.getNormalizedBoneNode('hips')!
+  const H = rest.hips.y
+  hips.position.set(
+    rest.hips.x + clip.hips[0] * H * S,
+    rest.hips.y + clip.hips[1] * H,
+    rest.hips.z + clip.hips[2] * H * S,
+  )
+  vrm.scene.updateMatrixWorld(true)
+  const lf = vrm.scene.worldToLocal(h.getNormalizedBoneNode('leftFoot')!.getWorldPosition(p1)).y
+  const rf = vrm.scene.worldToLocal(h.getNormalizedBoneNode('rightFoot')!.getWorldPosition(p2)).y
+  hips.position.y += rest.ankle + clip.low * H - Math.min(lf, rf)
+}
+
 export function applyVrmPose(vrm: VRM, base: VrmPose) {
   const pose = VRM_POSE_OVERRIDE.value ? { ...base, ...VRM_POSE_OVERRIDE.value } : base
   const rest = restOf(vrm)
@@ -129,7 +201,8 @@ export function applyVrmPose(vrm: VRM, base: VrmPose) {
 
   const hips = h.getNormalizedBoneNode('hips')!
   hips.position.copy(rest.hips)
-  if (pose.hipsOffset) {
+  if (pose.clip) applyClip(vrm, pose.clip, rest, S)
+  else if (pose.hipsOffset) {
     const [x, y, z] = pose.hipsOffset
     hips.position.add(v.set(x * S * k, y * k, z * S * k))
   }

@@ -16,3 +16,5 @@ python3 -I scripts/vrm/adult.py /tmp/male_m.vrm public/models/HairSample_Male.vr
 ```
 
 需要 Pillow 和 numpy。只支持 VRM 0.x、骨骼静止姿态无旋转的模型（VRoid 导出的都是）。
+
+动画片段的烘焙见 `scripts/anim/bake.py` 顶部的说明。
