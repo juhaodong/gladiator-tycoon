@@ -22,6 +22,8 @@ import { buildVrmKit, type VrmKit } from './kit'
 import {
   applyVrmPose,
   vrmAttackPose,
+  vrmDownBody,
+  vrmDownPose,
   vrmHurtPose,
   VRM_ATTACK,
   VRM_HERO,
@@ -269,7 +271,22 @@ export interface VrmFighterProps {
    * 特效（刀光、拟声字）是按世界坐标画的，所以人不能套在别的有变换的组里，只能这样从里面挪。
    */
   placeRef?: React.Ref<THREE.Group>
-  bodyRef?: React.Ref<THREE.Group>
+  /** 倒下后多少秒（负数 = 还站着）：三段倒地，身体留在原地 */
+  downTime?: () => number
+}
+
+const DOWN_TMP = { q: new THREE.Quaternion(), p: new THREE.Vector3() }
+/** 倒地时摆整个身体（模块函数：lint 不让在组件里改 ref 指向的对象） */
+function placeBody(g: THREE.Group | null, t: number, height: number) {
+  if (!g) return
+  if (t < 0) {
+    g.quaternion.identity()
+    g.position.set(0, 0, 0)
+    return
+  }
+  vrmDownBody(t, height, DOWN_TMP)
+  g.quaternion.copy(DOWN_TMP.q)
+  g.position.copy(DOWN_TMP.p)
 }
 
 /** 这个人身上的材质：复制一份自己的（装备材质是各人共用的缓存），记下原色好压暗 */
@@ -442,8 +459,9 @@ export function VrmFighter({
   time: timeFn,
   spot,
   placeRef,
-  bodyRef,
+  downTime,
 }: VrmFighterProps) {
+  const bodyRef = useRef<THREE.Group>(null)
   const [vrm, setVrm] = useState<VRM | null>(null)
   const [kit, setKit] = useState<VrmKit | null>(null)
   const tRef = useRef<number | null>(null)
@@ -554,8 +572,15 @@ export function VrmFighter({
         }
       }
     }
+    const downT = downTime ? downTime() : -1
+    if (downT >= 0) {
+      tRef.current = null
+      pose = vrmDownPose(gear, downT)
+    }
+    // IK 在身体直立时解（倒地的转动最后再加上去，不然四肢的 IK 会解歪）
+    placeBody(bodyRef.current, -1, 0)
     let flash = 0
-    if (hurt && tRef.current === null) {
+    if (hurt && tRef.current === null && downT < 0) {
       const time = hurt.time(clock.elapsedTime) - hurt.at
       const a = ((time % hurt.cycle) + hurt.cycle) % hurt.cycle
       if (a < 0.75) pose = vrmHurtPose(gear, a)
@@ -581,18 +606,19 @@ export function VrmFighter({
       lastT.current = now
       const t = tRef.current
       const spec = VRM_ATTACK[gear]
-      const busy = t !== null || flash > 0
+      const busy = t !== null || flash > 0 || downT >= 0
       // 出手到命中这一段几乎不混（打击要脆）；其余时间 70~110ms 的跟随，过渡不再跳
       const striking = t !== null && t >= spec.strikeFrom - 0.02 && t <= spec.hitstopEnd
       const m = motion?.()
       let want = pose
       if (!busy) want = idleLayer(want, now, phase, 1 - Math.min(1, (m?.speed ?? 0) * 2))
-      if (m && t === null) want = walkLayer(want, m.speed, m.phase)
+      if (m && t === null && downT < 0) want = walkLayer(want, m.speed, m.phase)
       pose = follow(mixRef.current, want, fdt, striking ? 0.018 : t !== null ? 0.07 : 0.11)
       mixRef.current = pose
     }
     applyVrmPose(vrm, pose)
     if (attack) kit?.update(pose)
+    if (downT >= 0) placeBody(bodyRef.current, downT, url.includes('Male') ? 1.85 : 1.68)
     const em = vrm.expressionManager
     if (em) for (const [k, v] of Object.entries(face)) em.setValue(k, v ?? 0)
     vrm.update(dt)

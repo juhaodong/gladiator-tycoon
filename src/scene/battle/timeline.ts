@@ -32,7 +32,7 @@ export const PACE = {
   /** 命中后多久开始倒 */
   deathDelay: 0.2,
   /** 倒地整套（屈膝、倒、弹一下） */
-  fall: 1.0,
+  fall: 1.15,
   /** 指示线在出手前多久出现 */
   aim: 0.3,
 } as const
@@ -91,6 +91,9 @@ export interface Timeline {
   cursor: number
   /** 正在结算的这一招（之后的结果类事件都在命中时揭晓） */
   pending?: TLAttack
+  /** 按事件推到现在：每人站在哪个格子、谁已经倒了（排路径时绕开） */
+  at: Map<string, Pos>
+  gone: Set<string>
 }
 
 export function emptyTimeline(): Timeline {
@@ -107,7 +110,54 @@ export function emptyTimeline(): Timeline {
     turns: [],
     end: 0,
     cursor: 0,
+    at: new Map(),
+    gone: new Set(),
   }
+}
+
+/**
+ * 绕开别人的格子路径（8 邻接，广度优先，斜走不切墙角）。找不到就退回直走。
+ * 别人站着的格子不能穿过；倒下的人尽量绕开（实在没路才踩过去）。
+ */
+export function routePath(
+  from: Pos,
+  to: Pos,
+  blocked: (x: number, y: number) => boolean,
+  soft: (x: number, y: number) => boolean,
+): Pos[] {
+  const key = (x: number, y: number) => x * 1000 + y
+  const tryWith = (avoidSoft: boolean) => {
+    const prev = new Map<number, number>()
+    const start = key(from[0], from[1])
+    const goal = key(to[0], to[1])
+    prev.set(start, -1)
+    let frontier: Pos[] = [from]
+    const bad = (x: number, y: number) =>
+      key(x, y) !== goal && (blocked(x, y) || (avoidSoft && soft(x, y)))
+    for (let step = 0; step < 40 && frontier.length && !prev.has(goal); step++) {
+      const next: Pos[] = []
+      for (const [x, y] of frontier)
+        for (let dx = -1; dx <= 1; dx++)
+          for (let dy = -1; dy <= 1; dy++) {
+            if (!dx && !dy) continue
+            const nx = x + dx
+            const ny = y + dy
+            const k = key(nx, ny)
+            if (prev.has(k) || bad(nx, ny)) continue
+            // 斜走：两边都被挡就不能挤过去
+            if (dx && dy && bad(x + dx, y) && bad(x, y + dy)) continue
+            prev.set(k, key(x, y))
+            next.push([nx, ny])
+          }
+      // 同一层里先走直的再走斜的，路线更像人走的
+      frontier = next
+    }
+    if (!prev.has(goal)) return null
+    const out: Pos[] = []
+    for (let k = goal; k !== -1; k = prev.get(k)!) out.push([Math.floor(k / 1000), k % 1000])
+    return out.reverse()
+  }
+  return tryWith(true) ?? tryWith(false) ?? cellPath(from, to)
 }
 
 /** 从 from 到 to 的格子路径：先斜走、再直走（和引擎算移动消耗的拆法一致） */
@@ -171,6 +221,7 @@ export function extendTimeline(
   tl: Timeline,
   events: readonly BattleEvent[],
   gearOf: (id: string) => VrmGear,
+  inside: (x: number, y: number) => boolean = () => true,
 ) {
   for (let i = tl.count; i < events.length; i++) {
     const e = events[i]
@@ -189,6 +240,7 @@ export function extendTimeline(
       } else if (e.type === 'attack-miss' || e.type === 'dodge') {
         p.result ??= 'miss'
       } else if (e.type === 'death') {
+        tl.gone.add(e.fighterId)
         const t = p.hit + PACE.deathDelay
         tl.deaths.set(e.fighterId, t)
         p.end = Math.max(p.end, t + PACE.fall)
@@ -199,7 +251,10 @@ export function extendTimeline(
     if (tl.pending) settle(tl)
     switch (e.type) {
       case 'battle-begin': {
-        for (const p of [...e.bluePositions, ...e.redPositions]) tl.start.set(p.id, p.pos)
+        for (const p of [...e.bluePositions, ...e.redPositions]) {
+          tl.start.set(p.id, p.pos)
+          tl.at.set(p.id, p.pos)
+        }
         tl.reveal.push(tl.cursor)
         gap(tl, PACE.opening)
         break
@@ -217,7 +272,15 @@ export function extendTimeline(
         break
       }
       case 'move': {
-        const path = cellPath(e.from, e.to)
+        const occupied = (gone: boolean) => (x: number, y: number) => {
+          for (const [id, q] of tl.at)
+            if (id !== e.fighterId && tl.gone.has(id) === gone && q[0] === x && q[1] === y)
+              return true
+          return false
+        }
+        const alive = occupied(false)
+        const path = routePath(e.from, e.to, (x, y) => !inside(x, y) || alive(x, y), occupied(true))
+        tl.at.set(e.fighterId, e.to)
         const dist = [0]
         for (let k = 1; k < path.length; k++)
           dist.push(
@@ -257,6 +320,7 @@ export function extendTimeline(
       }
       case 'death': {
         // 不在出招里的死亡（流血之类）：原地倒下
+        tl.gone.add(e.fighterId)
         tl.deaths.set(e.fighterId, tl.cursor)
         tl.reveal.push(tl.cursor)
         tl.cursor += PACE.fall

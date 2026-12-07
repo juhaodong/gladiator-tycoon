@@ -680,3 +680,84 @@ export function vrmHurtPose(gear: VrmGear, a: number): VrmPose {
   const w = a < 0.06 ? a / 0.06 : a < 0.24 ? 1 : Math.max(0, 1 - (a - 0.24) / 0.5)
   return lerpPose(VRM_HERO[gear], recoilOf(gear), smooth(w))
 }
+
+// ══ 倒地（K1）：三段——跪下、侧倒、趴平 ══════════════════════════════════
+//
+// 姿势只管四肢和躯干；整个人往侧面倒、趴平的转动和位移由调用方按 vrmDownBody 摆，
+// 身体始终留在自己的格子上（躺平后人体中心在原点附近）。t 是倒下后的秒数。
+
+/** 跪下：双膝着地、脚背在后，上身往前塌，手垂在大腿边 */
+const KNEEL: VrmPose = {
+  hipsOffset: [0, -0.43, -0.04],
+  fk: {
+    hips: [0.1, 0, 0],
+    spine: [0.3, 0, 0],
+    chest: [0.15, 0, 0],
+    neck: [0.15, 0, 0],
+    head: [0.25, 0, 0.08],
+  },
+  leftFoot: { to: [0.15, 0.06, -0.5], pole: [0.15, 0, 1] },
+  rightFoot: { to: [-0.15, 0.06, -0.5], pole: [-0.15, 0, 1] },
+  leftHand: { to: [0.3, 0.42, 0.18], pole: [1, -0.2, -0.4] },
+  rightHand: { to: [-0.3, 0.42, 0.18], pole: [-1, -0.2, -0.4] },
+  leftGrip: 0.4,
+  rightGrip: 0.4,
+}
+/** 趴平（在身体自己的坐标里是直立）：腿伸直并拢，手贴着身体两侧稍往后，脸侧向一边 */
+const PRONE: VrmPose = {
+  hipsOffset: [0, 0, 0],
+  fk: {
+    spine: [-0.05, 0, 0],
+    neck: [0, 0.5, 0],
+    head: [-0.1, 0.6, 0],
+  },
+  leftFoot: { to: [0.13, 0.06, -0.06], pole: [0.1, 0.5, 1] },
+  rightFoot: { to: [-0.13, 0.06, -0.06], pole: [-0.1, 0.5, 1] },
+  leftHand: { to: [0.34, 0.86, -0.08], pole: [0.6, 0.5, -1] },
+  rightHand: { to: [-0.34, 0.86, -0.08], pole: [-0.6, 0.5, -1] },
+  leftGrip: 0.2,
+  rightGrip: 0.2,
+}
+
+/** 三段的时刻（秒）：跪下到 0.35，侧倒到 0.7，趴平到 1.1 */
+export const DOWN_T = { kneel: 0.35, side: 0.7, flat: 1.1 }
+
+export function vrmDownPose(gear: VrmGear, t: number): VrmPose {
+  const k = smooth(Math.min(1, Math.max(0, t / DOWN_T.kneel)))
+  if (t < DOWN_T.side) return lerpPose(VRM_HERO[gear], KNEEL, k)
+  const f = smooth(Math.min(1, (t - DOWN_T.side) / (DOWN_T.flat - DOWN_T.side)))
+  return lerpPose(KNEEL, PRONE, f)
+}
+
+const QA = new THREE.Quaternion()
+const QB = new THREE.Quaternion()
+const QC = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2 - 0.04, 0, 0.12))
+QB.setFromEuler(new THREE.Euler(0.25, 0, 1.15))
+/**
+ * 整个人的转动和位移（人自己的坐标，面朝 +Z）：跪着时不动；侧倒 = 绕脚边往右侧倒到 ~66°；
+ * 趴平 = 转成脸朝下，同时往后挪半个身长，让躺平的身体中心回到原点。
+ * height：这个底模的身高（米）。
+ */
+export function vrmDownBody(
+  t: number,
+  height: number,
+  out: { q: THREE.Quaternion; p: THREE.Vector3 },
+) {
+  if (t < DOWN_T.kneel) {
+    out.q.identity()
+    out.p.set(0, 0, 0)
+    return out
+  }
+  if (t < DOWN_T.side) {
+    // 往侧面倒：加速（像被重力拽下去）
+    const u = (t - DOWN_T.kneel) / (DOWN_T.side - DOWN_T.kneel)
+    out.q.copy(QA).slerp(QB, u * u)
+    out.p.set(0, 0, 0)
+    return out
+  }
+  const u = smooth(Math.min(1, (t - DOWN_T.side) / (DOWN_T.flat - DOWN_T.side)))
+  out.q.copy(QB).slerp(QC, u)
+  // 趴平后：身体从 z = -h/2 躺到 z = +h/2；离地一点免得插进沙里
+  out.p.set(0, 0.1 * u, (-height / 2) * u)
+  return out
+}

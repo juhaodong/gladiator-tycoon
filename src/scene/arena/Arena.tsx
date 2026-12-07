@@ -1009,11 +1009,17 @@ function nearSoftSand(map: THREE.Texture) {
  * 镜头在遮阳布上方、而且在开口外面（手机俯视机位）时，遮阳布挡在镜头和场地之间：
  * 只停掉颜色写入，阴影照投。模块函数：lint 不让在组件里改 memo 出来的对象。
  */
-function velariumVisible(mats: THREE.Material[], cam: THREE.Vector3, inner: number, y: number) {
+function velariumVisible(
+  mats: THREE.Material[],
+  cam: THREE.Vector3,
+  inner: number,
+  y: number,
+  fromAbove: boolean,
+) {
   const k =
     Math.pow(Math.abs(cam.x) / (RX + inner), N_EXP) +
     Math.pow(Math.abs(cam.z) / (RZ + inner), N_EXP)
-  const show = !(k > 1 && cam.y > y)
+  const show = !((k > 1 || !fromAbove) && cam.y > y)
   for (const m of mats) {
     if (m.colorWrite === show) continue
     m.colorWrite = show
@@ -1023,8 +1029,10 @@ function velariumVisible(mats: THREE.Material[], cam: THREE.Vector3, inner: numb
 
 // ── 整个竞技场 ─────────────────────────────────────────────────────────
 
-function VelariumGuard({ mats }: { mats: THREE.Material[] }) {
-  useFrame(({ camera }) => velariumVisible(mats, camera.position, WALL_IN + 0.4, BACK_H + 1.4))
+function VelariumGuard({ mats, fromAbove }: { mats: THREE.Material[]; fromAbove: boolean }) {
+  useFrame(({ camera }) =>
+    velariumVisible(mats, camera.position, WALL_IN + 0.4, BACK_H + 1.4, fromAbove),
+  )
   return null
 }
 
@@ -1037,9 +1045,20 @@ export interface ArenaProps {
   time?: () => number
   /** 格子在不在可站区域（domain/combat/shape.ts 的 insideArena，从上层传进来） */
   inside: (x: number, y: number) => boolean
+  /**
+   * 镜头高过遮阳布时还画不画它（默认画，开口外才藏）。战斗里传 false：
+   * 俯瞰全景时遮阳布的条纹会铺满画面下半截（战报区）。
+   */
+  velariumFromAbove?: boolean
 }
 
-export function Arena({ grid = false, mood = 0.3, time, inside }: ArenaProps) {
+export function Arena({
+  grid = false,
+  mood = 0.3,
+  time,
+  inside,
+  velariumFromAbove = true,
+}: ArenaProps) {
   const built = useMemo(() => {
     const stone = stoneTex()
     const ink = outlineMat(INK, 1.4)
@@ -1332,7 +1351,10 @@ export function Arena({ grid = false, mood = 0.3, time, inside }: ArenaProps) {
         </group>
       ))}
       {/* 遮阳布 + 桅杆 */}
-      <VelariumGuard mats={[velarium.creamMat, velarium.blueMat, velarium.redMat]} />
+      <VelariumGuard
+        mats={[velarium.creamMat, velarium.blueMat, velarium.redMat, velarium.mastMat]}
+        fromAbove={velariumFromAbove}
+      />
       <mesh geometry={velarium.cream} material={velarium.creamMat} castShadow receiveShadow />
       <mesh geometry={velarium.blue} material={velarium.blueMat} castShadow receiveShadow />
       <mesh geometry={velarium.red} material={velarium.redMat} castShadow receiveShadow />
