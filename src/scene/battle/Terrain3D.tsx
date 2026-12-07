@@ -4,7 +4,8 @@
  */
 
 import { MToonMaterial } from '@pixiv/three-vrm'
-import { useMemo } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { useMemo, useRef } from 'react'
 import * as THREE from 'three'
 
 import type { TerrainCell } from '../../models/Battle'
@@ -22,10 +23,19 @@ function toon(base: string, shade: string) {
 export function Terrain3D({
   cells,
   toWorld,
+  pillarOff,
 }: {
   cells: readonly TerrainCell[]
   toWorld: (x: number, y: number) => [number, number]
+  /** 第 i 根立柱这一帧不画（交锋画面里挡在前景的）；下标按 cells 里立柱出现的顺序 */
+  pillarOff?: readonly boolean[]
 }) {
+  const pillars = useRef<(THREE.Group | null)[]>([])
+  useFrame(() => {
+    pillars.current.forEach((g, i) => {
+      if (g) g.visible = !pillarOff?.[i]
+    })
+  })
   const mats = useMemo(
     () => ({
       stone: toon('#E9DCC6', '#A892A6'),
@@ -63,18 +73,27 @@ export function Terrain3D({
     }),
     [],
   )
+  let nth = 0
   return (
     <>
       {cells.map((c, i) => {
         const [x, z] = toWorld(c.pos[0], c.pos[1])
-        if (c.kind === 'pillar')
+        if (c.kind === 'pillar') {
+          const k = nth++
           return (
-            <group key={i} position={[x, 0, z]}>
+            <group
+              key={i}
+              position={[x, 0, z]}
+              ref={(g) => {
+                pillars.current[k] = g
+              }}
+            >
               <mesh geometry={geo.base} material={mats.cap} castShadow receiveShadow />
               <mesh geometry={geo.shaft} material={mats.stone} castShadow receiveShadow />
               <mesh geometry={geo.capital} material={mats.cap} castShadow />
             </group>
           )
+        }
         if (c.kind === 'platform')
           return (
             <group key={i} position={[x, 0, z]}>

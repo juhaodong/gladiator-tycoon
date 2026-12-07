@@ -101,6 +101,8 @@ export interface VrmFxProps {
   push?: boolean
   /** 远程招式命中时镜头会切到目标 */
   cut?: boolean
+  /** 这一下当远程演（近战斗士换上的投枪 / 弓） */
+  asRanged?: () => boolean
 }
 
 export function VrmAttackFx({
@@ -114,6 +116,7 @@ export function VrmAttackFx({
   impact,
   push = impact,
   cut,
+  asRanged,
 }: VrmFxProps) {
   const teamCol = useMemo(() => new THREE.Color(team), [team])
   const ribbon = useMemo(() => {
@@ -190,7 +193,7 @@ export function VrmAttackFx({
     const at = getT()
     const acting = at !== null && at >= 0 && at <= 1
     const tSec = (at ?? 0) * spec.dur
-    const ranged = spec.kind === 'throw' || spec.kind === 'shoot'
+    const ranged = spec.kind === 'throw' || spec.kind === 'shoot' || !!asRanged?.()
     const h: Sample[] = []
     hist.current = h
     let probed = false
