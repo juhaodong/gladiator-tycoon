@@ -259,6 +259,45 @@ export interface VrmFighterProps {
   motion?: () => { speed: number; phase: number }
   /** 接管时钟（秒）：混合和呼吸用它算，逐帧截图时才连得上 */
   time?: () => number
+  /**
+   * 战斗里的焦点：glow 0..1 = 轮到他（光圈变亮、一张一缩地跳），dim 0..1 = 不是焦点的人压暗多少。
+   * 每帧读。
+   */
+  spot?: () => { glow: number; dim: number }
+}
+
+/** 这个人身上的材质：复制一份自己的（装备材质是各人共用的缓存），记下原色好压暗 */
+interface OwnMat {
+  m: THREE.Material & { color?: THREE.Color; shadeColorFactor?: THREE.Color }
+  lit?: THREE.Color
+  shade?: THREE.Color
+}
+function ownMaterials(root: THREE.Object3D, key: string): OwnMat[] {
+  const out: OwnMat[] = []
+  const done = new Map<THREE.Material, THREE.Material>()
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh || mesh.userData.halo) return
+    const one = (m: THREE.Material) => {
+      let c = done.get(m)
+      if (!c) {
+        c = m.userData.owner === key ? m : m.clone()
+        c.userData.owner = key
+        done.set(m, c)
+        const cm = c as OwnMat['m']
+        out.push({ m: cm, lit: cm.color?.clone(), shade: cm.shadeColorFactor?.clone() })
+      }
+      return c
+    }
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(one) : one(mesh.material)
+  })
+  return out
+}
+function dimMaterials(list: OwnMat[], dim: number) {
+  for (const o of list) {
+    if (o.lit && o.m.color) o.m.color.copy(o.lit).multiplyScalar(1 - dim)
+    if (o.shade && o.m.shadeColorFactor) o.m.shadeColorFactor.copy(o.shade).multiplyScalar(1 - dim)
+  }
 }
 
 /** 每人不同的呼吸相位 */
@@ -358,14 +397,26 @@ const HALO_GEO = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
 const GREY = new THREE.Color('#8C8C8C')
 const WHITE = new THREE.Color('#FFFFFF')
 /** 每帧改光圈颜色（模块函数：lint 不让在组件里改 memo 出来的对象） */
-function paintHalo(m: THREE.MeshBasicMaterial, team: THREE.Color, flash: number, down: boolean) {
+function paintHalo(
+  m: THREE.MeshBasicMaterial,
+  team: THREE.Color,
+  flash: number,
+  down: boolean,
+  glow = 0,
+  dim = 0,
+) {
   if (down) {
     m.color.copy(GREY)
     m.opacity = 0.35
     return
   }
-  m.color.copy(team).lerp(WHITE, flash)
-  m.opacity = 0.6 + flash * 0.35
+  m.color.copy(team).lerp(WHITE, Math.max(flash, glow * 0.35))
+  m.opacity = Math.min(1, (0.6 + flash * 0.35 + glow * 0.4) * (1 - dim * 1.5))
+}
+/** 光圈大小：轮到的人一张一缩（每秒约 1.6 次） */
+function haloScale(mesh: THREE.Mesh | null, base: number, glow: number, now: number) {
+  if (!mesh) return
+  mesh.scale.setScalar(base * (1 + glow * (0.12 + 0.08 * Math.sin(now * 10))))
 }
 
 export function VrmFighter({
@@ -383,12 +434,15 @@ export function VrmFighter({
   fluid = false,
   motion,
   time: timeFn,
+  spot,
 }: VrmFighterProps) {
   const [vrm, setVrm] = useState<VRM | null>(null)
   const [kit, setKit] = useState<VrmKit | null>(null)
   const tRef = useRef<number | null>(null)
   const mixRef = useRef<VrmPose | null>(null)
   const lastT = useRef<number | null>(null)
+  const haloRef = useRef<THREE.Mesh>(null)
+  const mats = useRef<{ list: OwnMat[]; dim: number } | null>(null)
   const phase = useMemo(() => seedOf(instance ?? gear), [instance, gear])
   const haloMat = useMemo(
     () =>
@@ -500,7 +554,19 @@ export function VrmFighter({
       // 受击：光圈白闪一下（0.2 秒内褪回）
       if (a < 0.2) flash = 1 - a / 0.2
     }
-    if (halo) paintHalo(haloMat, teamColor, flash, down)
+    const sp = spot?.()
+    if (halo) paintHalo(haloMat, teamColor, flash, down, sp?.glow, sp?.dim)
+    const base = url.includes('Male') ? 0.95 : 0.8
+    if (halo) haloScale(haloRef.current, base, sp?.glow ?? 0, timeFn ? timeFn() : clock.elapsedTime)
+    if (spot) {
+      // 第一次用到时才复制材质（工坊不用 spot，不多占）
+      mats.current ??= { list: ownMaterials(vrm.scene, instance ?? gear), dim: 0 }
+      const d = Math.round((sp?.dim ?? 0) * 50) / 50
+      if (d !== mats.current.dim) {
+        mats.current.dim = d
+        dimMaterials(mats.current.list, d)
+      }
+    }
     if (fluid) {
       const now = timeFn ? timeFn() : clock.elapsedTime
       const fdt = timeFn ? Math.max(0, Math.min(0.1, now - (lastT.current ?? now))) : dt
@@ -530,6 +596,8 @@ export function VrmFighter({
         <primitive object={vrm.scene} />
         {halo && (
           <mesh
+            ref={haloRef}
+            userData={{ halo: true }}
             geometry={HALO_GEO}
             material={haloMat}
             position-y={0.015}

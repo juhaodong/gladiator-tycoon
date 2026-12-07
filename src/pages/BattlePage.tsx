@@ -87,6 +87,8 @@ export function BattlePage() {
   const session = useCombatSession({
     events,
     initialFighters: battle ? initialFighters : EMPTY_FIGHTERS,
+    // 3D 画面按动作时长揭晓事件（一次演一件事），战报跟着画面走
+    external: renderer === '3d',
   })
 
   const narrationActors = useMemo(() => {
@@ -201,13 +203,13 @@ export function BattlePage() {
   const blue = session.fighters.filter((f) => f.side === 'blue')
   const red = session.fighters.filter((f) => f.side === 'red')
   const inspected = session.fighters.find((f) => f.id === inspectId)
-  // 3D 沙场只要位置、阵营、主武器流派、死活
+  // 3D 沙场只要阵营、主武器流派、名牌（位置和死活它自己从事件里排）
   const fighters3d = session.fighters.map((f) => ({
     id: f.id,
     side: f.side,
     weapon: WEAPONS.find((w) => w.name === f.weaponName)?.type ?? ('BareHand' as const),
-    pos: f.pos,
-    alive: f.alive,
+    name: i18n.givenName(f.name),
+    maxHp: f.maxHp,
   }))
 
   // 场地尺寸从 battle-begin 事件读 —— 它随竞技场等级变
@@ -223,7 +225,11 @@ export function BattlePage() {
           <Suspense fallback={null}>
             <Battle3D
               fighters={fighters3d}
-              events={session.visibleEvents}
+              events={events}
+              index={session.currentIndex}
+              onIndex={session.seek}
+              playing={session.playing}
+              speed={session.speed}
               width={gridW}
               height={gridH}
               mood={currentMood}

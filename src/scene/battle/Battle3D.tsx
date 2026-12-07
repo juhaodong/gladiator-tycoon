@@ -1,41 +1,68 @@
-// 第 3 阶段：3D 战场。战斗页的沙场换成二次元底模 + 代码装备 + J 轮竞技场。
+// 第 3 阶段：3D 战场（K0 起按「一次只演一件事」重排）。
 //
-// 只做表现：读回放已经播到的事件和每个人的当前格子，把它们演成动作——
-//   移动   位置补间（0.35 秒 ease-out），边走边转身
-//   出手   attack-attempt：镜头先推到攻防两人，出手前 0.15 秒推到位，再出招（刀光、冲击帧、拟声字）
-//   受击   damage：在这一招的命中时刻后仰、光圈白闪
-//   倒下   death：往后倒在沙上，光圈变灰
-// 镜头：平时框住所有活着的人（竖屏放在画面上方 60%，下面留给战报），出招时推近两人，收招后拉回。
+// 事件不再按固定节拍一条条冒出来，而是先排进时间表（timeline.ts）：
+//   轮到谁 → 他的光圈亮起、一张一缩，其余的人压暗，镜头转过去
+//   → 走：先转身，再沿路径一格一格走（每秒约 3 格，斜走也沿格子）
+//   → 打：镜头推近两人，出手前 0.3 秒地上拉一条阵营色指示线，蓄力 / 出手 / 命中（对手后仰、滑退半步）
+//   → 收招停一下 → 下一个人
+// 战报、血条跟着时间表揭晓（onIndex 告诉上层播到第几条）；倍速只压缩间隔，不压缩动作。
 //
-// 不碰 store / services；战斗规则、格子、回放节奏都在上层。
+// 镜头：俯角从 40° 起试，镜头要在沙地开口正上方、高过墙头；竖屏还要求下半屏是沙地（留给战报），
+// 试不出来才抬高俯角。每个动作都框住这件事有关的人：走路框住起点、终点和要打的人，出招框住攻防两人，
+// 远程招式先框住出手的人、命中时切到目标。
+//
+// 不碰 store / services；战斗规则、格子都在上层。
 
-import { useFrame } from '@react-three/fiber'
-import { useMemo, useRef } from 'react'
+import { Html } from '@react-three/drei'
+import { useFrame, useThree } from '@react-three/fiber'
+import { useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 
 import type { WeaponType } from '../../data/weapons'
-import type { BattleEvent, Pos } from '../../models/Battle'
+import type { BattleEvent } from '../../models/Battle'
 import type { Quality } from '../../store/graphics'
 import { Arena } from '../arena/Arena'
-import { ArenaFit, type FitWindow } from '../arena/ArenaFit'
-import { clearShot, TEAM_BLUE, TEAM_RED } from '../arena/layout'
+import { type FitWindow, solve } from '../arena/fit'
+import { clearShot, onSand, overSand, TEAM_BLUE, TEAM_RED } from '../arena/layout'
 import { gearOf } from '../fighter/kit'
 import { SceneCanvas } from '../SceneCanvas'
-import { VRM_ATTACK, type VrmGear } from '../vrm/pose'
+import { type VrmGear } from '../vrm/pose'
 import { VrmFighter } from '../vrm/VrmFighter'
+import {
+  advance,
+  attackAt,
+  emptyTimeline,
+  extendTimeline,
+  hpAt,
+  moveAt,
+  PACE,
+  placeAt,
+  revealedAt,
+  type Timeline,
+  timeOfIndex,
+  turnAt,
+} from './timeline'
 
 export interface Battle3DFighter {
   id: string
   side: 'blue' | 'red'
   weapon: WeaponType
-  pos: Pos
-  alive: boolean
+  /** 头顶名牌（只在轮到他、或他是被打的那个时显示） */
+  name?: string
+  maxHp?: number
 }
 
 interface Props {
   fighters: readonly Battle3DFighter[]
-  /** 已播到的事件 */
+  /** 目前已知的全部事件（直播时还在往后长） */
   events: readonly BattleEvent[]
+  /** 上层的播放进度（第几条已揭晓）：跳到结尾、重看时用它把画面拨过去 */
+  index: number
+  /** 画面演到哪，就把揭晓到第几条报上去 */
+  onIndex: (n: number) => void
+  playing: boolean
+  /** 倍速：只压缩间隔 */
+  speed: number
   width: number
   height: number
   /** 看台情绪 0-100 */
@@ -43,7 +70,7 @@ interface Props {
   quality: Quality
   /** 格子在不在可站区域（domain/combat/shape.ts 的 insideArena，上层传进来） */
   inside: (x: number, y: number) => boolean
-  /** 竖屏：镜头从蓝方身后看，全景放在画面上方 60% */
+  /** 竖屏：下半屏留给战报 */
   portrait: boolean
   /** 接管时钟（秒）：截图脚本逐帧拍 GIF 用；不给就用渲染时钟 */
   clock?: () => number
@@ -56,188 +83,165 @@ const MALE: VrmGear[] = ['murmillo', 'barbarian', 'hoplo', 'pugil']
 const vrmUrl = (gear: VrmGear) =>
   `${import.meta.env.BASE_URL}models/${MALE.includes(gear) ? 'HairSample_Male' : 'AvatarSample_E'}.vrm`
 
-/** 每个人的演出状态（只活在这里，不进 store） */
+const LONG_AGO = -1e5
+
+/** 每人这一帧的演出状态（从时间表采样，只有朝向是平滑出来的） */
 interface Anim {
   x: number
   z: number
-  fromX: number
-  fromZ: number
-  toX: number
-  toZ: number
-  moveAt: number
   face: number
-  /** 出招开始 / 受击 / 倒下的时刻（clock 秒）；很久以前 = 没有 */
   attackAt: number
-  attackEnd: number
-  attackTarget?: string
   hurtAt: number
   dieAt: number
-  /** 走动：平滑后的速度 0..1、步伐相位 */
   speed: number
   phase: number
+  glow: number
+  dim: number
+  hp?: number
+  /** 头顶名牌的显示程度 0..1 */
+  tag: number
 }
-const LONG_AGO = -1e5
-const MOVE_T = 0.42
-/** 镜头推近用的时间、到位后离出手还剩多少 */
-const PUSH_T = 0.35
-const PUSH_LEAD = 0.15
-const HOLD_AFTER = 0.3
-const PULL_T = 0.45
+
+interface Stage {
+  tl: Timeline
+  /** 节目时间（秒） */
+  T: number
+  /** 上一帧的真实时钟 */
+  wall: number | null
+  dt: number
+  anims: Map<string, Anim>
+  /** 最近报上去的进度：上层回传的 index 如果是其中之一就不算「跳转」 */
+  reported: number[]
+  lastProp: number
+  clock?: () => number
+  /** 格子坐标 → 世界 (x, z) */
+  toWorld: (x: number, y: number) => [number, number]
+}
 
 const ease = (x: number) => {
   const t = Math.min(1, Math.max(0, x))
   return t * t * (3 - 2 * t)
 }
 
-/** 全景窗口：竖屏放上方 60%（下面是战报）；横屏让开顶上两排状态条 */
-const WIDE_PORTRAIT: FitWindow = { x: [0.1, 0.9], y: [0.1, 0.6] }
-const WIDE_LANDSCAPE: FitWindow = { x: [0.08, 0.92], y: [0.2, 0.92] }
-/** 特写：两人占满上方 60% 区域的宽 */
-const DUEL_PORTRAIT: FitWindow = { x: [0.06, 0.94], y: [0.1, 0.6] }
-const DUEL_LANDSCAPE: FitWindow = { x: [0.25, 0.75], y: [0.2, 0.92] }
+// ── 播放 ─────────────────────────────────────────────────────────────
 
-/** 俯角从 40° 往上试到 85°：人站得开、镜头退得远时自动更俯视，免得退到看台后面 */
-const PITCHES = [40, 45, 50, 55, 60, 65, 70, 75, 80, 85].map((d) => (d * Math.PI) / 180)
-
-/** 旁人 (ox, oz) 是不是挡在镜头和 (tx, tz) 这个人的胸口之间（离视线 0.5 米以内） */
-function inLine(cam: THREE.Vector3, tx: number, tz: number, ox: number, oz: number) {
-  const t = new THREE.Vector3(tx, 1.2, tz)
-  const o = new THREE.Vector3(ox, 1.0, oz)
-  const seg = t.clone().sub(cam)
-  const k = o.clone().sub(cam).dot(seg) / seg.lengthSq()
-  if (k <= 0 || k >= 0.92) return false
-  return cam.clone().addScaledVector(seg, k).distanceTo(o) < 0.5
-}
-
-function boxAt(x: number, z: number) {
-  return new THREE.Box3(
-    new THREE.Vector3(x - 0.7, 0, z - 0.7),
-    new THREE.Vector3(x + 0.7, 2, z + 0.7),
-  )
-}
-
-/** 镜头和演出共用的一块可变状态（模块级函数改它，绕开 React 的不可变检查） */
-interface Stage {
-  anims: Map<string, Anim>
-  seen: number
-  /** 当前特写：攻防两人和时间窗 */
-  focus?: { a: string; b: string; full: number; release: number }
-  /** 每个受击者：最近一招的命中时刻 */
-  hitAt: Map<string, number>
-  /** 这一帧的时钟和帧间隔（秒；截图脚本可以接管时钟） */
-  now: number
-  dt: number
-  clock?: () => number
-}
-
-function newAnim(x: number, z: number, face: number): Anim {
-  return {
-    x,
-    z,
-    fromX: x,
-    fromZ: z,
-    toX: x,
-    toZ: z,
-    moveAt: LONG_AGO,
-    face,
-    attackAt: LONG_AGO,
-    attackEnd: LONG_AGO,
-    hurtAt: LONG_AGO,
-    dieAt: LONG_AGO,
-    speed: 0,
-    phase: 0,
-  }
-}
-
-/** 新播到的事件 → 演出时刻 */
-function consume(
+function play(
   st: Stage,
-  events: readonly BattleEvent[],
-  gearOfId: Map<string, VrmGear>,
-  now: number,
+  wallNow: number,
+  index: number,
+  playing: boolean,
+  speed: number,
+  onIndex: (n: number) => void,
 ) {
-  if (events.length < st.seen) {
-    // 回放被重置（重看）：清掉所有演出
-    st.seen = 0
-    st.focus = undefined
-    st.hitAt.clear()
-    for (const a of st.anims.values()) {
-      a.attackAt = a.attackEnd = a.hurtAt = a.dieAt = LONG_AGO
+  // 接管时钟（截图）时允许一帧跳很远：时间表本身可以随便采样
+  const cap = st.clock ? 1e4 : 0.1
+  const dt = st.wall === null ? 0 : Math.max(0, Math.min(cap, wallNow - st.wall))
+  st.wall = wallNow
+  st.dt = dt
+  // 上层自己拨了进度（跳到结尾 / 重看）：画面跟过去
+  if (index !== st.lastProp) {
+    st.lastProp = index
+    if (!st.reported.includes(index)) {
+      st.T = timeOfIndex(st.tl, index)
+      st.reported = [index]
     }
   }
-  for (let i = st.seen; i < events.length; i++) {
-    const e = events[i]
-    if (e.type === 'attack-attempt') {
-      const a = st.anims.get(e.attackerId)
-      const gear = gearOfId.get(e.attackerId)
-      if (!a || !gear) continue
-      const spec = VRM_ATTACK[gear]
-      // 镜头先推（PUSH_T），推到位后 PUSH_LEAD 秒正好出手
-      const strike = spec.strikeFrom * spec.dur
-      const start = now + Math.max(0, PUSH_T + PUSH_LEAD - strike)
-      a.attackAt = start
-      a.attackEnd = start + spec.dur
-      a.attackTarget = e.targetId
-      st.hitAt.set(e.targetId, start + spec.hit * spec.dur)
-      st.focus = {
-        a: e.attackerId,
-        b: e.targetId,
-        full: start + strike - PUSH_LEAD,
-        release: start + spec.dur + HOLD_AFTER,
-      }
-    } else if (e.type === 'damage') {
-      const t = st.anims.get(e.targetId)
-      if (t) t.hurtAt = Math.max(now, st.hitAt.get(e.targetId) ?? now)
-    } else if (e.type === 'death') {
-      const t = st.anims.get(e.fighterId)
-      if (t) t.dieAt = Math.max(now, (st.hitAt.get(e.fighterId) ?? now) + 0.25)
-    }
+  if (playing) st.T = advance(st.tl, st.T, dt, Math.max(0.1, speed), st.tl.end)
+  const n = Math.max(revealedAt(st.tl, st.T), st.reported[st.reported.length - 1] ?? 0)
+  if (n !== st.reported[st.reported.length - 1]) {
+    st.reported = [...st.reported.slice(-7), n]
+    onIndex(n)
   }
-  st.seen = events.length
 }
 
-/** 每帧：位置补间、朝向 */
-function step(
+/** 受击滑退：0.12 秒滑出 0.3 米，再 0.5 秒滑回（倒下的不回） */
+function knock(t: number, dead: boolean) {
+  if (t < 0 || t > 0.62) return dead && t > 0 ? 0.3 : 0
+  if (t < 0.12) return 0.3 * Math.sin((t / 0.12) * (Math.PI / 2))
+  return dead ? 0.3 : 0.3 * (1 - ease((t - 0.12) / 0.5))
+}
+
+function sample(
   st: Stage,
   fighters: readonly Battle3DFighter[],
-  toWorld: (p: Pos) => [number, number],
-  now: number,
-  dt: number,
+  toWorld: (x: number, y: number) => [number, number],
 ) {
+  const { tl, T, dt } = st
+  const turn = turnAt(tl, T)
+  const att = attackAt(tl, T)
+  const actor = att?.id ?? turn?.actor
+  const target = att?.target
   for (const f of fighters) {
-    const [tx, tz] = toWorld(f.pos)
     let a = st.anims.get(f.id)
+    const p = placeAt(tl, f.id, T)
+    let [x, z] = toWorld(p.x, p.y)
     if (!a) {
-      a = newAnim(tx, tz, f.side === 'blue' ? Math.PI / 2 : -Math.PI / 2)
+      a = {
+        x,
+        z,
+        face: f.side === 'blue' ? Math.PI / 2 : -Math.PI / 2,
+        attackAt: LONG_AGO,
+        hurtAt: LONG_AGO,
+        dieAt: LONG_AGO,
+        speed: 0,
+        phase: 0,
+        glow: 0,
+        dim: 0,
+        tag: 0,
+      }
       st.anims.set(f.id, a)
     }
-    if (tx !== a.toX || tz !== a.toZ) {
-      a.fromX = a.x
-      a.fromZ = a.z
-      a.toX = tx
-      a.toZ = tz
-      a.moveAt = now
+    const dieAt = tl.deaths.get(f.id)
+    a.dieAt = dieAt !== undefined && dieAt <= T ? dieAt : LONG_AGO
+    // 出招：最近一招（还没开始的不算——时间为负，VrmFighter 自己会跳过）
+    a.attackAt = LONG_AGO
+    let myAttack: (typeof tl.attacks)[number] | undefined
+    for (let i = tl.attacks.length - 1; i >= 0; i--) {
+      const k = tl.attacks[i]
+      if (k.id === f.id && k.push <= T) {
+        a.attackAt = k.t0
+        myAttack = k
+        break
+      }
     }
-    // 位置：一步一格用 ease-in-out（起步有加速、落脚有减速，不再像滑过去）
-    const k = ease((now - a.moveAt) / MOVE_T)
-    const px = a.x
-    const pz = a.z
-    a.x = a.fromX + (a.toX - a.fromX) * k
-    a.z = a.fromZ + (a.toZ - a.fromZ) * k
-    const d = Math.hypot(a.x - px, a.z - pz)
-    // 步伐：一个完整步伐周期约 1.1 米；速度按 4 米/秒算满，平滑一下免得一顿一顿
-    a.phase += (d / 1.1) * Math.PI * 2
-    const sp = Math.min(1, d / Math.max(1e-3, dt) / 4)
-    a.speed += (sp - a.speed) * Math.min(1, dt * 12)
-    // 朝向：出招时对着目标；走动时对着去的方向；否则对着最近的活着的对手
+    // 受击：后仰 + 滑退半步（挡住的只后仰一点，不滑）
+    a.hurtAt = LONG_AGO
+    let by: string | undefined
+    for (const h of tl.hurts.get(f.id) ?? []) {
+      if (h.t > T) break
+      a.hurtAt = h.t
+      by = h.block ? undefined : h.by
+    }
+    if (by) {
+      const src = st.anims.get(by)
+      if (src) {
+        const d = Math.hypot(x - src.x, z - src.z) || 1
+        const k = knock(T - a.hurtAt, a.dieAt > 0)
+        x += ((x - src.x) / d) * k
+        z += ((z - src.z) / d) * k
+      }
+    }
+    a.x = x
+    a.z = z
+    // 步伐：走路时速度 1（起步 / 落脚各 0.12 秒渐变），相位按走过的距离
+    const mv = moveAt(tl, f.id, T)
+    const sp =
+      mv && T >= mv.walk ? Math.min(ease((T - mv.walk) / 0.12), ease((mv.t1 - T) / 0.12)) : 0
+    a.speed = sp
+    a.phase = (p.walked / 1.15) * Math.PI * 2
+    // 朝向
     let want: number | undefined
-    const target = a.attackTarget ? st.anims.get(a.attackTarget) : undefined
-    if (target && now < a.attackEnd + 0.2) want = Math.atan2(target.x - a.x, target.z - a.z)
-    else if (k < 1) want = Math.atan2(a.toX - a.fromX, a.toZ - a.fromZ)
-    else {
+    if (p.dir && (p.dir[0] || p.dir[1])) want = Math.atan2(p.dir[0], p.dir[1])
+    else if (myAttack && T <= myAttack.end + 0.3) {
+      const b = st.anims.get(myAttack.target)
+      if (b) want = Math.atan2(b.x - a.x, b.z - a.z)
+    } else if (by && T - a.hurtAt < 1) {
+      const b = st.anims.get(by)
+      if (b) want = Math.atan2(b.x - a.x, b.z - a.z)
+    } else {
       let best = Infinity
       for (const o of fighters) {
-        if (o.side === f.side || !o.alive) continue
+        if (o.side === f.side || (tl.deaths.get(o.id) ?? Infinity) <= T) continue
         const b = st.anims.get(o.id)
         if (!b) continue
         const d = Math.hypot(b.x - a.x, b.z - a.z)
@@ -249,39 +253,60 @@ function step(
     }
     if (want !== undefined && a.dieAt < 0) {
       const d = Math.atan2(Math.sin(want - a.face), Math.cos(want - a.face))
-      a.face += d * Math.min(1, dt * 10)
+      // 起步前那 0.15 秒要转到位
+      a.face += d * Math.min(1, dt * (mv ? 18 : 9))
     }
+    // 焦点：轮到的人亮、其余压暗 20%；没有人在行动（开场）时都不压
+    const on = f.id === actor
+    const hit = f.id === target
+    const gw = on ? 1 : 0
+    const dm = actor && !on && !hit ? 0.2 : 0
+    const k = Math.min(1, dt * 8)
+    a.glow += (gw - a.glow) * k
+    a.dim += (dm - a.dim) * k
+    a.tag = (on || hit) && a.dieAt < 0 ? 1 : 0
+    a.hp = hpAt(tl, f.id, T)
   }
 }
 
-function focusWeight(st: Stage, now: number) {
-  const f = st.focus
-  if (!f) return 0
-  if (now < f.release) return ease((now - (f.full - PUSH_T)) / PUSH_T)
-  return 1 - ease((now - f.release) / PULL_T)
-}
-
-/** 第一个子节点：先吃事件、算位置，后面的人和镜头读这一帧的结果 */
-function Director({
+function Player({
   stage,
   fighters,
   events,
+  index,
+  onIndex,
+  playing,
+  speed,
   gearOfId,
   toWorld,
 }: {
   stage: Stage
   fighters: readonly Battle3DFighter[]
   events: readonly BattleEvent[]
+  index: number
+  onIndex: (n: number) => void
+  playing: boolean
+  speed: number
   gearOfId: Map<string, VrmGear>
-  toWorld: (p: Pos) => [number, number]
+  toWorld: (x: number, y: number) => [number, number]
 }) {
-  useFrame(() => {
-    const { now, dt } = stage
-    consume(stage, events, gearOfId, now)
-    step(stage, fighters, toWorld, now, dt)
+  useFrame(({ clock }) => {
+    if (events.length < stage.tl.count) resetStage(stage)
+    extendTimeline(stage.tl, events, (id) => gearOfId.get(id) ?? 'pugil')
+    if (stage.clock) (window as { __tl?: Timeline }).__tl = stage.tl
+    play(stage, stage.clock ? stage.clock() : clock.elapsedTime, index, playing, speed, onIndex)
+    sample(stage, fighters, toWorld)
   })
   return null
 }
+function resetStage(st: Stage) {
+  st.tl = emptyTimeline()
+  st.T = 0
+  st.reported = [0]
+  st.anims.clear()
+}
+
+// ── 人 ───────────────────────────────────────────────────────────────
 
 /**
  * 倒下的角度（弧度）：先膝软下沉、身体晃一下（0~0.18 秒），然后像被重力拽着加速往后倒，
@@ -293,12 +318,10 @@ function fallAngle(t: number) {
   if (t < 0.18) return -0.08 * Math.sin((t / 0.18) * Math.PI)
   const u = (t - 0.18) / 0.42
   if (u < 1) return FLAT * u * u
-  // 砸地后的回弹：0.25 秒内弹起约 12° 再落下
   const b = (t - 0.6) / 0.25
   return b < 1 ? FLAT - 0.2 * Math.sin(b * Math.PI) * (1 - b * 0.5) : FLAT
 }
 
-/** 摆一个人：位置、朝向、倒下 */
 function placeFighter(g: THREE.Group, fall: THREE.Group, a: Anim, now: number) {
   g.position.set(a.x, 0, a.z)
   g.rotation.y = a.face
@@ -310,11 +333,17 @@ function placeFighter(g: THREE.Group, fall: THREE.Group, a: Anim, now: number) {
   const t = now - a.dieAt
   const ang = fallAngle(t)
   fall.rotation.x = -ang
-  // 倒的时候身体顺势拧一点
   fall.rotation.z = Math.min(1, Math.max(0, t - 0.18) / 0.42) * 0.25
-  // 膝软：先往下沉 0.15 米；躺平后抬 0.12 米不插进沙里
   const sink = t < 0.18 ? -0.15 * Math.sin((t / 0.36) * Math.PI) : 0
   fall.position.y = sink + (ang / (Math.PI / 2)) * 0.12
+}
+
+/** 头顶名牌：名字 + 血条，直接改 DOM（不走 React 渲染） */
+function paintTag(el: HTMLDivElement | null, bar: HTMLDivElement | null, a: Anim, max?: number) {
+  if (!el) return
+  el.style.opacity = String(a.tag)
+  el.style.display = a.tag > 0.01 ? 'block' : 'none'
+  if (bar && max) bar.style.width = `${Math.max(0, Math.min(1, (a.hp ?? max) / max)) * 100}%`
 }
 
 function Fighter3D({
@@ -330,14 +359,14 @@ function Fighter3D({
 }) {
   const g = useRef<THREE.Group>(null)
   const fall = useRef<THREE.Group>(null)
-  const anim = () => stage.anims.get(f.id)
-  // 出招 / 受击：一次性的「循环」——周期很长，开始时刻存在 Anim 里
+  const tag = useRef<HTMLDivElement>(null)
+  const bar = useRef<HTMLDivElement>(null)
   const attack = useMemo(
     () => ({
       cycle: 1e6,
       impact: true,
       push: false,
-      time: () => stage.now - (stage.anims.get(f.id)?.attackAt ?? LONG_AGO),
+      time: () => stage.T - (stage.anims.get(f.id)?.attackAt ?? LONG_AGO),
     }),
     [stage, f.id],
   )
@@ -345,11 +374,11 @@ function Fighter3D({
     () => ({
       cycle: 1e6,
       at: 0,
-      time: () => stage.now - (stage.anims.get(f.id)?.hurtAt ?? LONG_AGO),
+      time: () => stage.T - (stage.anims.get(f.id)?.hurtAt ?? LONG_AGO),
     }),
     [stage, f.id],
   )
-  const now = useMemo(() => () => stage.now, [stage])
+  const now = useMemo(() => () => stage.T, [stage])
   const motion = useMemo(
     () => () => {
       const a = stage.anims.get(f.id)
@@ -357,10 +386,24 @@ function Fighter3D({
     },
     [stage, f.id],
   )
+  const spot = useMemo(
+    () => () => {
+      const a = stage.anims.get(f.id)
+      return { glow: a?.glow ?? 0, dim: a?.dim ?? 0 }
+    },
+    [stage, f.id],
+  )
+  // 死没死：变了才重渲染一次（光圈变灰要换属性）
+  const [dead, setDead] = useState(false)
   useFrame(() => {
-    const a = anim()
-    if (a && g.current && fall.current) placeFighter(g.current, fall.current, a, stage.now)
+    const a = stage.anims.get(f.id)
+    if (!a || !g.current || !fall.current) return
+    placeFighter(g.current, fall.current, a, stage.T)
+    paintTag(tag.current, bar.current, a, f.maxHp)
+    const d = a.dieAt > 0
+    if (d !== dead) setDead(d)
   })
+  const color = f.side === 'blue' ? TEAM_BLUE : TEAM_RED
   return (
     <group ref={g}>
       <group ref={fall}>
@@ -368,26 +411,384 @@ function Fighter3D({
           instance={f.id}
           gear={gear}
           url={vrmUrl(gear)}
-          team={f.side === 'blue' ? TEAM_BLUE : TEAM_RED}
+          team={color}
           attack={attack}
           hurt={hurt}
-          halo={f.alive}
+          halo
+          down={dead}
           fluid={fluid}
           motion={fluid ? motion : undefined}
           time={now}
+          spot={spot}
         />
       </group>
-      {!f.alive && (
-        <mesh rotation-x={-Math.PI / 2} position-y={0.012}>
-          <circleGeometry args={[0.42, 32]} />
-          <meshBasicMaterial color="#8C8C8C" transparent opacity={0.35} depthWrite={false} />
-        </mesh>
+      {f.name && (
+        <Html
+          position={[0, 2.35, 0]}
+          center
+          zIndexRange={[20, 0]}
+          style={{ pointerEvents: 'none' }}
+        >
+          <div
+            ref={tag}
+            style={{ display: 'none', minWidth: 72 }}
+            className="rounded bg-black/55 px-1.5 py-0.5 text-center text-[11px] leading-tight font-bold whitespace-nowrap text-white"
+          >
+            <div>{f.name}</div>
+            <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-sm bg-white/25">
+              <div ref={bar} className="h-full" style={{ width: '100%', background: color }} />
+            </div>
+          </div>
+        </Html>
       )}
     </group>
   )
 }
 
-function Camera({
+// ── 指示线 ───────────────────────────────────────────────────────────
+
+/** 指示线：杆（长 1，沿 +z，按距离拉长）+ 固定大小的箭头 */
+const SHAFT_GEO = new THREE.PlaneGeometry(0.09, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5)
+const HEAD_GEO = (() => {
+  const s = new THREE.Shape()
+  s.moveTo(-0.17, 0)
+  s.lineTo(0.17, 0)
+  s.lineTo(0, 0.32)
+  s.closePath()
+  return new THREE.ShapeGeometry(s).rotateX(Math.PI / 2)
+})()
+const HEAD_LEN = 0.32
+
+function paintArrow(
+  g: THREE.Group,
+  shaft: THREE.Mesh,
+  head: THREE.Mesh,
+  mat: THREE.MeshBasicMaterial,
+  st: Stage,
+  fighters: readonly Battle3DFighter[],
+) {
+  const att = attackAt(st.tl, st.T)
+  const show = att ? (st.T - (att.strike - PACE.aim)) / 0.08 : 0
+  const gone = att ? (st.T - (att.hit + 0.15)) / 0.15 : 1
+  const o = Math.min(1, Math.max(0, show)) * (1 - Math.min(1, Math.max(0, gone)))
+  g.visible = !!att && o > 0.01
+  if (!att || !g.visible) return
+  const a = st.anims.get(att.id)
+  const b = st.anims.get(att.target)
+  if (!a || !b) return
+  const side = fighters.find((f) => f.id === att.id)?.side
+  mat.color.set(side === 'blue' ? TEAM_BLUE : TEAM_RED)
+  mat.opacity = 0.85 * o
+  const dx = b.x - a.x
+  const dz = b.z - a.z
+  const d = Math.hypot(dx, dz) || 1
+  // 从脚下光圈外沿画到对手光圈外沿
+  const len = Math.max(HEAD_LEN + 0.05, d - 0.9)
+  g.position.set(a.x + (dx / d) * 0.45, 0.03, a.z + (dz / d) * 0.45)
+  g.rotation.y = Math.atan2(dx, dz)
+  shaft.scale.z = len - HEAD_LEN
+  head.position.z = len - HEAD_LEN
+}
+
+function AimLine({ stage, fighters }: { stage: Stage; fighters: readonly Battle3DFighter[] }) {
+  const g = useRef<THREE.Group>(null)
+  const shaft = useRef<THREE.Mesh>(null)
+  const head = useRef<THREE.Mesh>(null)
+  const mat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+      }),
+    [],
+  )
+  useFrame(() => {
+    if (g.current && shaft.current && head.current)
+      paintArrow(g.current, shaft.current, head.current, mat, stage, fighters)
+  })
+  return (
+    <group ref={g} visible={false}>
+      <mesh ref={shaft} geometry={SHAFT_GEO} material={mat} renderOrder={2} />
+      <mesh ref={head} geometry={HEAD_GEO} material={mat} renderOrder={2} />
+    </group>
+  )
+}
+
+// ── 镜头 ─────────────────────────────────────────────────────────────
+
+/** 全景（开场）、一个人的回合（走路）、攻防两人特写 */
+const WINDOWS: Record<'portrait' | 'landscape', Record<'wide' | 'turn' | 'duel', FitWindow>> = {
+  portrait: {
+    // 开场全景：这时还没有战报，可以用满屏
+    wide: { x: [0.04, 0.96], y: [0.06, 0.94] },
+    turn: { x: [0.06, 0.94], y: [0.12, 0.58] },
+    duel: { x: [0.08, 0.92], y: [0.12, 0.58] },
+  },
+  landscape: {
+    wide: { x: [0.08, 0.92], y: [0.2, 0.92] },
+    turn: { x: [0.2, 0.8], y: [0.2, 0.9] },
+    duel: { x: [0.25, 0.75], y: [0.2, 0.9] },
+  },
+}
+const PITCHES = [40, 44, 48, 52, 56, 60, 65, 70, 75, 80, 85].map((d) => (d * Math.PI) / 180)
+/** 方位角：从正后方往两边试到 ±80°（竖屏画面窄，两人前后站进纵深里比左右排开好框） */
+const AZ_TRY = [0, 15, -15, 30, -30, 45, -45, 60, -60, 80, -80].map((d) => (d * Math.PI) / 180)
+/** 贴着本方这边的墙时只能从对面看：再往后转到一整圈 */
+const AZ_ALL = [
+  ...AZ_TRY,
+  ...[100, -100, 120, -120, 140, -140, 160, -160, 180].map((d) => (d * Math.PI) / 180),
+]
+
+function boxAt(x: number, z: number) {
+  return new THREE.Box3(
+    new THREE.Vector3(x - 0.6, 0, z - 0.6),
+    new THREE.Vector3(x + 0.6, 2.1, z + 0.6),
+  )
+}
+
+function dirOf(az: number, pitch: number) {
+  return new THREE.Vector3(
+    Math.sin(az) * Math.cos(pitch),
+    Math.sin(pitch),
+    Math.cos(az) * Math.cos(pitch),
+  )
+}
+
+/** 旁人 o 是不是挡在镜头和 t 之间（离视线 0.5 米以内） */
+function inLine(cam: THREE.Vector3, t: THREE.Vector3, o: THREE.Vector3) {
+  const seg = t.clone().sub(cam)
+  const k = o.clone().sub(cam).dot(seg) / seg.lengthSq()
+  if (k <= 0 || k >= 0.9) return false
+  return cam.clone().addScaledVector(seg, k).distanceTo(o) < 0.5
+}
+
+const ray = new THREE.Raycaster()
+const GROUND = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+const hitP = new THREE.Vector3()
+/** 竖屏：下半屏（左下、正下、右下、左中、右中）看到的都是沙地 */
+function bottomClean(cam: THREE.PerspectiveCamera) {
+  for (const [x, y] of [
+    [-1, -1],
+    [0, -1],
+    [1, -1],
+    [-1, 0],
+    [1, 0],
+  ]) {
+    ray.setFromCamera(new THREE.Vector2(x, y), cam)
+    if (!ray.ray.intersectPlane(GROUND, hitP)) return false
+    if (!onSand(hitP.x, hitP.z, -0.2)) return false
+  }
+  return true
+}
+
+interface Shot {
+  key: string
+  boxes: THREE.Box3[]
+  win: 'wide' | 'turn' | 'duel'
+  /** 要看清的人（挡住他们的视线不算数） */
+  look: THREE.Vector3[]
+  others: THREE.Vector3[]
+  /** 硬切（远程命中切到目标） */
+  cut?: boolean
+}
+
+function shotOf(st: Stage, fighters: readonly Battle3DFighter[]): Shot {
+  const { tl, T } = st
+  const alive = (id: string) => (tl.deaths.get(id) ?? Infinity) > T - 0.8
+  const pos = (id: string) => {
+    const a = st.anims.get(id)
+    return a ? new THREE.Vector3(a.x, 1.1, a.z) : new THREE.Vector3()
+  }
+  const box = (id: string) => {
+    const a = st.anims.get(id)
+    return a ? [boxAt(a.x, a.z)] : []
+  }
+  const othersBut = (...ids: string[]) =>
+    fighters.filter((f) => !ids.includes(f.id) && alive(f.id)).map((f) => pos(f.id))
+  const att = attackAt(tl, T)
+  if (att) {
+    const a = st.anims.get(att.id)
+    const b = st.anims.get(att.target)
+    const far = a && b ? Math.hypot(a.x - b.x, a.z - b.z) > 4.5 : false
+    if (att.ranged && far) {
+      // 远程：出手前框住自己，命中前一瞬硬切到目标
+      const onTarget = T >= att.hit - 0.06
+      const who = onTarget ? att.target : att.id
+      return {
+        key: `r${att.t0}${onTarget}`,
+        boxes: box(who),
+        win: 'duel',
+        look: [pos(who)],
+        others: othersBut(who),
+        cut: true,
+      }
+    }
+    return {
+      key: `a${att.t0}`,
+      boxes: [...box(att.id), ...box(att.target)],
+      win: 'duel',
+      look: [pos(att.id), pos(att.target)],
+      others: othersBut(att.id, att.target),
+    }
+  }
+  const turn = turnAt(tl, T)
+  if (turn && alive(turn.actor)) {
+    // 跟着这个人走：框住他、他前面 2.5 米的路；要打的人（或最近的对手）近了也框进来
+    const me = st.anims.get(turn.actor)
+    const mv = moveAt(tl, turn.actor, T)
+    const nxt = tl.attacks.find((k) => k.id === turn.actor && k.push >= turn.t0 && k.push < turn.t1)
+    const boxes = box(turn.actor)
+    const ids = [turn.actor]
+    if (me && mv) {
+      const [ex, ez] = st.toWorld(...mv.path[mv.path.length - 1])
+      const d = Math.hypot(ex - me.x, ez - me.z)
+      const k = d > 0 ? Math.min(1.5, d) / d : 0
+      boxes.push(boxAt(me.x + (ex - me.x) * k, me.z + (ez - me.z) * k))
+    }
+    let foe = nxt?.target
+    if (!foe && me) {
+      let best = Infinity
+      for (const f of fighters) {
+        const o = st.anims.get(f.id)
+        const mine = fighters.find((x) => x.id === turn.actor)?.side
+        if (!o || f.side === mine || !alive(f.id)) continue
+        const d = Math.hypot(o.x - me.x, o.z - me.z)
+        if (d < best) {
+          best = d
+          foe = f.id
+        }
+      }
+    }
+    const fo = foe ? st.anims.get(foe) : undefined
+    if (foe && fo && me && Math.hypot(fo.x - me.x, fo.z - me.z) < 5) {
+      boxes.push(...box(foe))
+      ids.push(foe)
+    }
+    return {
+      key: `t${turn.t0}`,
+      boxes,
+      win: ids.length > 1 ? 'duel' : 'turn',
+      look: ids.map(pos),
+      others: othersBut(...ids),
+    }
+  }
+  const all = fighters.filter((f) => alive(f.id))
+  return {
+    key: 'wide',
+    boxes: all.flatMap((f) => box(f.id)),
+    win: 'wide',
+    look: [],
+    others: [],
+  }
+}
+
+interface CamState {
+  key: string
+  at: number
+  goal: { target: THREE.Vector3; dist: number; az: number; pitch: number }
+  cur: { target: THREE.Vector3; dist: number; az: number; pitch: number } | null
+}
+
+/**
+ * 给这一镜找机位：俯角从低往高（先到 60°）、方位角从正往两边试，第一个合格的。
+ * 合格 = 镜头在沙地开口正上方、高过墙头，要看的人没被别人挡，竖屏下半屏全是沙地。
+ * 找不到再依次放宽：俯角试到 85° → 不要求下半屏全是沙地 → 只要不被建筑挡。
+ */
+function findShot(
+  scratch: THREE.PerspectiveCamera,
+  shot: Shot,
+  baseAz: number,
+  portrait: boolean,
+  win: FitWindow,
+) {
+  const tries = (pitches: number[], azs: number[], clean: boolean, block: boolean) => {
+    for (const pitch of pitches)
+      for (const off of azs) {
+        const az = baseAz + off
+        const d = dirOf(az, pitch)
+        const s = solve(scratch, d, shot.boxes, win)
+        const p = s.target.clone().addScaledVector(d, s.dist)
+        if (!overSand(p)) continue
+        if (block && shot.look.some((t) => shot.others.some((o) => inLine(p, t, o)))) continue
+        if (clean) {
+          scratch.position.copy(p)
+          scratch.lookAt(s.target)
+          scratch.updateMatrixWorld()
+          if (!bottomClean(scratch)) continue
+        }
+        return { target: s.target, dist: s.dist, az, pitch }
+      }
+    return null
+  }
+  const low = PITCHES.filter((p) => p <= (60 * Math.PI) / 180 + 1e-6)
+  const got =
+    tries(low, AZ_TRY, portrait, true) ??
+    tries(PITCHES, AZ_TRY, portrait, true) ??
+    tries(low, AZ_ALL, portrait, true) ??
+    tries(PITCHES, AZ_ALL, portrait, false) ??
+    (portrait ? tries(PITCHES, AZ_ALL, false, false) : null)
+  if (got) return got
+  // 实在框不进开口（竖屏开场全景）：方位不变，俯角往高试到不被建筑挡
+  let last = null as CamState['goal'] | null
+  for (const pitch of PITCHES) {
+    const d = dirOf(baseAz, pitch)
+    const s = solve(scratch, d, shot.boxes, win)
+    last = { target: s.target, dist: s.dist, az: baseAz, pitch }
+    if (clearShot(s.target.clone().addScaledVector(d, s.dist))) break
+  }
+  return last!
+}
+
+function driveCamera(
+  cs: CamState,
+  st: Stage,
+  fighters: readonly Battle3DFighter[],
+  cam: THREE.PerspectiveCamera,
+  ctl: { target: THREE.Vector3 },
+  portrait: boolean,
+) {
+  const shot = shotOf(st, fighters)
+  if (!shot.boxes.length) return
+  const wins = WINDOWS[portrait ? 'portrait' : 'landscape']
+  const baseAz = portrait ? -Math.PI / 2 : Math.atan2(-3, 11)
+  // 换镜或者每 0.25 秒（人在走）重新找机位
+  const fresh = shot.key !== cs.key
+  if (fresh || st.T - cs.at > 0.1 || st.T < cs.at) {
+    const scratch = cam.clone()
+    // 同一镜里方位角尽量不变：从上一次的方位角开始试
+    const az = !fresh && cs.cur ? cs.goal.az : baseAz
+    cs.goal = findShot(scratch, shot, az, portrait, wins[shot.win])
+    cs.key = shot.key
+    cs.at = st.T
+    // 截图脚本看这一镜框的是什么
+    if (st.clock)
+      (window as { __shot?: unknown }).__shot = {
+        key: shot.key,
+        win: shot.win,
+        boxes: shot.boxes.map((b) => b.getCenter(new THREE.Vector3()).toArray()),
+        goal: { ...cs.goal, target: cs.goal.target.toArray() },
+      }
+  }
+  const g = cs.goal
+  if (!cs.cur || (fresh && shot.cut) || st.dt === 0) {
+    cs.cur = { target: g.target.clone(), dist: g.dist, az: g.az, pitch: g.pitch }
+  } else {
+    const k = 1 - Math.exp(-st.dt / 0.28)
+    const c = cs.cur
+    c.target.lerp(g.target, k)
+    c.dist += (g.dist - c.dist) * k
+    c.az += Math.atan2(Math.sin(g.az - c.az), Math.cos(g.az - c.az)) * k
+    c.pitch += (g.pitch - c.pitch) * k
+  }
+  const c = cs.cur
+  ctl.target.copy(c.target)
+  cam.position.copy(c.target).addScaledVector(dirOf(c.az, c.pitch), c.dist)
+  cam.lookAt(c.target)
+}
+
+function BattleCam({
   stage,
   fighters,
   portrait,
@@ -396,56 +797,34 @@ function Camera({
   fighters: readonly Battle3DFighter[]
   portrait: boolean
 }) {
-  const boxes = () =>
-    fighters
-      .filter((f) => f.alive)
-      .flatMap((f) => {
-        const a = stage.anims.get(f.id)
-        return a ? [boxAt(a.x, a.z)] : []
-      })
-  const focus = () => {
-    const f = stage.focus
-    if (!f) return null
-    const a = stage.anims.get(f.a)
-    const b = stage.anims.get(f.b)
-    if (!a || !b) return null
-    // 用 clock 时间：Director 已经在这一帧更新过
-    const others = fighters.filter((o) => o.alive && o.id !== f.a && o.id !== f.b)
-    return {
-      boxes: [boxAt(a.x, a.z), boxAt(b.x, b.z)],
-      w: focusWeight(stage, stage.now),
-      blocked: (cam: THREE.Vector3) =>
-        others.some((o) => {
-          const c = stage.anims.get(o.id)
-          return !!c && (inLine(cam, a.x, a.z, c.x, c.z) || inLine(cam, b.x, b.z, c.x, c.z))
-        }),
-    }
-  }
-  return (
-    <ArenaFit
-      boxes={boxes}
-      focus={focus}
-      frame={portrait ? WIDE_PORTRAIT : WIDE_LANDSCAPE}
-      duel={portrait ? DUEL_PORTRAIT : DUEL_LANDSCAPE}
-      pitches={PITCHES}
-      allowed={clearShot}
-    />
+  const get = useThree((s) => s.get)
+  const cs = useMemo<CamState>(
+    () => ({
+      key: '',
+      at: -1,
+      goal: { target: new THREE.Vector3(), dist: 10, az: 0, pitch: 1 },
+      cur: null,
+    }),
+    [],
   )
-}
-
-/** 记下这一帧的时钟（Camera 的 focus() 在 ArenaFit 的 useFrame 里调用） */
-function Clock({ stage }: { stage: Stage }) {
-  useFrame(({ clock }) => tick(stage, stage.clock ? stage.clock() : clock.elapsedTime))
+  useFrame(() => {
+    const { camera, controls } = get()
+    const ctl = controls as unknown as { target: THREE.Vector3 } | null
+    if (!ctl?.target) return
+    driveCamera(cs, stage, fighters, camera as THREE.PerspectiveCamera, ctl, portrait)
+  })
   return null
 }
-function tick(stage: Stage, now: number) {
-  stage.dt = Math.max(0, Math.min(0.1, now - stage.now))
-  stage.now = now
-}
+
+// ── 组装 ─────────────────────────────────────────────────────────────
 
 export function Battle3D({
   fighters,
   events,
+  index,
+  onIndex,
+  playing,
+  speed,
   width,
   height,
   mood,
@@ -455,9 +834,24 @@ export function Battle3D({
   clock,
   fluid = true,
 }: Props) {
+  const toWorld = useMemo(
+    () =>
+      (x: number, y: number): [number, number] => [x + 0.5 - width / 2, y + 0.5 - height / 2],
+    [width, height],
+  )
   const stage = useMemo<Stage>(
-    () => ({ anims: new Map(), seen: 0, hitAt: new Map(), now: 0, dt: 0, clock }),
-    [clock],
+    () => ({
+      tl: emptyTimeline(),
+      T: 0,
+      wall: null,
+      dt: 0,
+      anims: new Map(),
+      reported: [0],
+      lastProp: 0,
+      clock,
+      toWorld,
+    }),
+    [clock, toWorld],
   )
   const gearOfId = useMemo(
     () => new Map(fighters.map((f) => [f.id, gearOf(f.weapon) as VrmGear])),
@@ -465,12 +859,6 @@ export function Battle3D({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   )
-  const toWorld = useMemo(
-    () =>
-      (p: Pos): [number, number] => [p[0] + 0.5 - width / 2, p[1] + 0.5 - height / 2],
-    [width, height],
-  )
-  // 竖屏从蓝方身后看（场地长轴对着屏幕的高），横屏从看台一侧斜看
   const camera: [number, number, number] = portrait ? [-14, 12, 0.1] : [-3, 16, 11]
   return (
     <SceneCanvas
@@ -478,21 +866,23 @@ export function Battle3D({
       anime
       shadowSpan={20}
       fogRange={[70, 240]}
-      fov={portrait ? 72 : 45}
+      fov={portrait ? 62 : 45}
       camera={camera}
       target={[0, 0, 0]}
       minDistance={2}
       maxDistance={90}
     >
-      <Clock stage={stage} />
-      <Director
+      <Player
         stage={stage}
         fighters={fighters}
         events={events}
+        index={index}
+        onIndex={onIndex}
+        playing={playing}
+        speed={speed}
         gearOfId={gearOfId}
         toWorld={toWorld}
       />
-      {/* 场外的地：远处镜头看得到墙外 */}
       <mesh rotation-x={-Math.PI / 2} position-y={-0.05}>
         <circleGeometry args={[160, 48]} />
         <meshBasicMaterial color="#E2CB9E" />
@@ -507,7 +897,8 @@ export function Battle3D({
           fluid={fluid}
         />
       ))}
-      <Camera stage={stage} fighters={fighters} portrait={portrait} />
+      <AimLine stage={stage} fighters={fighters} />
+      <BattleCam stage={stage} fighters={fighters} portrait={portrait} />
     </SceneCanvas>
   )
 }
