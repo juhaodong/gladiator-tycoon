@@ -76,6 +76,8 @@ interface Props {
   clock?: () => number
   /** 动作混合、呼吸、步伐（默认开；对比旧版时关） */
   fluid?: boolean
+  /** 画面右边被盖住的比例（手机横屏的战报侧栏）：取景让开这一块 */
+  reserveRight?: number
 }
 
 /** 男底模穿这四个流派，其余女底模（和 H2 验收过的七流派阵容一致） */
@@ -266,7 +268,7 @@ function sample(
     const on = f.id === actor
     const hit = f.id === target
     const gw = on ? 1 : 0
-    const dm = actor && !on && !hit ? (a.front ? 0.5 : 0.2) : 0
+    const dm = actor && !on && !hit ? (a.front ? 0.6 : 0.2) : 0
     const k = Math.min(1, dt * 8)
     a.glow += (gw - a.glow) * k
     a.dim += (dm - a.dim) * k
@@ -526,16 +528,22 @@ const WINDOWS: Record<'portrait' | 'landscape', Record<'wide' | 'duel', FitWindo
     wide: { x: [0.08, 0.92], y: [0.1, 0.6] },
     duel: { x: [0.08, 0.92], y: [0.14, 0.58] },
   },
+  // 手机横屏（K2）：一屏看全场，四边留 8%；右边被战报侧栏占掉的部分由 reserveRight 让出来
   landscape: {
-    wide: { x: [0.08, 0.92], y: [0.2, 0.92] },
-    duel: { x: [0.25, 0.75], y: [0.2, 0.9] },
+    wide: { x: [0.08, 0.92], y: [0.08, 0.92] },
+    // 平常出手：平滑推近到两人占画面宽约 60%；击杀才推成整屏近特写（kill）
+    duel: { x: [0.2, 0.8], y: [0.22, 0.88] },
   },
 }
 const deg = (d: number) => (d * Math.PI) / 180
 /** 全景：40~50° 优先，框不进开口再往上 */
 const WIDE_PITCHES = [40, 45, 50, 55, 60, 65, 70, 75, 80].map(deg)
+/** 横屏全景：45° 起 */
+const WIDE_PITCHES_LAND = [40, 38, 42, 45, 48, 52, 56, 60, 65, 70, 75, 80].map(deg)
+/** 击杀的整屏近特写 */
+const KILL_WINDOW: FitWindow = { x: [0.12, 0.88], y: [0.08, 0.92] }
 /** 特写：50° 左右，背景多给沙地和看台斜面、少给墙 */
-const DUEL_PITCHES = [50, 55, 45, 60, 40, 65, 70, 75, 80].map(deg)
+const DUEL_PITCHES = [55, 60, 50, 65, 45, 70, 75, 80].map(deg)
 const AZ_OFFS = [
   0, 15, -15, 30, -30, 45, -45, 60, -60, 80, -80, 100, -100, 120, -120, 150, -150, 180,
 ].map(deg)
@@ -585,6 +593,7 @@ function bottomClean(cam: THREE.PerspectiveCamera) {
 interface Shot {
   key: string
   ids: string[]
+  kill?: boolean
   boxes: THREE.Box3[]
   win: 'wide' | 'duel'
   look: THREE.Vector3[]
@@ -626,6 +635,7 @@ function shotOf(st: Stage, fighters: readonly Battle3DFighter[]): Shot {
     }
     return {
       key: `a${att.t0}`,
+      kill: att.kill,
       ids: [att.id, att.target],
       boxes: [...box(att.id), ...box(att.target)],
       win: 'duel',
@@ -668,6 +678,7 @@ function findShot(
   portrait: boolean,
   win: FitWindow,
   pitches: number[],
+  extra?: (cam: THREE.PerspectiveCamera, target: THREE.Vector3) => boolean,
 ): Goal {
   const tries = (ps: number[], clean: boolean, block: boolean) => {
     for (const pitch of ps)
@@ -678,12 +689,11 @@ function findShot(
         const p = s.target.clone().addScaledVector(d, s.dist)
         if (!overSand(p)) continue
         if (block && shot.look.some((t) => shot.others.some((o) => inLine(p, t, o)))) continue
-        if (clean) {
-          scratch.position.copy(p)
-          scratch.lookAt(s.target)
-          scratch.updateMatrixWorld()
-          if (!bottomClean(scratch)) continue
-        }
+        scratch.position.copy(p)
+        scratch.lookAt(s.target)
+        scratch.updateMatrixWorld()
+        if (clean && !bottomClean(scratch)) continue
+        if (block && extra && !extra(scratch, s.target)) continue
         return { target: s.target, dist: s.dist, az, pitch }
       }
     return null
@@ -745,6 +755,35 @@ function spreadAxis(boxes: THREE.Box3[], near: number) {
   return d(az) <= d(az + Math.PI) ? az : az + Math.PI
 }
 
+/**
+ * 横屏全景：远处墙顶线要在画面上方 25% 以内（看台可以入画，墙不能占满画面）。
+ * 从取景中心沿视线方向往远处走到墙根，量墙顶在屏幕上的高度。
+ */
+function wallTopHigh(cam: THREE.PerspectiveCamera, target: THREE.Vector3) {
+  const d = new THREE.Vector3(target.x - cam.position.x, 0, target.z - cam.position.z).normalize()
+  const p = new THREE.Vector3(target.x, 0, target.z)
+  for (let i = 0; i < 80 && onSand(p.x, p.z, 0.5); i++) p.addScaledVector(d, 0.25)
+  p.y = 2.82
+  p.project(cam)
+  return (1 - p.y) / 2 <= 0.25
+}
+
+/** 特写：别的人比主角离镜头近 1.5 米以上、又在画面里的机位不要（前景会糊半个人） */
+function noForeground(cam: THREE.PerspectiveCamera, shot: Shot, st: Stage) {
+  let near = Infinity
+  for (const id of shot.ids) {
+    const a = st.anims.get(id)
+    if (a) near = Math.min(near, Math.hypot(a.x - cam.position.x, a.z - cam.position.z))
+  }
+  for (const [id, a] of st.anims) {
+    if (shot.ids.includes(id) || a.dieAt > 0) continue
+    if (Math.hypot(a.x - cam.position.x, a.z - cam.position.z) > near - 1.5) continue
+    const v = new THREE.Vector3(a.x, 1, a.z).project(cam)
+    if (Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 && v.z < 1) return false
+  }
+  return true
+}
+
 /** 新机位和现在的差多少：差不多就不动 */
 function similar(a: Goal, b: Goal) {
   return (
@@ -761,10 +800,20 @@ function driveCamera(
   cam: THREE.PerspectiveCamera,
   ctl: { target: THREE.Vector3 },
   portrait: boolean,
+  reserve: number,
 ) {
   const shot = shotOf(st, fighters)
   if (!shot.boxes.length) return
-  const wins = WINDOWS[portrait ? 'portrait' : 'landscape']
+  const base = WINDOWS[portrait ? 'portrait' : 'landscape']
+  // 右边让出战报侧栏：窗口的横向范围按剩下的宽度等比缩
+  const squeeze = (w: FitWindow): FitWindow => ({
+    x: [w.x[0] * (1 - reserve), w.x[1] * (1 - reserve)],
+    y: w.y,
+  })
+  const wins = {
+    wide: squeeze(base.wide),
+    duel: squeeze(shot.kill && !portrait ? KILL_WINDOW : base.duel),
+  }
   const fresh = shot.key !== cs.key
   if (fresh || st.T - cs.at > 0.15 || st.T < cs.at) {
     const scratch = cam.clone()
@@ -779,7 +828,10 @@ function driveCamera(
       // 全景：竖屏画面窄，沿着大家散开最长的那条轴看（散开的方向进纵深，横向就窄了）；
       // 两个方向里取离现在方位近的（开场从蓝方身后看）
       const now = cs.key === 'wide' && cs.cur ? cs.goal.az : cs.cur ? cs.cur.az : -Math.PI / 2
-      prefer = portrait ? spreadAxis(shot.boxes, now) : (cs.cur?.az ?? Math.atan2(-3, 11))
+      // 横屏画面宽：反过来让散开的方向横着铺（看的方向和主轴垂直）
+      prefer = portrait
+        ? spreadAxis(shot.boxes, now)
+        : spreadAxis(shot.boxes, now + Math.PI / 2) - Math.PI / 2
     }
     const g = findShot(
       scratch,
@@ -787,7 +839,12 @@ function driveCamera(
       prefer,
       portrait,
       wins[shot.win],
-      shot.win === 'duel' ? DUEL_PITCHES : WIDE_PITCHES,
+      shot.win === 'duel' ? DUEL_PITCHES : portrait ? WIDE_PITCHES : WIDE_PITCHES_LAND,
+      shot.win === 'duel'
+        ? (c) => noForeground(c, shot, st)
+        : portrait
+          ? undefined
+          : (c, t) => wallTopHigh(c, t),
     )
     // 全景：变化不大就不动，免得镜头一直在蠕动
     if (fresh || shot.win !== 'wide' || !similar(g, cs.goal)) cs.goal = g
@@ -805,7 +862,7 @@ function driveCamera(
     cs.cur = { target: g.target.clone(), dist: g.dist, az: g.az, pitch: g.pitch }
   } else {
     // 推特写快、回全景和全景里跟人慢
-    const tau = shot.win === 'duel' ? 0.3 : 0.7
+    const tau = shot.win === 'duel' ? 0.12 : 0.7
     const k = 1 - Math.exp(-st.dt / tau)
     const c = cs.cur
     c.target.lerp(g.target, k)
@@ -832,10 +889,12 @@ function BattleCam({
   stage,
   fighters,
   portrait,
+  reserve,
 }: {
   stage: Stage
   fighters: readonly Battle3DFighter[]
   portrait: boolean
+  reserve: number
 }) {
   const get = useThree((s) => s.get)
   const cs = useMemo<CamState>(
@@ -851,7 +910,7 @@ function BattleCam({
     const { camera, controls } = get()
     const ctl = controls as unknown as { target: THREE.Vector3 } | null
     if (!ctl?.target) return
-    driveCamera(cs, stage, fighters, camera as THREE.PerspectiveCamera, ctl, portrait)
+    driveCamera(cs, stage, fighters, camera as THREE.PerspectiveCamera, ctl, portrait, reserve)
   })
   return null
 }
@@ -873,6 +932,7 @@ export function Battle3D({
   portrait,
   clock,
   fluid = true,
+  reserveRight = 0,
 }: Props) {
   const toWorld = useMemo(
     () =>
@@ -939,7 +999,7 @@ export function Battle3D({
         />
       ))}
       <AimLine stage={stage} fighters={fighters} />
-      <BattleCam stage={stage} fighters={fighters} portrait={portrait} />
+      <BattleCam stage={stage} fighters={fighters} portrait={portrait} reserve={reserveRight} />
     </SceneCanvas>
   )
 }

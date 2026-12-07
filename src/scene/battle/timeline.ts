@@ -35,6 +35,10 @@ export const PACE = {
   fall: 1.15,
   /** 指示线在出手前多久出现 */
   aim: 0.3,
+  /** 击杀慢动作：命中前 0.12 秒到命中后 0.6 秒，放慢到 0.3 倍 */
+  slowFrom: 0.12,
+  slowTo: 0.6,
+  slowRate: 0.3,
 } as const
 
 export interface TLMove {
@@ -63,6 +67,8 @@ export interface TLAttack {
   ranged: boolean
   /** 结果：命中 / 被挡 / 落空（闪开或没打中） */
   result?: 'hit' | 'block' | 'miss'
+  /** 这一下打死了人（整屏特写 + 慢动作） */
+  kill?: boolean
 }
 
 export interface TLTurn {
@@ -78,6 +84,8 @@ export interface Timeline {
   reveal: number[]
   /** 可以按倍速压缩的时间段 [起, 止] */
   gaps: [number, number][]
+  /** 慢动作段 [起, 止]：真实时间里放慢到 SLOW_RATE（击杀那一下） */
+  slow: [number, number][]
   start: Map<string, Pos>
   moves: Map<string, TLMove[]>
   attacks: TLAttack[]
@@ -101,6 +109,7 @@ export function emptyTimeline(): Timeline {
     count: 0,
     reveal: [],
     gaps: [],
+    slow: [],
     start: new Map(),
     moves: new Map(),
     attacks: [],
@@ -243,6 +252,10 @@ export function extendTimeline(
         tl.gone.add(e.fighterId)
         const t = p.hit + PACE.deathDelay
         tl.deaths.set(e.fighterId, t)
+        if (!p.kill) {
+          p.kill = true
+          tl.slow.push([p.hit - PACE.slowFrom, p.hit + PACE.slowTo])
+        }
         p.end = Math.max(p.end, t + PACE.fall)
       }
       tl.end = Math.max(tl.end, p.end)
@@ -360,7 +373,19 @@ export function advance(tl: Timeline, t: number, dt: number, speed: number, limi
       now = g[1]
       left -= need
     } else {
-      const next = tl.gaps.find(([a]) => a > now)?.[0] ?? Infinity
+      const sl = tl.slow.find(([a, b]) => now >= a && now < b)
+      if (sl) {
+        // 慢动作：真实时间 left 只推进 left × slowRate
+        const need = (sl[1] - now) / PACE.slowRate
+        if (need >= left) return Math.min(limit, now + left * PACE.slowRate)
+        now = sl[1]
+        left -= need
+        continue
+      }
+      const next = Math.min(
+        tl.gaps.find(([a]) => a > now)?.[0] ?? Infinity,
+        tl.slow.find(([a]) => a > now)?.[0] ?? Infinity,
+      )
       const need = next - now
       if (need >= left) return Math.min(limit, now + left)
       now = next
