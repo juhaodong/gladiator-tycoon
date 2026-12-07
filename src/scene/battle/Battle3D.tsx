@@ -281,10 +281,15 @@ function sample(
       const [bx, bz] = toWorld(p.x, p.y)
       const d = Math.hypot(bx - ox, bz - oz) || 1
       const gap = skillClip(att.skill, att.gear)?.gap ?? DUEL_GAP[att.gear] ?? DUEL_GAP.default
+      const w = Math.min(ease((T - att.push) / 0.2), ease((att.end + PACE.recover - T) / 0.2))
       if (d < gap) {
-        const w = Math.min(ease((T - att.push) / 0.2), ease((att.end + PACE.recover - T) / 0.2))
         x += ((bx - ox) / d) * ((gap - d) / 2) * w
         z += ((bz - oz) / d) * ((gap - d) / 2) * w
+      } else if (d > gap && f.id === att.id) {
+        // 隔着两三格出手的长兵器（长枪 1~3 格、双手剑 2 格）：出手的人自己踏上去，
+        // 到兵器够得着的距离再打，打完退回原来那一格
+        x -= ((bx - ox) / d) * (d - gap) * w
+        z -= ((bz - oz) / d) * (d - gap) * w
       }
     }
     a.x = x
@@ -487,6 +492,8 @@ const DUEL_GAP: Partial<Record<VrmGear, number>> & { default: number } = {
   default: 1.7,
   pugil: 1.45,
   murmillo: 1.8,
+  // 长枪：枪尖送到头离身体两米出头
+  hoplo: 2.2,
 }
 /** 待机架势 */
 const IDLE_CLIP: Record<VrmGear, string> = {
