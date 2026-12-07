@@ -115,7 +115,6 @@ describe('带地形的整场战斗', () => {
   it('规则型 AI 会占高台、少站沙坑', async () => {
     let onPlatform = 0
     let inPit = 0
-    let moves = 0
     for (let seed = 1; seed <= 24; seed++) {
       const out = await runBattle({
         blueRoster: squad(seed, 3),
@@ -130,7 +129,6 @@ describe('带地形的整场战斗', () => {
       const pit = of('pit')
       for (const e of out.events) {
         if (e.type !== 'move') continue
-        moves++
         if (platform.has(posKey(e.to))) onPlatform++
         if (pit.has(posKey(e.to))) inPit++
       }
