@@ -312,7 +312,10 @@ export function extendTimeline(
           return false
         }
         const alive = occupied(false)
-        const path = routePath(e.from, e.to, (x, y) => !inside(x, y) || alive(x, y), occupied(true))
+        // 引擎给了实际路线（有地形的场地）就照着走；没有就自己找一条
+        const path = e.path?.length
+          ? [e.from, ...e.path]
+          : routePath(e.from, e.to, (x, y) => !inside(x, y) || alive(x, y), occupied(true))
         tl.at.set(e.fighterId, e.to)
         const dist = [0]
         for (let k = 1; k < path.length; k++)

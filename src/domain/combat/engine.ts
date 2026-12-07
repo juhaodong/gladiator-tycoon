@@ -7,10 +7,11 @@ import { WEAPONS } from '../../data/weapons'
 import type { Fighter } from '../../models/Fighter'
 import type { BattleEvent, BattleResult, Pos, Side } from '../../models/Battle'
 import { Rng } from '../rng'
-import { chebyshev, occupiedSet, posKey } from './grid'
+import { chebyshev, findPath, occupiedSet, posKey } from './grid'
 import { resolveAttack } from './resolver'
 import { adjustStamina, setStamina } from './stamina'
 import { arenaWalls } from './shape'
+import { generateTerrain, pillarsOf, terrainSets } from './terrain'
 import { trySkillsAtTiming } from './skills'
 import { fallbackDecide, isLegalAction, makeRuleBasedStrategist } from './ai'
 import type {
@@ -56,6 +57,14 @@ export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput>
       ),
   }
 
+  // 地形：不传就按 seed 摆一套对称的（自己传了墙的场地不自动加，免得打乱人家的布置）
+  const arenaOnly = new Set<string>((cfg.walls ?? []).map((w) => posKey(w)))
+  cfg.terrain =
+    input.config?.terrain ??
+    (input.config?.walls ? [] : generateTerrain(cfg.width, cfg.height, input.seed, arenaOnly))
+  // 立柱并进墙：寻路、视线、出场位置都按墙认
+  cfg.walls = [...(cfg.walls ?? []), ...pillarsOf(cfg.terrain)]
+
   const rng = new Rng(input.seed)
   const wallSet = new Set<string>((cfg.walls ?? []).map((w) => posKey(w)))
 
@@ -82,6 +91,7 @@ export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput>
     round: 0,
     turnCount: 0,
     wallSet,
+    terrain: terrainSets(cfg.terrain),
   }
   events.push({
     type: 'battle-begin',
@@ -89,6 +99,7 @@ export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput>
     height: cfg.height,
     bluePositions: blue.map((f) => ({ id: f.id, pos: f.pos })),
     redPositions: red.map((f) => ({ id: f.id, pos: f.pos })),
+    ...(cfg.terrain.length ? { terrain: [...cfg.terrain] } : {}),
   })
 
   // 默认全员规则型
@@ -251,8 +262,28 @@ async function runTurn(
       const dy = Math.abs(to[1] - from[1])
       const straight = Math.abs(dx - dy)
       const diag = Math.min(dx, dy)
-      const cost =
+      let cost =
         straight * GAME_CONSTANTS.MOVE_COST_STRAIGHT + diag * GAME_CONSTANTS.MOVE_COST_DIAGONAL
+      // 有地形的场地按真实路线算（绕柱子、过沙坑、上高台都算进去）；找不到路就按直线估
+      let route: Pos[] | undefined
+      if (ctx.config.terrain?.length) {
+        const occ = occupiedSet(fighters)
+        occ.delete(posKey(from))
+        const real = findPath(
+          from,
+          to,
+          ctx.config.width,
+          ctx.config.height,
+          ctx.wallSet,
+          occ,
+          self.movePointsRemaining,
+          ctx.terrain,
+        )
+        if (real) {
+          cost = real.cost
+          route = real.path
+        }
+      }
       if (cost > self.movePointsRemaining) {
         // 决策非法（理论上规则型不会，但兜底）
         break
@@ -261,7 +292,14 @@ async function runTurn(
       self.pos = to
       const stCost = Math.floor(cost * GAME_CONSTANTS.STAMINA_COST_MOVE_RATIO)
       adjustStamina(self, -stCost, ctx.events)
-      events(ctx).push({ type: 'move', fighterId: self.id, from, to, cost })
+      events(ctx).push({
+        type: 'move',
+        fighterId: self.id,
+        from,
+        to,
+        cost,
+        ...(route ? { path: route } : {}),
+      })
       // Moving 技能（灵活脚步 / 跳跃攻击）
       trySkillsAtTiming('Moving', { self, rng, events: events(ctx) })
       break

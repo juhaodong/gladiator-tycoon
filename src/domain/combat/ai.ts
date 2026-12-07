@@ -110,7 +110,7 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
   }
 
   // 3. 在射程内且 LoS 通畅 → 攻击
-  if (inRange(self, target) && losClear(self, target, context.wallSet)) {
+  if (inRange(self, target) && losClear(self, target, context.wallSet, context.terrain)) {
     return { action: { type: 'attack', targetId: target.id }, reasoning: say(rng, 'attack') }
   }
 
@@ -125,6 +125,7 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
     context.wallSet,
     occupied,
     self.movePointsRemaining,
+    context.terrain,
   )
   const currentDist = chebyshev(self.pos, target.pos)
   let inRangeMove: { pos: typeof self.pos; cost: number; dist: number } | null = null

@@ -31,6 +31,8 @@ import { SceneCanvas } from '../SceneCanvas'
 import { IMPACT_GATE, IMPACT_ON, MISSILE_GATE } from '../stage'
 import { VRM_ATTACK, type VrmGear } from '../vrm/pose'
 import { VrmFighter } from '../vrm/VrmFighter'
+import { Terrain3D } from './Terrain3D'
+import { elevationAt } from './terrainHeight'
 import {
   advance,
   attackAt,
@@ -99,6 +101,8 @@ const LONG_AGO = -1e5
 interface Anim {
   x: number
   z: number
+  /** 脚下的高度（站在高台上） */
+  y: number
   face: number
   attackAt: number
   hurtAt: number
@@ -136,6 +140,10 @@ interface Stage {
   chests: Map<string, { current: THREE.Object3D | null }>
   /** 交锋画面里的两个人（屏幕上左边的、右边的）；地图视角时为空 */
   duel: [string, string] | null
+  /** 各座高台中心的世界坐标（站上去的人要抬高） */
+  platforms: [number, number][]
+  /** 立柱的位置：镜头别让它挡住交手的人 */
+  pillars: THREE.Vector3[]
 }
 
 const ease = (x: number) => {
@@ -199,6 +207,7 @@ function sample(
       a = {
         x,
         z,
+        y: 0,
         face: f.side === 'blue' ? Math.PI / 2 : -Math.PI / 2,
         attackAt: LONG_AGO,
         hurtAt: LONG_AGO,
@@ -259,6 +268,7 @@ function sample(
     }
     a.x = x
     a.z = z
+    a.y = elevationAt(st.platforms, x, z)
     // 步伐：走路时速度 1（起步 / 落脚各 0.12 秒渐变），相位按走过的距离
     const mv = moveAt(tl, f.id, T)
     const sp =
@@ -364,7 +374,7 @@ function resetStage(st: Stage) {
 function placeFighter(g: THREE.Group, a: Anim) {
   // 交锋画面里的局外人整个不画
   g.visible = !a.hidden
-  g.position.set(a.x, 0, a.z)
+  g.position.set(a.x, a.y, a.z)
   g.rotation.y = a.face
 }
 
@@ -557,7 +567,7 @@ function Fighter3D({
     const a = stage.anims.get(f.id)
     if (!a || !g.current) return
     placeFighter(g.current, a)
-    tagG.current?.position.set(a.x, 0, a.z)
+    tagG.current?.position.set(a.x, a.y, a.z)
     paintTag(tag.current, bar.current, a, f.maxHp, !!stage.duel)
     const d = a.dieAt > 0
     if (d !== dead) setDead(d)
@@ -910,7 +920,7 @@ function placeMissile(
   const pb = placeAt(stage.tl, att.target, att.hit)
   const [ax, az] = stage.toWorld(pa.x, pa.y)
   const [bx, bz] = stage.toWorld(pb.x, pb.y)
-  const from = _m.from.set(ax, 1.45, az)
+  const from = _m.from.set(ax, 1.45 + elevationAt(stage.platforms, ax, az), az)
   const flat = _m.side.set(bx - ax, 0, bz - az)
   const len = flat.length() || 1
   flat.divideScalar(len)
@@ -920,15 +930,16 @@ function placeMissile(
   const sign = jitter(seed, 1) < 0.5 ? -1 : 1
   const res = att.result ?? 'miss'
   const chest = stage.chests.get(att.target)?.current
-  const to = _m.to.set(bx, 1.15, bz)
+  const lift = elevationAt(stage.platforms, bx, bz)
+  const to = _m.to.set(bx, 1.15 + lift, bz)
   if (res === 'hit' && chest) {
     chest.updateWorldMatrix(true, false)
     to.setFromMatrixPosition(chest.matrixWorld)
     to.y += (jitter(seed, 2) - 0.5) * 0.2
   } else if (res === 'miss') {
-    to.set(bx + sx * sign * 0.5, 1.3, bz + sz * sign * 0.5)
+    to.set(bx + sx * sign * 0.5, 1.3 + lift, bz + sz * sign * 0.5)
   } else if (res === 'block') {
-    to.set(bx - flat.x * 0.42, 1.1, bz - flat.z * 0.42)
+    to.set(bx - flat.x * 0.42, 1.1 + lift, bz - flat.z * 0.42)
   }
   const arc = kind === 'javelin' ? Math.min(1.4, len * 0.1) : Math.min(0.5, len * 0.03)
   const span = Math.max(0.05, att.hit - rel)
@@ -1135,7 +1146,11 @@ function shotOf(st: Stage, fighters: readonly Battle3DFighter[]): Shot | null {
       return a ? [boxAt(a.x, a.z)] : []
     }),
     look: ids.map(pos),
-    others: fighters.filter((f) => !ids.includes(f.id) && standing(f.id)).map((f) => pos(f.id)),
+    // 别挡镜头的东西：交锋画面里局外人会被藏起来，立柱藏不了——机位要绕开它
+    others: [
+      ...fighters.filter((f) => !ids.includes(f.id) && standing(f.id)).map((f) => pos(f.id)),
+      ...st.pillars,
+    ],
   })
   const att = attackAt(tl, T)
   if (att) {
@@ -1143,7 +1158,11 @@ function shotOf(st: Stage, fighters: readonly Battle3DFighter[]): Shot | null {
     const b = st.anims.get(att.target)
     const far = a && b ? Math.hypot(a.x - b.x, a.z - b.z) > 6 : false
     // 隔得远：先看出手的人，命中前镜头甩到目标（不切，快摇过去）
-    if (far) return make(`r${att.t0}`, [T >= att.hit - 0.25 ? att.target : att.id])
+    if (far) {
+      // 交锋画面的机位切进来就定死，所以「看出手的人」和「看目标」得是两镜（key 不同才重新取景）
+      const onTarget = T >= att.hit - 0.25
+      return make(`r${att.t0}${onTarget ? 't' : 'a'}`, [onTarget ? att.target : att.id])
+    }
     return make(`a${att.t0}`, [att.id, att.target])
   }
   // 平时：全场还站着的人（刚倒下 1.5 秒内的也算，镜头不急着甩开）
@@ -1480,6 +1499,12 @@ export function Battle3D({
       (x: number, y: number): [number, number] => [x + 0.5 - width / 2, y + 0.5 - height / 2],
     [width, height],
   )
+  // 这一场的地形：开场事件里带着（老回放没有 = 光秃秃的沙地）
+  const begin = events[0]
+  const terrain = useMemo(
+    () => (begin?.type === 'battle-begin' ? (begin.terrain ?? []) : []),
+    [begin],
+  )
   const stage = useMemo<Stage>(
     () => ({
       tl: emptyTimeline(),
@@ -1489,12 +1514,21 @@ export function Battle3D({
       anims: new Map(),
       chests: new Map(),
       duel: null,
+      platforms: terrain
+        .filter((c) => c.kind === 'platform')
+        .map((c) => toWorld(c.pos[0], c.pos[1])),
+      pillars: terrain
+        .filter((c) => c.kind === 'pillar')
+        .map((c) => {
+          const [x, z] = toWorld(c.pos[0], c.pos[1])
+          return new THREE.Vector3(x, 1.1, z)
+        }),
       reported: [0],
       lastProp: 0,
       clock,
       toWorld,
     }),
-    [clock, toWorld],
+    [clock, toWorld, terrain],
   )
   const gearOfId = useMemo(
     () => new Map(fighters.map((f) => [f.id, gearOf(f.weapon) as VrmGear])),
@@ -1551,6 +1585,7 @@ export function Battle3D({
         <meshBasicMaterial color="#E2CB9E" />
       </mesh>
       <Arena inside={inside} mood={mood / 100} velariumFromAbove={false} grid />
+      <Terrain3D cells={terrain} toWorld={toWorld} />
       <PathTiles stage={stage} fighters={fighters} />
       {fighters.map((f) => (
         <Fighter3D

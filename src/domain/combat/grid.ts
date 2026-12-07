@@ -3,7 +3,8 @@
 
 import { GAME_CONSTANTS } from '../../data/constants'
 import type { Pos } from '../../models/Battle'
-import type { FighterBattleState } from './types'
+import { TERRAIN } from '../../data/terrain'
+import type { FighterBattleState, TerrainSets } from './types'
 
 export function posKey(p: Pos): string {
   return `${p[0]},${p[1]}`
@@ -25,7 +26,9 @@ export function occupiedSet(fighters: readonly FighterBattleState[]): Set<string
 
 // Bresenham 视线 — 起点和终点都算"看得到"；途中任意一格在 walls 中即阻挡。
 // 起点本身不算阻挡（攻击者的格子）。
-export function lineOfSight(a: Pos, b: Pos, walls: ReadonlySet<string>): boolean {
+// over = 视线能越过几格墙（站在高台上 = 1）。
+export function lineOfSight(a: Pos, b: Pos, walls: ReadonlySet<string>, over = 0): boolean {
+  let blocked = 0
   let x0 = a[0]
   let y0 = a[1]
   const x1 = b[0]
@@ -49,7 +52,7 @@ export function lineOfSight(a: Pos, b: Pos, walls: ReadonlySet<string>): boolean
       y0 += sy
     }
     if (x0 === x1 && y0 === y1) return true
-    if (walls.has(`${x0},${y0}`)) return false
+    if (walls.has(`${x0},${y0}`) && ++blocked > over) return false
   }
   return true
 }
@@ -65,6 +68,15 @@ const NEIGHBORS: readonly { dx: number; dy: number; cost: number }[] = [
   { dx: 1, dy: -1, cost: GAME_CONSTANTS.MOVE_COST_DIAGONAL },
   { dx: -1, dy: -1, cost: GAME_CONSTANTS.MOVE_COST_DIAGONAL },
 ]
+
+/** 走进 key 这一格的消耗：沙坑按倍率，高台再加几点 */
+export function stepCost(base: number, key: string, terrain?: TerrainSets): number {
+  if (!terrain) return base
+  let c = base
+  if (terrain.pit.has(key)) c *= TERRAIN.pit.moveMult
+  if (terrain.platform.has(key)) c += TERRAIN.platform.moveBonus
+  return c
+}
 
 export interface PathResult {
   path: Pos[] // 不含起点；包含终点
@@ -82,6 +94,7 @@ export function findPath(
   walls: ReadonlySet<string>,
   occupied: ReadonlySet<string>,
   maxCost: number,
+  terrain?: TerrainSets,
 ): PathResult | null {
   const fromKey = posKey(from)
   const toKey = posKey(to)
@@ -117,7 +130,7 @@ export function findPath(
       if (walls.has(nk)) continue
       // 中间格不能占用，终点格在前面已经检查
       if (occupied.has(nk) && nk !== toKey) continue
-      const newCost = node.cost + n.cost
+      const newCost = node.cost + stepCost(n.cost, nk, terrain)
       if (newCost > maxCost) continue
       const prevCost = dist.get(nk) ?? Infinity
       if (newCost < prevCost) {
@@ -150,6 +163,7 @@ export function reachableTiles(
   walls: ReadonlySet<string>,
   occupied: ReadonlySet<string>,
   maxCost: number,
+  terrain?: TerrainSets,
 ): { pos: Pos; cost: number }[] {
   const dist = new Map<string, number>()
   const fromKey = posKey(from)
@@ -172,7 +186,7 @@ export function reachableTiles(
       const nk = posKey(np)
       if (walls.has(nk)) continue
       if (occupied.has(nk)) continue
-      const newCost = node.cost + n.cost
+      const newCost = node.cost + stepCost(n.cost, nk, terrain)
       if (newCost > maxCost) continue
       const prev = dist.get(nk) ?? Infinity
       if (newCost < prev) {

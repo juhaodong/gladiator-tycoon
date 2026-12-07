@@ -202,13 +202,22 @@ function renderAsciiGrid(
       grid[f.pos[1]][f.pos[0]] = ch
     }
   }
+  // 地形（docs/08 §6.5 的记号）：▢ 立柱、^ 高台、~ 沙坑
+  for (const t of cfg.terrain ?? []) {
+    const [x, y] = t.pos
+    if (x < w && y < h) grid[y][x] = t.kind === 'pillar' ? '▢' : t.kind === 'platform' ? '^' : '~'
+  }
   for (const e of enemies) put(e, 'E')
   for (const a of allies) put(a, 'A')
   put(self, '@')
   // 简单坐标边框
   const header = '   ' + Array.from({ length: w }, (_, i) => (i % 10).toString()).join('')
   const body = grid.map((row, y) => `${y.toString().padStart(2, ' ')} ${row.join('')}`).join('\n')
-  return `${header}\n${body}\n(@ = 你，A = 友军，E = 敌人，· = 空地)`
+  return `${header}\n${body}\n(@ = 你，A = 友军，E = 敌人，· = 空地${
+    cfg.terrain?.length
+      ? '，▢ = 立柱：不能站、挡远程视线，^ = 高台：上去多费 1 点移动，居高打人更准更疼，~ = 沙坑：走得慢、站在里面近战伤害打折且更难闪'
+      : ''
+  })`
 }
 
 // LLM 返回 JSON 字串的解析（含 alias → id 映射）

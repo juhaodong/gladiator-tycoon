@@ -1,9 +1,16 @@
 // 战斗运行时与回放的持久化结构。详见 docs/02-combat-system.md / docs/08-llm-agent-system.md §7-8。
 
+import type { TerrainKind } from '../data/terrain'
 import type { Fighter } from './Fighter'
 
 export type Side = 'blue' | 'red'
 export type Pos = readonly [number, number]
+
+/** 一格地形特征（立柱 / 高台 / 沙坑）。见 data/terrain.ts */
+export interface TerrainCell {
+  pos: Pos
+  kind: TerrainKind
+}
 
 export type GameAction =
   | { type: 'move'; to: Pos }
@@ -37,11 +44,21 @@ export type BattleEvent =
       height: number
       bluePositions: { id: string; pos: Pos }[]
       redPositions: { id: string; pos: Pos }[]
+      /** 这一场的地形（老回放里没有 = 光秃秃的沙地） */
+      terrain?: TerrainCell[]
     }
   | { type: 'round-begin'; round: number }
   | { type: 'turn-begin'; turn: number; round: number; fighterId: string; side: Side }
   | { type: 'action-announce'; fighterId: string; action: GameAction; reasoning?: string }
-  | { type: 'move'; fighterId: string; from: Pos; to: Pos; cost: number }
+  | {
+      type: 'move'
+      fighterId: string
+      from: Pos
+      to: Pos
+      cost: number
+      /** 实际走的路线（不含起点、含终点）；老回放里没有 */
+      path?: Pos[]
+    }
   | { type: 'attack-attempt'; attackerId: string; targetId: string; weapon: string }
   | {
       type: 'attack-out-of-range'
