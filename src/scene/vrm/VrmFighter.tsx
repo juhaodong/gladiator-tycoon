@@ -272,6 +272,8 @@ export interface VrmFighterProps {
    * 特效（刀光、拟声字）是按世界坐标画的，所以人不能套在别的有变换的组里，只能这样从里面挪。
    */
   placeRef?: React.Ref<THREE.Group>
+  /** 每帧把胸口那根骨头交出去（战斗里插在身上的箭 / 投枪跟着它走） */
+  chestRef?: { current: THREE.Object3D | null }
   /** 倒下后多少秒（负数 = 还站着）：三段倒地，身体留在原地 */
   downTime?: () => number
   /**
@@ -435,6 +437,7 @@ function paintHalo(
   down: boolean,
   glow = 0,
   dim = 0,
+  far = 0,
 ) {
   if (down) {
     m.color.copy(GREY)
@@ -442,12 +445,23 @@ function paintHalo(
     return
   }
   m.color.copy(team).lerp(WHITE, Math.max(flash, glow * 0.35))
-  m.opacity = Math.min(1, (0.6 + flash * 0.35 + glow * 0.4) * (1 - dim * 1.5))
+  // 压暗的旁人光圈只淡一点：全景里靠它分两队
+  m.opacity = Math.min(1, (0.6 + far * 0.35 + flash * 0.35 + glow * 0.4) * (1 - dim * (1.5 - far)))
 }
-/** 光圈大小：轮到的人一张一缩（每秒约 1.6 次） */
-function haloScale(mesh: THREE.Mesh | null, base: number, glow: number, now: number) {
+/**
+ * 镜头离得远（全景）时光圈放大、加亮，远处也一眼分得清两队：
+ * 6 米内 0，16 米外 1（K3）。
+ */
+function haloFar(cam: THREE.Camera, at: THREE.Object3D | null) {
+  if (!at) return 0
+  const d = cam.position.distanceTo(at.getWorldPosition(_hp))
+  return Math.min(1, Math.max(0, (d - 6) / 10))
+}
+const _hp = new THREE.Vector3()
+/** 光圈大小：轮到的人一张一缩（每秒约 1.6 次）；远景放大到 1.6 倍 */
+function haloScale(mesh: THREE.Mesh | null, base: number, glow: number, now: number, far = 0) {
   if (!mesh) return
-  mesh.scale.setScalar(base * (1 + glow * (0.12 + 0.08 * Math.sin(now * 10))))
+  mesh.scale.setScalar(base * (1 + far * 0.6) * (1 + glow * (0.12 + 0.08 * Math.sin(now * 10))))
 }
 
 export function VrmFighter({
@@ -467,6 +481,7 @@ export function VrmFighter({
   time: timeFn,
   spot,
   placeRef,
+  chestRef,
   downTime,
   clip,
   clipAt,
@@ -514,6 +529,8 @@ export function VrmFighter({
         v.scene.userData.kit = true
       }
       v.scene.userData.fighter = true
+      // 冲击帧只留交手两人：按这个认人（IMPACT_GATE.keep）
+      v.scene.userData.fighterId = instance
       setKit((v.scene.userData.vrmKit as VrmKit | undefined) ?? null)
       ;(window as unknown as { __vrm?: VRM }).__vrm = v
       setVrm(v)
@@ -560,7 +577,7 @@ export function VrmFighter({
       LIVE_BOXES.delete(fit)
     }
   }, [vrm, kit, attack, hurt, gear])
-  useFrame(({ clock }, dt) => {
+  useFrame(({ clock, camera }, dt) => {
     if (!vrm) return
     let pose = VRM_HERO[gear]
     tRef.current = null
@@ -599,9 +616,11 @@ export function VrmFighter({
       if (a < 0.2) flash = 1 - a / 0.2
     }
     const sp = spot?.()
-    if (halo) paintHalo(haloMat, teamColor, flash, down, sp?.glow, sp?.dim)
+    const far = halo && spot ? haloFar(camera, haloRef.current) : 0
+    if (halo) paintHalo(haloMat, teamColor, flash, down, sp?.glow, sp?.dim, far)
     const base = url.includes('Male') ? 0.95 : 0.8
-    if (halo) haloScale(haloRef.current, base, sp?.glow ?? 0, timeFn ? timeFn() : clock.elapsedTime)
+    if (halo)
+      haloScale(haloRef.current, base, sp?.glow ?? 0, timeFn ? timeFn() : clock.elapsedTime, far)
     if (spot) {
       // 第一次用到时才复制材质（工坊不用 spot，不多占）
       mats.current ??= { list: ownMaterials(vrm.scene, instance ?? gear), dim: 0 }
@@ -642,6 +661,7 @@ export function VrmFighter({
     const em = vrm.expressionManager
     if (em) for (const [k, v] of Object.entries(face)) em.setValue(k, v ?? 0)
     vrm.update(dt)
+    if (chestRef) chestRef.current = vrm.humanoid.getRawBoneNode('chest')
   })
   if (!vrm) return null
   return (

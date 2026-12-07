@@ -28,6 +28,7 @@ import { corners, type FitWindow, solve } from '../arena/fit'
 import { clearShot, onSand, TEAM_BLUE, TEAM_RED } from '../arena/layout'
 import { gearOf } from '../fighter/kit'
 import { SceneCanvas } from '../SceneCanvas'
+import { IMPACT_GATE, IMPACT_ON, MISSILE_GATE } from '../stage'
 import { VRM_ATTACK, type VrmGear } from '../vrm/pose'
 import { VrmFighter } from '../vrm/VrmFighter'
 import {
@@ -41,6 +42,7 @@ import {
   placeAt,
   revealedAt,
   type Timeline,
+  type TLAttack,
   timeOfIndex,
   turnAt,
 } from './timeline'
@@ -82,6 +84,8 @@ interface Props {
   clips?: boolean
   /** 画面右边被盖住的比例（手机横屏的战报侧栏）：取景让开这一块 */
   reserveRight?: number
+  /** 画面下边被盖住的比例（手机收起时的两行字幕） */
+  reserveBottom?: number
 }
 
 /** 男底模穿这四个流派，其余女底模（和 H2 验收过的七流派阵容一致） */
@@ -106,7 +110,7 @@ interface Anim {
   hp?: number
   /** 头顶名牌的显示程度 0..1 */
   tag: number
-  /** 站在镜头和焦点之间的旁人（压得更暗） */
+  /** 特写里挡住交手两人、换不开机位的旁人（整个不画） */
   front: boolean
   /** 交锋画面里的局外人：整个人藏起来 */
   hidden: boolean
@@ -128,6 +132,8 @@ interface Stage {
   clock?: () => number
   /** 格子坐标 → 世界 (x, z) */
   toWorld: (x: number, y: number) => [number, number]
+  /** 每个人胸口的骨头（插在身上的箭 / 投枪跟着它） */
+  chests: Map<string, { current: THREE.Object3D | null }>
 }
 
 const ease = (x: number) => {
@@ -311,8 +317,21 @@ function Player({
 }) {
   useFrame(({ clock }) => {
     if (events.length < stage.tl.count) resetStage(stage)
-    extendTimeline(stage.tl, events, (id) => gearOfId.get(id) ?? 'pugil', inside)
-    if (stage.clock) (window as { __tl?: Timeline }).__tl = stage.tl
+    extendTimeline(
+      stage.tl,
+      events,
+      (id) => gearOfId.get(id) ?? 'pugil',
+      inside,
+      (id) => fighters.find((f) => f.id === id)?.maxHp,
+    )
+    if (stage.clock) {
+      const w = window as { __tl?: Timeline; __seekT?: (t: number) => void }
+      w.__tl = stage.tl
+      // 截图脚本：直接把演出时间拨到 t（看某一招的某一刻）
+      w.__seekT = (t) => {
+        stage.T = t
+      }
+    }
     play(stage, stage.clock ? stage.clock() : clock.elapsedTime, index, playing, speed, onIndex)
     sample(stage, fighters, toWorld)
   })
@@ -328,6 +347,7 @@ function resetStage(st: Stage) {
 // ── 人 ───────────────────────────────────────────────────────────────
 
 function placeFighter(g: THREE.Group, a: Anim) {
+  // 交锋画面里的局外人整个不画
   g.visible = !a.hidden
   g.position.set(a.x, 0, a.z)
   g.rotation.y = a.face
@@ -339,7 +359,7 @@ function paintTag(el: HTMLDivElement | null, bar: HTMLDivElement | null, a: Anim
   el.style.opacity = String(a.hidden ? 0 : a.tag)
   // 两人名牌挨得近：被打的那个往上错开一行
   el.style.transform = a.tagUp ? 'translateY(-30px)' : ''
-  el.style.display = a.tag > 0.01 ? 'block' : 'none'
+  el.style.display = a.tag > 0.01 && !a.hidden ? 'block' : 'none'
   if (bar && max) bar.style.width = `${Math.max(0, Math.min(1, (a.hp ?? max) / max)) * 100}%`
 }
 
@@ -372,7 +392,9 @@ const DEATH_RATE = 1.35
 function attackClipTime(gear: VrmGear, t: number) {
   const spec = VRM_ATTACK[gear]
   const ac = ATTACK_CLIP[gear]!
-  return Math.max(0, (t - spec.hit) * spec.dur + ac.contact)
+  // 投掷：片段里脱手的那一刻对齐「离手」，不是对齐命中（东西还要飞一会儿）
+  const sync = spec.kind === 'throw' ? (spec.release ?? spec.hit) : spec.hit
+  return Math.max(0, (t - sync) * spec.dur + ac.contact)
 }
 
 /** 这个人这一刻该播什么片段（没有合适的片段返回 null：照旧用手摆姿势） */
@@ -444,6 +466,14 @@ function Fighter3D({
     [gear, fxPose],
   )
   const g = useRef<THREE.Group>(null)
+  const chest = useRef<THREE.Object3D | null>(null)
+  // 登记放在副作用里（渲染阶段会被严格模式跑两遍，登记到的可能是被丢掉的那份）
+  useEffect(() => {
+    stage.chests.set(f.id, chest)
+    return () => {
+      stage.chests.delete(f.id)
+    }
+  }, [stage, f.id])
   const tag = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLDivElement>(null)
   const tagG = useRef<THREE.Group>(null)
@@ -514,6 +544,7 @@ function Fighter3D({
         time={now}
         spot={spot}
         placeRef={g}
+        chestRef={chest}
         downTime={clips ? undefined : down}
         clip={clips ? clip : undefined}
         clipAt={clips ? clipAt : undefined}
@@ -529,7 +560,7 @@ function Fighter3D({
             <div
               ref={tag}
               style={{ display: 'none', minWidth: 72 }}
-              className="rounded bg-black/60 px-2 py-0.5 text-center text-[13px] leading-tight font-bold whitespace-nowrap text-white"
+              className="hide-on-impact rounded bg-black/60 px-2 py-0.5 text-center text-[13px] leading-tight font-bold whitespace-nowrap text-white"
             >
               <div>{f.name}</div>
               <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-sm bg-white/25">
@@ -611,6 +642,266 @@ function AimLine({ stage, fighters }: { stage: Stage; fighters: readonly Battle3
       <mesh ref={shaft} geometry={SHAFT_GEO} material={mat} renderOrder={2} />
       <mesh ref={head} geometry={HEAD_GEO} material={mat} renderOrder={2} />
     </group>
+  )
+}
+
+// ── 飞行物 ───────────────────────────────────────────────────────────
+
+/**
+ * 箭和投枪（弓手、投枪手，和中途换上远程武器的人）：离手后真的飞到目标那里。
+ * 命中 → 插在目标身上，跟着他的胸口动（倒下也跟着）；
+ * 落空 → 从身边擦过去，斜插在后面的沙地上；被挡 → 磕在盾上弹开，平躺在脚边。
+ * 落地的一直留到打完。每一支在任何时刻的位置都是从时间表重新算的，拖进度、逐帧截图都一样。
+ */
+const MISSILE = {
+  /** 最多同时画多少支（多了丢最早的） */
+  max: 36,
+  /** 落空后从擦过身边到扎进沙地 */
+  land: 0.25,
+  /** 被挡后弹开落地 */
+  drop: 0.4,
+  /** 物体原点（杆的中点）到尖的距离 */
+  half: { javelin: 0.81, arrow: 0.46 },
+  /** 落地时尖扎进沙里多深 */
+  sink: { javelin: 0.22, arrow: 0.12 },
+  /** 一个人身上最多留几支（再多像刺猬） */
+  perBody: 3,
+} as const
+
+function missileGeo(kind: 'javelin' | 'arrow') {
+  const paint = (g: THREE.BufferGeometry, hex: string) => {
+    const c = new THREE.Color(hex)
+    const n = g.getAttribute('position').count
+    const a = new Float32Array(n * 3)
+    for (let i = 0; i < n; i++) c.toArray(a, i * 3)
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3))
+    return g.toNonIndexed()
+  }
+  const parts: THREE.BufferGeometry[] = []
+  if (kind === 'javelin') {
+    parts.push(
+      paint(new THREE.CylinderGeometry(0.02, 0.02, 1.3, 6).rotateX(Math.PI / 2), '#8A5A2B'),
+      paint(
+        new THREE.ConeGeometry(0.05, 0.18, 6).rotateX(Math.PI / 2).translate(0, 0, 0.72),
+        '#D8DDE3',
+      ),
+    )
+  } else {
+    parts.push(
+      paint(new THREE.CylinderGeometry(0.012, 0.012, 0.75, 5).rotateX(Math.PI / 2), '#8A5A2B'),
+      paint(
+        new THREE.ConeGeometry(0.03, 0.1, 5).rotateX(Math.PI / 2).translate(0, 0, 0.41),
+        '#D8DDE3',
+      ),
+    )
+    // 尾羽：两片交叉的小片
+    for (const r of [0, Math.PI / 2]) {
+      const f = new THREE.PlaneGeometry(0.09, 0.16).rotateX(Math.PI / 2).rotateZ(r)
+      parts.push(paint(f.translate(0, 0, -0.3), '#F2EDE2'))
+    }
+  }
+  // 手工拼成一个几何体：一支只占一次绘制
+  const total = parts.reduce((n, g) => n + g.getAttribute('position').count, 0)
+  const pos = new Float32Array(total * 3)
+  const col = new Float32Array(total * 3)
+  let o = 0
+  for (const g of parts) {
+    pos.set(g.getAttribute('position').array as Float32Array, o)
+    col.set(g.getAttribute('color').array as Float32Array, o)
+    o += g.getAttribute('position').count * 3
+  }
+  const out = new THREE.BufferGeometry()
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  return out
+}
+const MISSILE_GEO = { javelin: missileGeo('javelin'), arrow: missileGeo('arrow') }
+const MISSILE_MAT = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })
+
+/** 0..1 的固定「随机」数：同一招每次算出来都一样 */
+function jitter(seed: number, n: number) {
+  const x = Math.sin(seed * 127.1 + n * 311.7) * 43758.5453
+  return x - Math.floor(x)
+}
+
+const _m = {
+  from: new THREE.Vector3(),
+  to: new THREE.Vector3(),
+  dir: new THREE.Vector3(),
+  side: new THREE.Vector3(),
+  p: new THREE.Vector3(),
+  q: new THREE.Quaternion(),
+  mat: new THREE.Matrix4(),
+  inv: new THREE.Matrix4(),
+  one: new THREE.Vector3(1, 1, 1),
+  fwd: new THREE.Vector3(0, 0, 1),
+}
+
+/** 让物体的 +Z（尖）朝 dir */
+function aim(q: THREE.Quaternion, dir: THREE.Vector3) {
+  return q.setFromUnitVectors(_m.fwd, _m.dir.copy(dir).normalize())
+}
+
+/** 把一支箭 / 投枪摆到时刻 T 该在的地方；返回 false = 这一刻不画 */
+function placeMissile(
+  m: THREE.Mesh,
+  att: TLAttack,
+  stage: Stage,
+  stuck: WeakMap<TLAttack, THREE.Matrix4>,
+) {
+  const T = stage.T
+  const rel = att.release
+  if (rel === undefined || T < rel) {
+    stuck.delete(att)
+    return false
+  }
+  const kind = att.proxy ?? (att.gear === 'archer' ? 'arrow' : 'javelin')
+  m.geometry = MISSILE_GEO[kind]
+  const seed = att.t0
+  // 出手和命中时两人站在哪（之后人走开了，落地的那支也不跟着跑）
+  const pa = placeAt(stage.tl, att.id, rel)
+  const pb = placeAt(stage.tl, att.target, att.hit)
+  const [ax, az] = stage.toWorld(pa.x, pa.y)
+  const [bx, bz] = stage.toWorld(pb.x, pb.y)
+  const from = _m.from.set(ax, 1.45, az)
+  const flat = _m.side.set(bx - ax, 0, bz - az)
+  const len = flat.length() || 1
+  flat.divideScalar(len)
+  // 侧向（落空往哪边偏）
+  const sx = -flat.z
+  const sz = flat.x
+  const sign = jitter(seed, 1) < 0.5 ? -1 : 1
+  const res = att.result ?? 'miss'
+  const chest = stage.chests.get(att.target)?.current
+  const to = _m.to.set(bx, 1.15, bz)
+  if (res === 'hit' && chest) {
+    chest.updateWorldMatrix(true, false)
+    to.setFromMatrixPosition(chest.matrixWorld)
+    to.y += (jitter(seed, 2) - 0.5) * 0.2
+  } else if (res === 'miss') {
+    to.set(bx + sx * sign * 0.5, 1.3, bz + sz * sign * 0.5)
+  } else if (res === 'block') {
+    to.set(bx - flat.x * 0.42, 1.1, bz - flat.z * 0.42)
+  }
+  const arc = kind === 'javelin' ? Math.min(1.4, len * 0.1) : Math.min(0.5, len * 0.03)
+  const span = Math.max(0.05, att.hit - rel)
+  const fly = (k: number, out: THREE.Vector3) =>
+    out
+      .copy(from)
+      .lerp(to, k)
+      .setY(from.y + (to.y - from.y) * k + arc * 4 * k * (1 - k))
+  if (T < att.hit) {
+    // 在空中
+    stuck.delete(att)
+    const k = (T - rel) / span
+    fly(k, m.position)
+    fly(k + 0.02, _m.p)
+    aim(m.quaternion, _m.p.sub(m.position))
+    m.visible = !IMPACT_ON.value
+    return true
+  }
+  // 飞到头那一刻的方向
+  fly(1, _m.p)
+  const endDir = fly(0.98, new THREE.Vector3()).sub(_m.p).negate().normalize()
+  if (res === 'hit') {
+    // 插在身上：命中那一刻记下相对胸口的位置，之后跟着胸口走
+    if (!chest) return false
+    let local = stuck.get(att)
+    if (!local) {
+      // 尖停在胸口正中：露在外面的只有杆，不从背后穿出来
+      const tip = _m.p.copy(to)
+      const pos = tip.addScaledVector(endDir, -MISSILE.half[kind])
+      _m.mat.compose(pos, aim(_m.q, endDir), _m.one)
+      local = _m.inv.copy(chest.matrixWorld).invert().multiply(_m.mat).clone()
+      stuck.set(att, local)
+    }
+    _m.mat.multiplyMatrices(chest.matrixWorld, local)
+    _m.mat.decompose(m.position, m.quaternion, _m.p)
+    // 交锋画面里被藏起来的人，身上的也不画
+    m.visible = !stage.anims.get(att.target)?.hidden
+    return true
+  }
+  const since = T - att.hit
+  if (res === 'miss') {
+    // 擦过身边，扎进后面的沙地
+    const far = 1.4 + jitter(seed, 3) * 1.6
+    const gx = to.x + flat.x * far
+    const gz = to.z + flat.z * far
+    const k = Math.min(1, since / MISSILE.land)
+    const down = new THREE.Vector3(flat.x, -0.75 - jitter(seed, 4) * 0.4, flat.z).normalize()
+    // 尖落在地面下一点
+    const tipY = to.y * (1 - k * k) - MISSILE.sink[kind] * k
+    _m.p.set(to.x + (gx - to.x) * k, tipY, to.z + (gz - to.z) * k)
+    const d = endDir.lerp(down, k).normalize()
+    aim(m.quaternion, d)
+    m.position.copy(_m.p).addScaledVector(d, -MISSILE.half[kind] + (1 - k) * MISSILE.half[kind])
+  } else {
+    // 磕在盾上：弹回来一点，打着转掉到脚边躺平
+    const k = Math.min(1, since / MISSILE.drop)
+    const back = 0.35 + jitter(seed, 3) * 0.4
+    const off = (jitter(seed, 4) - 0.5) * 0.9
+    const yaw = jitter(seed, 5) * Math.PI * 2
+    const lie = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw))
+    const spin = new THREE.Vector3(
+      Math.sin(yaw + (1 - k) * 7),
+      (1 - k) * 0.8,
+      Math.cos(yaw + (1 - k) * 7),
+    )
+    aim(m.quaternion, k < 1 ? endDir.lerp(spin, Math.min(1, k * 3)).normalize() : lie)
+    m.position.set(
+      to.x - flat.x * back * k + sx * off * k,
+      Math.max(0.03, to.y * (1 - k * k) + Math.sin(k * Math.PI) * 0.25),
+      to.z - flat.z * back * k + sz * off * k,
+    )
+  }
+  m.visible = true
+  return true
+}
+
+function Missiles({ stage }: { stage: Stage }) {
+  const refs = useRef<(THREE.Mesh | null)[]>([])
+  const stuck = useMemo(() => new WeakMap<TLAttack, THREE.Matrix4>(), [])
+  useFrame(() => {
+    let n = 0
+    const onBody = new Map<string, number>()
+    // 从最近的往前数：超出上限的旧的不画
+    for (let i = stage.tl.attacks.length - 1; i >= 0 && n < MISSILE.max; i--) {
+      const att = stage.tl.attacks[i]
+      if (!att.ranged) continue
+      if (att.result === 'hit' && stage.T >= att.hit) {
+        const c = (onBody.get(att.target) ?? 0) + 1
+        onBody.set(att.target, c)
+        if (c > MISSILE.perBody) continue
+      }
+      const m = refs.current[n]
+      if (!m) break
+      if (placeMissile(m, att, stage, stuck)) n++
+    }
+    for (let i = n; i < MISSILE.max; i++) {
+      const m = refs.current[i]
+      if (m) m.visible = false
+    }
+    // 截图脚本查位置用
+    if (stage.clock)
+      (window as { __missiles?: unknown }).__missiles = refs.current
+        .slice(0, n)
+        .map((m) => (m ? [...m.position.toArray().map((v) => +v.toFixed(2)), m.visible] : null))
+  })
+  return (
+    <>
+      {Array.from({ length: MISSILE.max }, (_, i) => (
+        <mesh
+          key={i}
+          ref={(el) => {
+            refs.current[i] = el
+          }}
+          geometry={MISSILE_GEO.arrow}
+          material={MISSILE_MAT}
+          visible={false}
+          frustumCulled={false}
+        />
+      ))}
+    </>
   )
 }
 
@@ -709,9 +1000,7 @@ function shotOf(st: Stage, fighters: readonly Battle3DFighter[]): Shot | null {
     return make(`a${att.t0}`, [att.id, att.target])
   }
   // 平时：全场还站着的人（刚倒下 1.5 秒内的也算，镜头不急着甩开）
-  const up = fighters
-    .filter((f) => (tl.deaths.get(f.id) ?? Infinity) > T - 1.5)
-    .map((f) => f.id)
+  const up = fighters.filter((f) => (tl.deaths.get(f.id) ?? Infinity) > T - 1.5).map((f) => f.id)
   if (!up.length) return null
   const all = make('wide', up)
   all.wide = true
@@ -792,10 +1081,15 @@ function findSide(
   curAz: number,
   portrait: boolean,
   reserve: number,
+  reserveB = 0,
 ): Goal {
   const base = shot.wide ? WIDE_WIN : SIDE_WIN
   const w0 = base[portrait ? 'portrait' : 'landscape']
-  const win: FitWindow = { x: [w0.x[0], w0.x[1] - reserve], y: w0.y }
+  // 右边的战报侧栏、下边的字幕条都让出来
+  const win: FitWindow = {
+    x: [w0.x[0], w0.x[1] - reserve],
+    y: [w0.y[0], Math.min(w0.y[1], 1 - reserveB - 0.04)],
+  }
   const skew = SIDE.skew[portrait ? 'portrait' : 'landscape']
   const minDist =
     2.1 / (2 * Math.tan(deg(scratch.fov) / 2) * (shot.wide ? SIDE.maxTall : SIDE.duelTall))
@@ -879,6 +1173,7 @@ function driveCamera(
   ctl: { target: THREE.Vector3 },
   portrait: boolean,
   reserve: number,
+  reserveB = 0,
 ) {
   let shot = shotOf(st, fighters)
   if (!shot) {
@@ -904,7 +1199,7 @@ function driveCamera(
     const scratch = cam.clone()
     const home = portrait ? -Math.PI / 2 : Math.atan2(-3, 11)
     const curAz = shot.wide ? (cs.wideAz ?? home) : cs.cur ? cs.goal.az : home
-    cs.goal = findSide(scratch, shot, curAz, portrait, reserve)
+    cs.goal = findSide(scratch, shot, curAz, portrait, reserve, reserveB)
     if (shot.wide) cs.wideAz = cs.goal.az
     cs.key = shot.key
     cs.at = st.T
@@ -950,11 +1245,13 @@ function BattleCam({
   fighters,
   portrait,
   reserve,
+  reserveB,
 }: {
   stage: Stage
   fighters: readonly Battle3DFighter[]
   portrait: boolean
   reserve: number
+  reserveB: number
 }) {
   const get = useThree((s) => s.get)
   const cs = useMemo<CamState>(
@@ -973,7 +1270,16 @@ function BattleCam({
     const { camera, controls } = get()
     const ctl = controls as unknown as { target: THREE.Vector3 } | null
     if (!ctl?.target) return
-    driveCamera(cs, stage, fighters, camera as THREE.PerspectiveCamera, ctl, portrait, reserve)
+    driveCamera(
+      cs,
+      stage,
+      fighters,
+      camera as THREE.PerspectiveCamera,
+      ctl,
+      portrait,
+      reserve,
+      reserveB,
+    )
   })
   return null
 }
@@ -997,6 +1303,7 @@ export function Battle3D({
   fluid = true,
   clips = true,
   reserveRight = 0,
+  reserveBottom = 0,
 }: Props) {
   const [ready, setReady] = useState(clipsReady())
   useEffect(() => {
@@ -1014,6 +1321,7 @@ export function Battle3D({
       wall: null,
       dt: 0,
       anims: new Map(),
+      chests: new Map(),
       reported: [0],
       lastProp: 0,
       clock,
@@ -1027,6 +1335,25 @@ export function Battle3D({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   )
+  // 冲击帧只给重击和击杀，画面里只留交手两人（K4）
+  useEffect(() => {
+    const att = () => attackAt(stage.tl, stage.T)
+    IMPACT_GATE.allow = () => {
+      const a = att()
+      // 只在时间表的命中时刻放（换上的投枪：出手动作自己的「命中」早于投枪飞到，不算）
+      return !!a && (!!a.kill || !!a.heavy) && stage.T >= a.hit - 0.05
+    }
+    IMPACT_GATE.keep = (id) => {
+      const a = att()
+      return !a || id === a.id || id === a.target
+    }
+    MISSILE_GATE.external = true
+    return () => {
+      MISSILE_GATE.external = false
+      IMPACT_GATE.allow = () => true
+      IMPACT_GATE.keep = undefined
+    }
+  }, [stage])
   const camera: [number, number, number] = portrait ? [-14, 12, 0.1] : [-3, 16, 11]
   return (
     <SceneCanvas
@@ -1068,7 +1395,14 @@ export function Battle3D({
         />
       ))}
       <AimLine stage={stage} fighters={fighters} />
-      <BattleCam stage={stage} fighters={fighters} portrait={portrait} reserve={reserveRight} />
+      <Missiles stage={stage} />
+      <BattleCam
+        stage={stage}
+        fighters={fighters}
+        portrait={portrait}
+        reserve={reserveRight}
+        reserveB={reserveBottom}
+      />
     </SceneCanvas>
   )
 }

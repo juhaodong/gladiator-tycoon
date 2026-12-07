@@ -17,7 +17,7 @@ import type { VRM } from '@pixiv/three-vrm'
 import { CameraPush, Onomatopoeia, SparksAt, type WordHandle } from '../fx'
 import type { VrmKit } from './kit'
 import type { VrmAttack, VrmGear } from './pose'
-import { IMPACT_ON } from '../stage'
+import { IMPACT_GATE, IMPACT_ON, MISSILE_GATE } from '../stage'
 
 /**
  * 命中的拟声字按招式分：劈砍「斩」（蛮族大剑「轰」）、直刺「刺」/「噗」、拳「砰」/「咚」、
@@ -216,7 +216,7 @@ export function VrmAttackFx({
         hitKnown.current = true
       }
       const L = launch.current
-      const fly = !!(flying && L && flyAge !== null && flyAge < flyDur)
+      const fly = !!(!MISSILE_GATE.external && flying && L && flyAge !== null && flyAge < flyDur)
       if (flying) show(flying, fly)
       if (fly && flying && L) {
         flying.position.copy(L.p).addScaledVector(L.d, (FLIGHT * flyAge!) / flyDur)
@@ -353,7 +353,11 @@ export function VrmAttackFx({
     }
 
     // ── 命中 ──
-    const hitAge = acting && at! >= spec.hit ? tSec - spec.hit * spec.dur : null
+    // 战斗里远程的东西由战斗页飞过去：这边不在出手的人跟前放命中的字和闪光
+    const hitAge =
+      acting && at! >= spec.hit && !(ranged && MISSILE_GATE.external)
+        ? tSec - spec.hit * spec.dur
+        : null
     sparkAge.current = METAL.includes(gear) ? hitAge : null
     sparkAt.current = hitPos.current.toArray() as [number, number, number]
     // 镜头切回出手的人之后（命中 0.25 秒后），目标那边的字就不留了（不然会挂在出手的人脸上）
@@ -427,8 +431,8 @@ function impactBackground(): THREE.CanvasTexture {
   return impactBg
 }
 
-/** 冲击帧持续多久：两帧（按 60fps 算；钉帧截图时按命中后的秒数判断） */
-const IMPACT_FRAMES = 2
+/** 冲击帧持续多久（墙上时钟，秒）：60fps 下约两帧 */
+const IMPACT_SECONDS = 0.1
 
 function VrmImpactFrame({ age }: { age: () => number | null }) {
   const get = useThree((s) => s.get)
@@ -437,7 +441,14 @@ function VrmImpactFrame({ age }: { age: () => number | null }) {
     [],
   )
   useEffect(() => () => ink.dispose(), [ink])
-  const frames = useRef(0)
+  const mine = useRef(false)
+  useEffect(
+    () => () => {
+      if (mine.current) impactHtml(-1)
+    },
+    [],
+  )
+  const start = useRef<number | null>(null)
   const prev = useRef<number | null>(null)
   const hidden = useRef<THREE.Object3D[]>([])
   const saved = useRef<{ bg: THREE.Scene['background']; fog: THREE.Scene['fog'] } | null>(null)
@@ -452,21 +463,35 @@ function VrmImpactFrame({ age }: { age: () => number | null }) {
       saved.current = null
       IMPACT_ON.value = false
     }
+
     const a = age()
-    // 命中后真正画出来的前两帧；钉帧截图（逐帧拍 GIF）时按「命中后 2/60 秒内」算
-    if (a === null || a < 0) frames.current = 0
-    else if (prev.current === null || prev.current < 0 || (prev.current ?? 0) > a)
-      frames.current = 0
+    // 命中那一刻起按时钟亮 IMPACT_SECONDS（两帧合计约 0.1 秒）；不按渲染帧数算，慢设备不会被拖长。
+    // 慢动作（击杀）里动作时间变慢，所以用墙上时钟，不用动作的 age。
+    const now = (window as { __wsTime?: number }).__wsTime ?? performance.now() / 1000
+    if (a === null || a < 0) start.current = null
+    else if (prev.current === null || prev.current < 0 || prev.current > a)
+      start.current = IMPACT_GATE.allow() ? now : null
     prev.current = a
-    // 逐帧拍 GIF 时脚本可以把窗口改成「两个 GIF 帧」（window.__wsImpact 秒）
-    const win = (window as { __wsImpact?: number }).__wsImpact ?? IMPACT_FRAMES / 60 + 1e-3
-    const on = a !== null && a >= 0 && (a < win || frames.current < IMPACT_FRAMES)
-    if (a !== null && a >= 0) frames.current++
+    // 逐帧拍 GIF 时脚本可以改窗口长度（window.__wsImpact 秒）
+    const win = (window as { __wsImpact?: number }).__wsImpact ?? IMPACT_SECONDS
+    const on = start.current !== null && now - start.current < win
+    if (on !== mine.current) {
+      mine.current = on
+      impactHtml(on ? 1 : -1)
+    }
     if (!on) return
     IMPACT_ON.value = true
     // 除了斗士，场上别的都藏起来；斗士统一画成墨色
+    const keep = IMPACT_GATE.keep
     const walk = (o: THREE.Object3D) => {
-      if (o.userData.fighter) return
+      if (o.userData.fighter) {
+        // 不在交手的人连人带装备整个不画
+        if (keep && !keep(o.userData.fighterId) && o.visible) {
+          o.visible = false
+          hidden.current.push(o)
+        }
+        return
+      }
       const m = o as THREE.Mesh
       if (m.isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Line).isLine) {
         if (o.visible) {
@@ -483,6 +508,16 @@ function VrmImpactFrame({ age }: { age: () => number | null }) {
     scene.overrideMaterial = ink
   })
   return null
+}
+
+/**
+ * 叠在画面上的 DOM（名牌、字幕、纪事）也跟着冲击帧藏起来（index.css 的 .impact-frame）。
+ * 场上每人一个冲击帧组件，按计数开关，免得一个人关掉了另一个人正亮着的。
+ */
+let impactCount = 0
+function impactHtml(d: number) {
+  impactCount = Math.max(0, impactCount + d)
+  document.documentElement.classList.toggle('impact-frame', impactCount > 0)
 }
 
 // ── 受击火花：命中点一个白色星形爆闪 + 5 片阵营色碎片往外飞，约 3 帧，不见血 ──
