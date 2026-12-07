@@ -39,6 +39,11 @@ import {
   emptyTimeline,
   extendTimeline,
   hpAt,
+  downAt,
+  skillAt,
+  SKILL_SHOW,
+  staminaAt,
+  HEAVY_SKILLS,
   moveAt,
   PACE,
   placeAt,
@@ -88,6 +93,8 @@ interface Props {
   reserveRight?: number
   /** 画面下边被盖住的比例（手机收起时的两行字幕） */
   reserveBottom?: number
+  /** 招式名怎么显示（上层按界面语言翻译）；不给就用数据里的中文名 */
+  skillLabel?: (name: string) => string
 }
 
 /** 男底模穿这四个流派，其余女底模（和 H2 验收过的七流派阵容一致） */
@@ -106,6 +113,12 @@ interface Anim {
   face: number
   attackAt: number
   hurtAt: number
+  /** 被打翻在地：倒下的时刻（没倒 = undefined） */
+  stunAt?: number
+  /** 这一招带出的特殊招式 */
+  attackSkill?: string
+  /** 体力 0..1 */
+  st: number
   dieAt: number
   speed: number
   phase: number
@@ -211,6 +224,7 @@ function sample(
         face: f.side === 'blue' ? Math.PI / 2 : -Math.PI / 2,
         attackAt: LONG_AGO,
         hurtAt: LONG_AGO,
+        st: 1,
         dieAt: LONG_AGO,
         speed: 0,
         phase: 0,
@@ -233,6 +247,7 @@ function sample(
       if (k.id === f.id && k.push <= T) {
         a.attackAt = k.t0
         myAttack = k
+        a.attackSkill = k.skill
         break
       }
     }
@@ -259,7 +274,7 @@ function sample(
       const [ox, oz] = toWorld(o.x, o.y)
       const [bx, bz] = toWorld(p.x, p.y)
       const d = Math.hypot(bx - ox, bz - oz) || 1
-      const gap = DUEL_GAP[att.gear] ?? DUEL_GAP.default
+      const gap = skillClip(att.skill, att.gear)?.gap ?? DUEL_GAP[att.gear] ?? DUEL_GAP.default
       if (d < gap) {
         const w = Math.min(ease((T - att.push) / 0.2), ease((att.end + PACE.recover - T) / 0.2))
         x += ((bx - ox) / d) * ((gap - d) / 2) * w
@@ -314,6 +329,8 @@ function sample(
     const me = actor ? st.anims.get(actor) : undefined
     a.tagUp = hit && !!me && Math.hypot(me.x - a.x, me.z - a.z) < 2.2
     a.hp = hpAt(tl, f.id, T)
+    a.st = staminaAt(tl, f.id, T)
+    a.stunAt = downAt(tl, f.id, T)
   }
 }
 
@@ -353,6 +370,7 @@ function Player({
       const w = window as { __tl?: Timeline; __seekT?: (t: number) => void }
       w.__tl = stage.tl
       // 截图脚本：直接把演出时间拨到 t（看某一招的某一刻）
+      DEBUG_CLIP.over = (w as { __forceClip?: typeof DEBUG_CLIP.over }).__forceClip
       w.__seekT = (t) => {
         stage.T = t
       }
@@ -400,6 +418,8 @@ function paintTag(
   el.style.minWidth = mini ? '40px' : '72px'
   el.style.padding = mini ? '2px 3px' : ''
   if (bar && max) bar.style.width = `${Math.max(0, Math.min(1, (a.hp ?? max) / max)) * 100}%`
+  const stBar = el.querySelector<HTMLElement>('[data-k=st]')
+  if (stBar) stBar.style.width = `${a.st * 100}%`
 }
 
 // ── 动画片段 ─────────────────────────────────────────────────────────
@@ -413,6 +433,30 @@ const ATTACK_CLIP: Partial<Record<VrmGear, { clip: string; contact: number; trav
   veles: { clip: 'OverhandThrow', contact: 0.7 },
   pugil: { clip: 'Punch_Cross', contact: 0.4 },
 }
+/** 调动作用：截图脚本通过 window.__forceClip 强制所有出招用某个片段 */
+const DEBUG_CLIP: { over?: { clip: string; contact: number; travel?: number } } = {}
+
+/**
+ * 特殊招式的专属动作（近战流派才换；弓和投枪照常出手）：
+ * 拳：重招 = 勾拳，冷拳、连击、反击 = 左手刺拳；剑：换一种挥法，看得出不是平常那一下。
+ */
+function skillClip(
+  skill: string | undefined,
+  gear: VrmGear,
+): { clip: string; contact: number; travel?: number; gap?: number } | undefined {
+  if (!skill || gear === 'archer' || gear === 'veles') return undefined
+  if (skill === '快速拳击') return { clip: 'Punch_Jab', contact: 0.2 }
+  if (gear === 'pugil')
+    return HEAVY_SKILLS.has(skill)
+      ? { clip: 'Hook', contact: 0.3 }
+      : { clip: 'Punch_Jab', contact: 0.2 }
+  // 剑：平时原地劈的换成跨步横斩，平时跨步横斩的换成原地重劈。
+  // （库里的 Sword_Regular_B/C 是贴地扫腿，接在格子战斗里像摔倒，不用）
+  return gear === 'murmillo'
+    ? { clip: 'Sword_Attack', contact: 0.72 }
+    : { clip: 'Sword_A', contact: 0.3, travel: 0.5, gap: 1.3 }
+}
+
 /** 交锋时两人中心至少隔多远（米）：按出招够得着的距离定，拳头短一些 */
 const DUEL_GAP: Partial<Record<VrmGear, number>> & { default: number } = {
   default: 1.7,
@@ -434,9 +478,9 @@ const JOG = { clip: 'Jog_Fwd_Loop', cycle: 0.933, stride: 2.9 }
 const DEATH_RATE = 1.35
 
 /** 出招进度 t（0..1）对应片段里的第几秒 */
-function attackClipTime(gear: VrmGear, t: number) {
+function attackClipTime(gear: VrmGear, t: number, over?: { contact: number }) {
   const spec = VRM_ATTACK[gear]
-  const ac = ATTACK_CLIP[gear]!
+  const ac = over ?? ATTACK_CLIP[gear]!
   // 投掷：片段里脱手的那一刻对齐「离手」，不是对齐命中（东西还要飞一会儿）
   const sync = spec.kind === 'throw' ? (spec.release ?? spec.hit) : spec.hit
   return Math.max(0, (t - sync) * spec.dur + ac.contact)
@@ -445,7 +489,10 @@ function attackClipTime(gear: VrmGear, t: number) {
 /** 这个人这一刻该播什么片段（没有合适的片段返回 null：照旧用手摆姿势） */
 function wantOf(a: Anim, gear: VrmGear, T: number, salt: number): Want | null {
   if (a.dieAt > 0) return { clip: 'Death01', time: (T - a.dieAt) * DEATH_RATE, fade: 0.08 }
-  const ac = ATTACK_CLIP[gear]
+  // 被打翻（沉重打击、擒抱）：仰面摔出去，躺到下一回合爬起来
+  if (a.stunAt !== undefined)
+    return { clip: 'Hit_Knockback', time: T - a.stunAt, key: a.stunAt, fade: 0.05 }
+  const ac = DEBUG_CLIP.over ?? skillClip(a.attackSkill, gear) ?? ATTACK_CLIP[gear]
   const spec = VRM_ATTACK[gear]
   const at = T - a.attackAt
   if (at >= 0 && at < spec.dur + 0.35) {
@@ -453,7 +500,7 @@ function wantOf(a: Anim, gear: VrmGear, T: number, salt: number): Want | null {
     if (!ac) return null
     return {
       clip: ac.clip,
-      time: attackClipTime(gear, at / spec.dur),
+      time: attackClipTime(gear, at / spec.dur, ac),
       travel: ac.travel,
       key: a.attackAt,
       fade: 0.12,
@@ -501,14 +548,16 @@ function Fighter3D({
   const fxPose = useMemo<{ p: ClipPose | null }>(() => ({ p: null }), [])
   const clipAt = useMemo(
     () => (t: number) => {
-      const ac = ATTACK_CLIP[gear]
+      // 要和 wantOf 选的是同一个片段：不然量完刀光摆回来时，装备和身体各摆各的
+      const skill = stage.anims.get(f.id)?.attackSkill
+      const ac = DEBUG_CLIP.over ?? skillClip(skill, gear) ?? ATTACK_CLIP[gear]
       if (!ac) return null
       fxPose.p ??= emptyPose()
-      return sampleClip(fxPose.p, ac.clip, attackClipTime(gear, t), false, ac.travel ?? 1)
+      return sampleClip(fxPose.p, ac.clip, attackClipTime(gear, t, ac), false, ac.travel ?? 1)
         ? fxPose.p
         : null
     },
-    [gear, fxPose],
+    [gear, fxPose, stage, f.id],
   )
   const g = useRef<THREE.Group>(null)
   const chest = useRef<THREE.Object3D | null>(null)
@@ -610,6 +659,9 @@ function Fighter3D({
               <div>{f.name}</div>
               <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-sm bg-white/25">
                 <div ref={bar} className="h-full" style={{ width: '100%', background: color }} />
+              </div>
+              <div className="mt-px h-1 w-full overflow-hidden rounded-sm bg-white/20">
+                <div data-k="st" className="h-full bg-amber-400" style={{ width: '100%' }} />
               </div>
             </div>
           </Html>
@@ -764,6 +816,8 @@ function DuelPanels({ stage, fighters }: { stage: Stage; fighters: readonly Batt
         bar.style.width = `${Math.min(1, hp / max) * 100}%`
         bar.style.background = color
       }
+      const stBar = box.querySelector<HTMLElement>('[data-k=st]')
+      if (stBar) stBar.style.width = `${a.st * 100}%`
       const text = `${hp} / ${Math.round(max)}`
       if (num && num.textContent !== text) num.textContent = text
     })
@@ -777,6 +831,13 @@ function DuelPanels({ stage, fighters }: { stage: Stage; fighters: readonly Batt
         <div
           data-k="bar"
           className={`h-full transition-[width] duration-300 ${right ? 'ml-auto' : ''}`}
+        />
+      </div>
+      {/* 体力条：细一点、琥珀色，和血条分得开 */}
+      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-sm bg-white/15">
+        <div
+          data-k="st"
+          className={`h-full bg-amber-400 transition-[width] duration-300 ${right ? 'ml-auto' : ''}`}
         />
       </div>
       <div data-k="num" className="mt-0.5 text-[12px] leading-tight tabular-nums opacity-90" />
@@ -797,6 +858,64 @@ function DuelPanels({ stage, fighters }: { stage: Stage; fighters: readonly Batt
       >
         {panel(false)}
         {panel(true)}
+      </div>
+    </Html>
+  )
+}
+
+// ── 招式名 ───────────────────────────────────────────────────────────
+
+/**
+ * 特殊招式亮名字：画面中上方一条斜带，阵营色底、白字，弹出来停一下再收。
+ * 每帧直接改 DOM。
+ */
+function SkillBanner({
+  stage,
+  fighters,
+  label,
+}: {
+  stage: Stage
+  fighters: readonly Battle3DFighter[]
+  label: (name: string) => string
+}) {
+  const root = useRef<HTMLDivElement>(null)
+  const sideOf = useMemo(() => new Map(fighters.map((f) => [f.id, f.side])), [fighters])
+  const nameOf = useMemo(() => new Map(fighters.map((f) => [f.id, f.name ?? ''])), [fighters])
+  useFrame(() => {
+    const el = root.current
+    if (!el) return
+    const k = skillAt(stage.tl, stage.T)
+    if (!k) {
+      el.style.display = 'none'
+      return
+    }
+    const age = stage.T - k.t
+    // 0.12 秒弹到 110% 再回 100%，最后 0.2 秒淡出
+    const pop = age < 0.12 ? 0.6 + (age / 0.12) * 0.5 : Math.max(1, 1.1 - (age - 0.12) * 0.8)
+    el.style.display = 'flex'
+    el.style.opacity = String(Math.min(1, (SKILL_SHOW - age) / 0.2))
+    el.style.transform = `translateX(-50%) skewX(-10deg) scale(${pop})`
+    el.style.background = sideOf.get(k.id) === 'red' ? TEAM_RED : TEAM_BLUE
+    const [who, what] = [el.children[0] as HTMLElement, el.children[1] as HTMLElement]
+    const n = nameOf.get(k.id) ?? ''
+    if (who.textContent !== n) who.textContent = n
+    const text = label(k.name)
+    if (what.textContent !== text) what.textContent = text
+  })
+  return (
+    <Html
+      fullscreen
+      calculatePosition={(_o, _c, size) => [size.width / 2, size.height / 2]}
+      zIndexRange={[20, 0]}
+      style={{ pointerEvents: 'none' }}
+    >
+      <div
+        ref={root}
+        style={{ display: 'none' }}
+        className="hide-on-impact absolute top-[27%] left-1/2 items-baseline gap-3 border-y-2 border-white/90 px-8 py-1 whitespace-nowrap text-white shadow-[0_3px_0_rgba(0,0,0,.45)]"
+      >
+        <span className="text-[13px] font-bold opacity-90" />
+        <span className="text-[26px] leading-tight font-black tracking-wider [text-shadow:0_2px_0_rgba(0,0,0,.5)]" />
       </div>
     </Html>
   )
@@ -1471,6 +1590,8 @@ function BattleCam({
 
 // ── 组装 ─────────────────────────────────────────────────────────────
 
+const sameName = (name: string) => name
+
 export function Battle3D({
   fighters,
   events,
@@ -1489,6 +1610,7 @@ export function Battle3D({
   clips = true,
   reserveRight = 0,
   reserveBottom = 0,
+  skillLabel = sameName,
 }: Props) {
   const [ready, setReady] = useState(clipsReady())
   useEffect(() => {
@@ -1600,6 +1722,7 @@ export function Battle3D({
       <AimLine stage={stage} fighters={fighters} />
       <Missiles stage={stage} />
       <DuelPanels stage={stage} fighters={fighters} />
+      <SkillBanner stage={stage} fighters={fighters} label={skillLabel} />
       <BattleCam
         stage={stage}
         fighters={fighters}

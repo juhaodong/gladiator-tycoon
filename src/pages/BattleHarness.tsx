@@ -112,6 +112,7 @@ export function BattleHarness() {
         {...(q.get('clips') === '0' ? { clips: false } : {})}
         reserveRight={UI && !portrait && logOpen ? SIDEBAR_SHARE : 0}
         reserveBottom={UI && !logOpen ? TICKER_SHARE : 0}
+        skillLabel={i18n.skill}
       />
       {UI && (
         <>

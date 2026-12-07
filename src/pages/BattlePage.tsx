@@ -251,6 +251,7 @@ export function BattlePage() {
               portrait={portrait}
               reserveRight={compact && !portrait && logOpen ? SIDEBAR_SHARE : 0}
               reserveBottom={compact && !logOpen ? TICKER_SHARE : 0}
+              skillLabel={i18n.skill}
             />
           </Suspense>
         ) : (
