@@ -78,6 +78,8 @@ interface Props {
   fluid?: boolean
   /** 画面右边被盖住的比例（手机横屏的战报侧栏）：取景让开这一块 */
   reserveRight?: number
+  /** 画面下边被盖住的比例（手机收起时的两行字幕） */
+  reserveBottom?: number
 }
 
 /** 男底模穿这四个流派，其余女底模（和 H2 验收过的七流派阵容一致） */
@@ -430,7 +432,7 @@ function Fighter3D({
             <div
               ref={tag}
               style={{ display: 'none', minWidth: 72 }}
-              className="rounded bg-black/60 px-2 py-0.5 text-center text-[13px] leading-tight font-bold whitespace-nowrap text-white"
+              className="hide-on-impact rounded bg-black/60 px-2 py-0.5 text-center text-[13px] leading-tight font-bold whitespace-nowrap text-white"
             >
               <div>{f.name}</div>
               <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-sm bg-white/25">
@@ -528,9 +530,9 @@ const WINDOWS: Record<'portrait' | 'landscape', Record<'wide' | 'duel', FitWindo
     wide: { x: [0.08, 0.92], y: [0.1, 0.6] },
     duel: { x: [0.08, 0.92], y: [0.14, 0.58] },
   },
-  // 手机横屏（K2）：一屏看全场，四边留 8%；右边被战报侧栏占掉的部分由 reserveRight 让出来
+  // 手机横屏（K3）：一屏看全场，四边留 6%；被字幕 / 侧栏盖住的部分由 reserve 让出来
   landscape: {
-    wide: { x: [0.08, 0.92], y: [0.08, 0.92] },
+    wide: { x: [0.06, 0.94], y: [0.06, 0.94] },
     // 平常出手：平滑推近到两人占画面宽约 60%；击杀才推成整屏近特写（kill）
     duel: { x: [0.2, 0.8], y: [0.22, 0.88] },
   },
@@ -542,8 +544,8 @@ const WIDE_PITCHES = [40, 45, 50, 55, 60, 65, 70, 75, 80].map(deg)
 const WIDE_PITCHES_LAND = [40, 38, 42, 45, 48, 52, 56, 60, 65, 70, 75, 80].map(deg)
 /** 击杀的整屏近特写 */
 const KILL_WINDOW: FitWindow = { x: [0.12, 0.88], y: [0.08, 0.92] }
-/** 特写：50° 左右，背景多给沙地和看台斜面、少给墙 */
-const DUEL_PITCHES = [55, 60, 50, 65, 45, 70, 75, 80].map(deg)
+/** 特写：俯角不超过 50°（K3），宁可放宽「镜头在开口正上方」也不往上抬 */
+const DUEL_PITCHES = [48, 44, 50, 40, 36].map(deg)
 const AZ_OFFS = [
   0, 15, -15, 30, -30, 45, -45, 60, -60, 80, -80, 100, -100, 120, -120, 150, -150, 180,
 ].map(deg)
@@ -619,7 +621,8 @@ function shotOf(st: Stage, fighters: readonly Battle3DFighter[]): Shot {
   if (att) {
     const a = st.anims.get(att.id)
     const b = st.anims.get(att.target)
-    const far = a && b ? Math.hypot(a.x - b.x, a.z - b.z) > 4.5 : false
+    // 远程（弓、投枪）隔得远：先拍出手的人，命中前一瞬切到目标；近战一律两人同框
+    const far = att.ranged && a && b ? Math.hypot(a.x - b.x, a.z - b.z) > 4.5 : false
     if (far) {
       const onTarget = T >= att.hit - 0.06
       const who = onTarget ? att.target : att.id
@@ -679,15 +682,19 @@ function findShot(
   win: FitWindow,
   pitches: number[],
   extra?: (cam: THREE.PerspectiveCamera, target: THREE.Vector3) => boolean,
+  /** 俯角硬上限：放宽时不往更高的俯角找 */
+  cap = false,
+  /** 低俯角放不下时先放宽「镜头在开口正上方」 */
+  relax = cap,
 ): Goal {
-  const tries = (ps: number[], clean: boolean, block: boolean) => {
+  const tries = (ps: number[], clean: boolean, block: boolean, sand = true) => {
     for (const pitch of ps)
       for (const off of AZ_OFFS) {
         const az = prefer + off
         const d = dirOf(az, pitch)
         const s = solve(scratch, d, shot.boxes, win)
         const p = s.target.clone().addScaledVector(d, s.dist)
-        if (!overSand(p)) continue
+        if (sand ? !overSand(p) : !clearShot(p)) continue
         if (block && shot.look.some((t) => shot.others.some((o) => inLine(p, t, o)))) continue
         scratch.position.copy(p)
         scratch.lookAt(s.target)
@@ -700,8 +707,12 @@ function findShot(
   }
   const got =
     tries(pitches.slice(0, 3), portrait, true) ??
+    // 特写：先放宽「在开口正上方」（只要不被看台挡），不急着把俯角抬高
+    (relax ? tries(pitches.slice(0, 3), portrait, true, false) : null) ??
     tries(pitches, portrait, true) ??
+    (cap ? tries(pitches, portrait, true, false) : null) ??
     tries(pitches, portrait, false) ??
+    (cap ? tries(pitches, portrait, false, false) : null) ??
     (portrait ? tries(pitches, false, false) : null)
   if (got) return got
   // 开口里放不下（竖屏全景人站得很开）：选退得最近的方位，俯角往高试到不被建筑挡
@@ -723,9 +734,10 @@ function findShot(
     }
   }
   if (best) return best
-  const d = dirOf(prefer, deg(85))
+  const top = cap ? pitches[0] : deg(85)
+  const d = dirOf(prefer, top)
   const s = solve(scratch, d, shot.boxes, win)
-  return { target: s.target, dist: s.dist, az: prefer, pitch: deg(85) }
+  return { target: s.target, dist: s.dist, az: prefer, pitch: top }
 }
 
 /** 一群人散开最长的方向（主轴）对应的镜头方位角，两个朝向里取离 near 近的 */
@@ -801,14 +813,16 @@ function driveCamera(
   ctl: { target: THREE.Vector3 },
   portrait: boolean,
   reserve: number,
+  reserveB = 0,
 ) {
   const shot = shotOf(st, fighters)
   if (!shot.boxes.length) return
   const base = WINDOWS[portrait ? 'portrait' : 'landscape']
   // 右边让出战报侧栏：窗口的横向范围按剩下的宽度等比缩
+  // 下边让出字幕条：纵向同理（y 从画面顶往下量）
   const squeeze = (w: FitWindow): FitWindow => ({
     x: [w.x[0] * (1 - reserve), w.x[1] * (1 - reserve)],
-    y: w.y,
+    y: [w.y[0] * (1 - reserveB), w.y[1] * (1 - reserveB)],
   })
   const wins = {
     wide: squeeze(base.wide),
@@ -845,6 +859,7 @@ function driveCamera(
         : portrait
           ? undefined
           : (c, t) => wallTopHigh(c, t),
+      shot.win === 'duel',
     )
     // 全景：变化不大就不动，免得镜头一直在蠕动
     if (fresh || shot.win !== 'wide' || !similar(g, cs.goal)) cs.goal = g
@@ -890,11 +905,13 @@ function BattleCam({
   fighters,
   portrait,
   reserve,
+  reserveB,
 }: {
   stage: Stage
   fighters: readonly Battle3DFighter[]
   portrait: boolean
   reserve: number
+  reserveB: number
 }) {
   const get = useThree((s) => s.get)
   const cs = useMemo<CamState>(
@@ -910,7 +927,16 @@ function BattleCam({
     const { camera, controls } = get()
     const ctl = controls as unknown as { target: THREE.Vector3 } | null
     if (!ctl?.target) return
-    driveCamera(cs, stage, fighters, camera as THREE.PerspectiveCamera, ctl, portrait, reserve)
+    driveCamera(
+      cs,
+      stage,
+      fighters,
+      camera as THREE.PerspectiveCamera,
+      ctl,
+      portrait,
+      reserve,
+      reserveB,
+    )
   })
   return null
 }
@@ -933,6 +959,7 @@ export function Battle3D({
   clock,
   fluid = true,
   reserveRight = 0,
+  reserveBottom = 0,
 }: Props) {
   const toWorld = useMemo(
     () =>
@@ -999,7 +1026,13 @@ export function Battle3D({
         />
       ))}
       <AimLine stage={stage} fighters={fighters} />
-      <BattleCam stage={stage} fighters={fighters} portrait={portrait} reserve={reserveRight} />
+      <BattleCam
+        stage={stage}
+        fighters={fighters}
+        portrait={portrait}
+        reserve={reserveRight}
+        reserveB={reserveBottom}
+      />
     </SceneCanvas>
   )
 }

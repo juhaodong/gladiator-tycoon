@@ -437,6 +437,13 @@ function VrmImpactFrame({ age }: { age: () => number | null }) {
     [],
   )
   useEffect(() => () => ink.dispose(), [ink])
+  const mine = useRef(false)
+  useEffect(
+    () => () => {
+      if (mine.current) impactHtml(-1)
+    },
+    [],
+  )
   const frames = useRef(0)
   const prev = useRef<number | null>(null)
   const hidden = useRef<THREE.Object3D[]>([])
@@ -452,6 +459,7 @@ function VrmImpactFrame({ age }: { age: () => number | null }) {
       saved.current = null
       IMPACT_ON.value = false
     }
+
     const a = age()
     // 命中后真正画出来的前两帧；钉帧截图（逐帧拍 GIF）时按「命中后 2/60 秒内」算
     if (a === null || a < 0) frames.current = 0
@@ -462,6 +470,10 @@ function VrmImpactFrame({ age }: { age: () => number | null }) {
     const win = (window as { __wsImpact?: number }).__wsImpact ?? IMPACT_FRAMES / 60 + 1e-3
     const on = a !== null && a >= 0 && (a < win || frames.current < IMPACT_FRAMES)
     if (a !== null && a >= 0) frames.current++
+    if (on !== mine.current) {
+      mine.current = on
+      impactHtml(on ? 1 : -1)
+    }
     if (!on) return
     IMPACT_ON.value = true
     // 除了斗士，场上别的都藏起来；斗士统一画成墨色
@@ -483,6 +495,16 @@ function VrmImpactFrame({ age }: { age: () => number | null }) {
     scene.overrideMaterial = ink
   })
   return null
+}
+
+/**
+ * 叠在画面上的 DOM（名牌、字幕、纪事）也跟着冲击帧藏起来（index.css 的 .impact-frame）。
+ * 场上每人一个冲击帧组件，按计数开关，免得一个人关掉了另一个人正亮着的。
+ */
+let impactCount = 0
+function impactHtml(d: number) {
+  impactCount = Math.max(0, impactCount + d)
+  document.documentElement.classList.toggle('impact-frame', impactCount > 0)
 }
 
 // ── 受击火花：命中点一个白色星形爆闪 + 5 片阵营色碎片往外飞，约 3 帧，不见血 ──

@@ -259,3 +259,13 @@ body::after {
     transform: rotate(0deg);
   }
 }
+
+/* 叠在 3D 画面上的纪事：浅字加一圈暗影，任何底色上都读得清 */
+.battle-overlay {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+/* 冲击帧那两帧：名牌、字幕、纪事全部藏起来，只留剪影和集中线 */
+.impact-frame .hide-on-impact {
+  visibility: hidden;
+}

@@ -17,6 +17,7 @@ import { BattleArena } from '../components/BattleArena'
 import { BattleEndModal } from '../components/BattleEndModal'
 import { FighterAvatar } from '../components/FighterAvatar'
 import { BattleLog, type CrowdLogLine } from '../components/BattleLog'
+import { CompactBattleLog } from '../components/CompactBattleLog'
 import { DeathLetterModal } from '../components/DeathLetterModal'
 import { FighterStatusCard } from '../components/FighterStatusCard'
 import { narrateBattle, type NarrationActor } from '../domain/combat/narrate'
@@ -25,7 +26,7 @@ import { portraitOf } from '../domain/avatar/portrait'
 import { useArenaAudio } from '../hooks/useArenaAudio'
 import { RotatePrompt } from '../components/RotatePrompt'
 import { useCombatSession, type FighterMark } from '../hooks/useCombatSession'
-import { tryLockLandscape } from '../lib/orientation'
+import { SIDEBAR_SHARE, TICKER_SHARE, tryLockLandscape } from '../lib/orientation'
 import { useI18n, type I18n } from '../hooks/useI18n'
 import { arenaText, crowdLineText, tierName } from '../i18n/glossary/arena'
 import { narrationBook } from '../i18n/glossary/battle-narration'
@@ -65,7 +66,7 @@ export function BattlePage() {
   // 手机（短边 < 520px）：3D 铺满、战报做成可收起的半透明侧栏；竖屏先提示横过来
   const [compact, setCompact] = useState(() => isPhone())
   const [keepPortrait, setKeepPortrait] = useState(false)
-  const [logOpen, setLogOpen] = useState(true)
+  const [logOpen, setLogOpen] = useState(false)
   useEffect(() => {
     const on = () => {
       setPortrait(window.innerHeight > window.innerWidth)
@@ -248,7 +249,8 @@ export function BattlePage() {
               quality={quality}
               inside={(x, y) => insideArena(x, y, gridW, gridH)}
               portrait={portrait}
-              reserveRight={compact && !portrait && logOpen ? 0.28 : 0}
+              reserveRight={compact && !portrait && logOpen ? SIDEBAR_SHARE : 0}
+              reserveBottom={compact && !logOpen ? TICKER_SHARE : 0}
             />
           </Suspense>
         ) : (
@@ -410,80 +412,49 @@ export function BattlePage() {
       {compact && (
         <>
           {/* 顶部一条细的看台情绪条 */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-1 bg-black/40">
+          <div className="hide-on-impact pointer-events-none absolute inset-x-0 top-0 z-20 h-1 bg-black/40">
             <div
               className="h-full bg-gradient-to-r from-bronze-600 to-blood-400 transition-[width] duration-500"
               style={{ width: `${Math.round(currentMood)}%` }}
             />
           </div>
-          {/* 纪事：横屏右侧 28% 半透明侧栏，竖屏放下方 40%；都能收起 */}
-          {logOpen ? (
-            <aside
-              className={`absolute z-20 flex flex-col rounded-l-md bg-sand-950/60 backdrop-blur-[2px] ${
-                portrait
-                  ? 'inset-x-0 bottom-0 h-[40%] rounded-none'
-                  : 'bottom-14 right-0 top-3 w-[28%]'
-              }`}
-              style={{ paddingRight: 'env(safe-area-inset-right)' }}
-            >
-              <button
-                onClick={() => setLogOpen(false)}
-                className="self-end px-2 py-1 text-[11px] text-ink-300 hover:text-bronze-400"
-              >
-                {i18n.t('battle.logHide')} ›
-              </button>
-              <div className="min-h-0 flex-1 text-[12px]">
-                <BattleLog
-                  events={session.visibleEvents}
-                  actors={narrationActors}
-                  crowdByIndex={crowdByIndex}
-                  bare
-                  heightClass="h-full"
-                />
-              </div>
-            </aside>
-          ) : (
-            <button
-              onClick={() => setLogOpen(true)}
-              className="absolute right-2 top-3 z-20 rounded-sm border border-bronze-600/40 bg-sand-950/70 px-2 py-1 text-[11px] text-parchment-100"
-              style={{ marginRight: 'env(safe-area-inset-right)' }}
-            >
-              ‹ {i18n.t('battle.logShow')}
-            </button>
-          )}
-          {/* 播放控制：左下，避开刘海和手势条 */}
-          <div
-            className="absolute bottom-2 left-2 z-20 flex items-center gap-2 rounded-sm border border-bronze-600/35 bg-sand-950/75 px-2 py-1.5"
-            style={{
-              marginLeft: 'env(safe-area-inset-left)',
-              marginBottom: 'env(safe-area-inset-bottom)',
-            }}
-          >
-            {session.playing ? (
-              <Ctl onClick={session.pause} primary>
-                {i18n.t('battle.pause')}
-              </Ctl>
-            ) : (
-              <Ctl onClick={session.play} disabled={ended} primary>
-                {i18n.t('battle.play')}
-              </Ctl>
-            )}
-            <select
-              value={session.speed}
-              onChange={(e) => session.setSpeed(Number(e.target.value))}
-              className="rounded-sm border border-bronze-600/35 bg-transparent px-1 py-0.5 text-xs text-parchment-100"
-            >
-              <option value={0.5}>0.5×</option>
-              <option value={1}>1×</option>
-              <option value={2}>2×</option>
-              <option value={4}>4×</option>
-            </select>
-            <span className="font-serif text-[11px] tabular-nums text-ink-300">
-              {session.currentIndex}/{session.total}
-            </span>
-            <Ctl onClick={session.skipToEnd}>{i18n.t('battle.skipToEnd')}</Ctl>
-            {ended && <Ctl onClick={session.reset}>{i18n.t('battle.replay')}</Ctl>}
-          </div>
+          {/* 纪事：默认收起成底部两行字幕（左边是播放控制），点一下展开成侧栏 */}
+          <CompactBattleLog
+            events={session.visibleEvents}
+            actors={narrationActors}
+            crowdByIndex={crowdByIndex}
+            portrait={portrait}
+            open={logOpen}
+            onOpen={setLogOpen}
+            controls={
+              <>
+                {session.playing ? (
+                  <Ctl onClick={session.pause} primary>
+                    {i18n.t('battle.pause')}
+                  </Ctl>
+                ) : (
+                  <Ctl onClick={session.play} disabled={ended} primary>
+                    {i18n.t('battle.play')}
+                  </Ctl>
+                )}
+                <select
+                  value={session.speed}
+                  onChange={(e) => session.setSpeed(Number(e.target.value))}
+                  className="rounded-sm border border-bronze-600/35 bg-transparent px-1 py-0.5 text-xs text-parchment-100"
+                >
+                  <option value={0.5}>0.5×</option>
+                  <option value={1}>1×</option>
+                  <option value={2}>2×</option>
+                  <option value={4}>4×</option>
+                </select>
+                <span className="font-serif text-[11px] tabular-nums text-ink-300">
+                  {session.currentIndex}/{session.total}
+                </span>
+                <Ctl onClick={session.skipToEnd}>{i18n.t('battle.skipToEnd')}</Ctl>
+                {ended && <Ctl onClick={session.reset}>{i18n.t('battle.replay')}</Ctl>}
+              </>
+            }
+          />
           {portrait && !keepPortrait && renderer === '3d' && (
             <RotatePrompt onKeep={() => setKeepPortrait(true)} />
           )}
