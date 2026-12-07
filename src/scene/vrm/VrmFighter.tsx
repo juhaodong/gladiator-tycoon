@@ -264,6 +264,12 @@ export interface VrmFighterProps {
    * 每帧读。
    */
   spot?: () => { glow: number; dim: number }
+  /**
+   * 战斗里每帧挪人用：外层（位置、朝向，光圈跟着）和内层（只有身体，倒地时转它）。
+   * 特效（刀光、拟声字）是按世界坐标画的，所以人不能套在别的有变换的组里，只能这样从里面挪。
+   */
+  placeRef?: React.Ref<THREE.Group>
+  bodyRef?: React.Ref<THREE.Group>
 }
 
 /** 这个人身上的材质：复制一份自己的（装备材质是各人共用的缓存），记下原色好压暗 */
@@ -435,6 +441,8 @@ export function VrmFighter({
   motion,
   time: timeFn,
   spot,
+  placeRef,
+  bodyRef,
 }: VrmFighterProps) {
   const [vrm, setVrm] = useState<VRM | null>(null)
   const [kit, setKit] = useState<VrmKit | null>(null)
@@ -592,8 +600,10 @@ export function VrmFighter({
   if (!vrm) return null
   return (
     <>
-      <group position={position} rotation-y={rotationY}>
-        <primitive object={vrm.scene} />
+      <group ref={placeRef} position={position} rotation-y={rotationY}>
+        <group ref={bodyRef}>
+          <primitive object={vrm.scene} />
+        </group>
         {halo && (
           <mesh
             ref={haloRef}

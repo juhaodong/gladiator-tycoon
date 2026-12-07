@@ -100,6 +100,8 @@ interface Anim {
   hp?: number
   /** 头顶名牌的显示程度 0..1 */
   tag: number
+  /** 站在镜头和焦点之间的旁人（压得更暗） */
+  front: boolean
 }
 
 interface Stage {
@@ -188,6 +190,7 @@ function sample(
         glow: 0,
         dim: 0,
         tag: 0,
+        front: false,
       }
       st.anims.set(f.id, a)
     }
@@ -260,7 +263,7 @@ function sample(
     const on = f.id === actor
     const hit = f.id === target
     const gw = on ? 1 : 0
-    const dm = actor && !on && !hit ? 0.2 : 0
+    const dm = actor && !on && !hit ? (a.front ? 0.5 : 0.2) : 0
     const k = Math.min(1, dt * 8)
     a.glow += (gw - a.glow) * k
     a.dim += (dm - a.dim) * k
@@ -361,6 +364,7 @@ function Fighter3D({
   const fall = useRef<THREE.Group>(null)
   const tag = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLDivElement>(null)
+  const tagG = useRef<THREE.Group>(null)
   const attack = useMemo(
     () => ({
       cycle: 1e6,
@@ -399,49 +403,52 @@ function Fighter3D({
     const a = stage.anims.get(f.id)
     if (!a || !g.current || !fall.current) return
     placeFighter(g.current, fall.current, a, stage.T)
+    tagG.current?.position.set(a.x, 0, a.z)
     paintTag(tag.current, bar.current, a, f.maxHp)
     const d = a.dieAt > 0
     if (d !== dead) setDead(d)
   })
   const color = f.side === 'blue' ? TEAM_BLUE : TEAM_RED
   return (
-    <group ref={g}>
-      <group ref={fall}>
-        <VrmFighter
-          instance={f.id}
-          gear={gear}
-          url={vrmUrl(gear)}
-          team={color}
-          attack={attack}
-          hurt={hurt}
-          halo
-          down={dead}
-          fluid={fluid}
-          motion={fluid ? motion : undefined}
-          time={now}
-          spot={spot}
-        />
-      </group>
+    <>
+      <VrmFighter
+        instance={f.id}
+        gear={gear}
+        url={vrmUrl(gear)}
+        team={color}
+        attack={attack}
+        hurt={hurt}
+        halo
+        down={dead}
+        fluid={fluid}
+        motion={fluid ? motion : undefined}
+        time={now}
+        spot={spot}
+        placeRef={g}
+        bodyRef={fall}
+      />
       {f.name && (
-        <Html
-          position={[0, 2.35, 0]}
-          center
-          zIndexRange={[20, 0]}
-          style={{ pointerEvents: 'none' }}
-        >
-          <div
-            ref={tag}
-            style={{ display: 'none', minWidth: 72 }}
-            className="rounded bg-black/55 px-1.5 py-0.5 text-center text-[11px] leading-tight font-bold whitespace-nowrap text-white"
+        <group ref={tagG}>
+          <Html
+            position={[0, 2.35, 0]}
+            center
+            zIndexRange={[20, 0]}
+            style={{ pointerEvents: 'none' }}
           >
-            <div>{f.name}</div>
-            <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-sm bg-white/25">
-              <div ref={bar} className="h-full" style={{ width: '100%', background: color }} />
+            <div
+              ref={tag}
+              style={{ display: 'none', minWidth: 72 }}
+              className="rounded bg-black/55 px-1.5 py-0.5 text-center text-[11px] leading-tight font-bold whitespace-nowrap text-white"
+            >
+              <div>{f.name}</div>
+              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-sm bg-white/25">
+                <div ref={bar} className="h-full" style={{ width: '100%', background: color }} />
+              </div>
             </div>
-          </div>
-        </Html>
+          </Html>
+        </group>
       )}
-    </group>
+    </>
   )
 }
 
@@ -585,6 +592,8 @@ function bottomClean(cam: THREE.PerspectiveCamera) {
 
 interface Shot {
   key: string
+  /** 这一镜的主角 */
+  ids: string[]
   boxes: THREE.Box3[]
   win: 'wide' | 'turn' | 'duel'
   /** 要看清的人（挡住他们的视线不算数） */
@@ -612,12 +621,13 @@ function shotOf(st: Stage, fighters: readonly Battle3DFighter[]): Shot {
     const a = st.anims.get(att.id)
     const b = st.anims.get(att.target)
     const far = a && b ? Math.hypot(a.x - b.x, a.z - b.z) > 4.5 : false
-    if (att.ranged && far) {
-      // 远程：出手前框住自己，命中前一瞬硬切到目标
+    if (far) {
+      // 隔得远（远程，或者长兵器够得着）：出手前框住自己，命中前一瞬硬切到目标
       const onTarget = T >= att.hit - 0.06
       const who = onTarget ? att.target : att.id
       return {
         key: `r${att.t0}${onTarget}`,
+        ids: [who],
         boxes: box(who),
         win: 'duel',
         look: [pos(who)],
@@ -627,6 +637,7 @@ function shotOf(st: Stage, fighters: readonly Battle3DFighter[]): Shot {
     }
     return {
       key: `a${att.t0}`,
+      ids: [att.id, att.target],
       boxes: [...box(att.id), ...box(att.target)],
       win: 'duel',
       look: [pos(att.id), pos(att.target)],
@@ -668,6 +679,7 @@ function shotOf(st: Stage, fighters: readonly Battle3DFighter[]): Shot {
     }
     return {
       key: `t${turn.t0}`,
+      ids,
       boxes,
       win: ids.length > 1 ? 'duel' : 'turn',
       look: ids.map(pos),
@@ -677,6 +689,7 @@ function shotOf(st: Stage, fighters: readonly Battle3DFighter[]): Shot {
   const all = fighters.filter((f) => alive(f.id))
   return {
     key: 'wide',
+    ids: [],
     boxes: all.flatMap((f) => box(f.id)),
     win: 'wide',
     look: [],
@@ -786,6 +799,15 @@ function driveCamera(
   ctl.target.copy(c.target)
   cam.position.copy(c.target).addScaledVector(dirOf(c.az, c.pitch), c.dist)
   cam.lookAt(c.target)
+  // 挡在镜头前面的旁人：比主角离镜头近 1 米以上的，压暗到一半（下一帧生效）
+  let near = Infinity
+  for (const id of shot.ids) {
+    const a = st.anims.get(id)
+    if (a) near = Math.min(near, Math.hypot(a.x - cam.position.x, a.z - cam.position.z))
+  }
+  for (const [id, a] of st.anims)
+    a.front =
+      !shot.ids.includes(id) && Math.hypot(a.x - cam.position.x, a.z - cam.position.z) < near - 1
 }
 
 function BattleCam({

@@ -60,6 +60,7 @@ function CamHook() {
       ctl?.target.set(...t)
       ctl?.update()
     }
+    ;(window as unknown as { __scene: unknown }).__scene = get().scene
     ;(window as unknown as { __glInfo: unknown }).__glInfo = () => {
       // 后期会在最后画一张全屏三角形，info 会被冲掉，所以直接数场景里看得见的面
       let tris = 0
