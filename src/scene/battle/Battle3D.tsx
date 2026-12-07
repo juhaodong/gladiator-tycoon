@@ -108,6 +108,8 @@ interface Anim {
   tag: number
   /** 站在镜头和焦点之间的旁人（压得更暗） */
   front: boolean
+  /** 交锋画面里的局外人：整个人藏起来 */
+  hidden: boolean
   /** 名牌往上错开（和行动者挨得太近） */
   tagUp: boolean
 }
@@ -199,6 +201,7 @@ function sample(
         dim: 0,
         tag: 0,
         front: false,
+        hidden: false,
         tagUp: false,
       }
       st.anims.set(f.id, a)
@@ -325,6 +328,7 @@ function resetStage(st: Stage) {
 // ── 人 ───────────────────────────────────────────────────────────────
 
 function placeFighter(g: THREE.Group, a: Anim) {
+  g.visible = !a.hidden
   g.position.set(a.x, 0, a.z)
   g.rotation.y = a.face
 }
@@ -332,7 +336,7 @@ function placeFighter(g: THREE.Group, a: Anim) {
 /** 头顶名牌：名字 + 血条，直接改 DOM（不走 React 渲染） */
 function paintTag(el: HTMLDivElement | null, bar: HTMLDivElement | null, a: Anim, max?: number) {
   if (!el) return
-  el.style.opacity = String(a.tag)
+  el.style.opacity = String(a.hidden ? 0 : a.tag)
   // 两人名牌挨得近：被打的那个往上错开一行
   el.style.transform = a.tagUp ? 'translateY(-30px)' : ''
   el.style.display = a.tag > 0.01 ? 'block' : 'none'
@@ -620,7 +624,9 @@ const SIDE = {
   /** 俯角：从低往高试 */
   pitches: [22, 26, 30, 36, 42, 50].map(deg),
   /** 全场镜头的俯角：人散得开时镜头得退到看台上空，再不行就一路抬高 */
-  widePitches: [28, 32, 36, 40, 45, 50, 55, 60, 66, 72].map(deg),
+  widePitches: [45, 50, 55, 60, 66, 72].map(deg),
+  /** 交锋画面里人最多占屏高多少 */
+  duelTall: 0.52,
   /** 镜头偏离「两人连线的垂线」多少：竖屏画面窄，斜着看能把两人收进纵深里 */
   skew: { portrait: deg(38), landscape: deg(12) },
   /** 人最多占屏高多少（再近就太挤） */
@@ -726,6 +732,10 @@ interface CamState {
   cur: Goal | null
   /** 上一镜框的人（没人行动时接着看他们，不拉回全景） */
   lastIds: string[]
+  /** 地图视角上次的方位（交锋完切回来还是那个角度） */
+  wideAz: number | null
+  /** 上一镜是不是交锋画面 */
+  duel: boolean
 }
 
 const ndc = new THREE.Vector3()
@@ -787,7 +797,8 @@ function findSide(
   const w0 = base[portrait ? 'portrait' : 'landscape']
   const win: FitWindow = { x: [w0.x[0], w0.x[1] - reserve], y: w0.y }
   const skew = SIDE.skew[portrait ? 'portrait' : 'landscape']
-  const minDist = 2.1 / (2 * Math.tan(deg(scratch.fov) / 2) * SIDE.maxTall)
+  const minDist =
+    2.1 / (2 * Math.tan(deg(scratch.fov) / 2) * (shot.wide ? SIDE.maxTall : SIDE.duelTall))
   let cands: number[]
   if (shot.wide) {
     // 全场：垂直于大家散开最长的那条轴看（散开的方向横在屏幕上），两侧各一个，略偏一点有纵深
@@ -891,8 +902,10 @@ function driveCamera(
   const fresh = shot.key !== cs.key
   if (fresh || st.T - cs.at > 0.1 || st.T < cs.at) {
     const scratch = cam.clone()
-    const curAz = cs.cur ? cs.goal.az : portrait ? -Math.PI / 2 : Math.atan2(-3, 11)
+    const home = portrait ? -Math.PI / 2 : Math.atan2(-3, 11)
+    const curAz = shot.wide ? (cs.wideAz ?? home) : cs.cur ? cs.goal.az : home
     cs.goal = findSide(scratch, shot, curAz, portrait, reserve)
+    if (shot.wide) cs.wideAz = cs.goal.az
     cs.key = shot.key
     cs.at = st.T
     if (st.clock)
@@ -903,7 +916,10 @@ function driveCamera(
       }
   }
   const g = cs.goal
-  if (!cs.cur || st.dt === 0 || st.dt > 0.5) {
+  // 战棋的切法：地图 ↔ 交锋画面、交锋画面之间都是硬切；地图视角自己才慢慢跟
+  const cut = fresh && (!shot.wide || cs.duel)
+  cs.duel = !shot.wide
+  if (!cs.cur || cut || st.dt === 0 || st.dt > 0.5) {
     cs.cur = { target: g.target.clone(), dist: g.dist, az: g.az, pitch: g.pitch }
   } else {
     const c = cs.cur
@@ -926,6 +942,7 @@ function driveCamera(
   for (const [id, a] of st.anims)
     a.front =
       !shot.ids.includes(id) && Math.hypot(a.x - cam.position.x, a.z - cam.position.z) < near - 1
+  for (const [id, a] of st.anims) a.hidden = !shot.wide && !shot.ids.includes(id)
 }
 
 function BattleCam({
@@ -947,6 +964,8 @@ function BattleCam({
       goal: { target: new THREE.Vector3(), dist: 10, az: 0, pitch: 1 },
       cur: null,
       lastIds: [],
+      wideAz: null,
+      duel: false,
     }),
     [],
   )
