@@ -11,6 +11,7 @@ import { generateFighter } from '../domain/fighter/generate'
 import { Rng } from '../domain/rng'
 import type { BattleEvent } from '../models/Battle'
 import { Battle3D, type Battle3DFighter } from '../scene/battle/Battle3D'
+import { Battle3D2 } from '../scene/battle2/Battle3D2'
 import { useGraphicsStore } from '../store/graphics'
 
 const q = new URLSearchParams(location.search)
@@ -19,6 +20,8 @@ const SEED = Number(q.get('seed') ?? 7)
 const SPEED = Number(q.get('speed') ?? 1)
 /** &stiff=1：关掉动作混合 / 呼吸 / 步伐，和旧版对比用 */
 const STIFF = q.get('stiff') === '1'
+/** &cam=side：设计线程的侧面跟拍镜头样片 */
+const View = q.get('cam') === 'side' ? Battle3D2 : Battle3D
 /** 逐帧截图：脚本设 window.__wsTime（秒），事件进度和动作都按它走 */
 const pinned = () => (window as { __wsTime?: number }).__wsTime
 const clock = () => pinned() ?? performance.now() / 1000
@@ -65,7 +68,7 @@ export function BattleHarness() {
   if (!run || !begin) return <div className="h-dvh bg-sand-950" />
   return (
     <div className="h-dvh w-screen bg-sand-950">
-      <Battle3D
+      <View
         fighters={run.fighters}
         events={run.events}
         index={idx}
