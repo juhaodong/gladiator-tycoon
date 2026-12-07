@@ -21,7 +21,8 @@ import * as THREE from 'three'
 import type { WeaponType } from '../../data/weapons'
 import type { BattleEvent } from '../../models/Battle'
 import type { Quality } from '../../store/graphics'
-import { type ClipPose, clipsReady, emptyPose, loadClips, sampleClip } from '../anim/clips'
+import { BOW_SHOT, loadAllClips, SPEAR_THRUST } from '../anim/authored'
+import { type ClipPose, clipsReady, emptyPose, sampleClip } from '../anim/clips'
 import { ClipDriver, type Want } from '../anim/driver'
 import { Arena } from '../arena/Arena'
 import { corners, type FitWindow, solve } from '../arena/fit'
@@ -117,6 +118,8 @@ interface Anim {
   stunAt?: number
   /** 这一招带出的特殊招式 */
   attackSkill?: string
+  /** 这一下用的是中途换上的投枪 / 弓：按投掷演，不出刀光 */
+  attackProxy?: boolean
   /** 体力 0..1 */
   st: number
   dieAt: number
@@ -157,6 +160,8 @@ interface Stage {
   platforms: [number, number][]
   /** 立柱的位置：镜头别让它挡住交手的人 */
   pillars: THREE.Vector3[]
+  /** 交锋画面里挡在两人前面的立柱先不画（下标同 pillars） */
+  pillarOff: boolean[]
 }
 
 const ease = (x: number) => {
@@ -248,6 +253,7 @@ function sample(
         a.attackAt = k.t0
         myAttack = k
         a.attackSkill = k.skill
+        a.attackProxy = !!k.proxy
         break
       }
     }
@@ -425,13 +431,21 @@ function paintTag(
 // ── 动画片段 ─────────────────────────────────────────────────────────
 
 /** 每个流派出招用哪个片段；contact = 片段里刃到人的时刻（秒），对齐时间表的命中时刻 */
-const ATTACK_CLIP: Partial<Record<VrmGear, { clip: string; contact: number; travel?: number }>> = {
+const ATTACK_CLIP: Partial<Record<VrmGear, AttackClip>> = {
   murmillo: { clip: 'Sword_A', contact: 0.3, travel: 0.15 },
   thraex: { clip: 'Sword_Attack', contact: 0.72 },
   barbarian: { clip: 'Sword_Attack', contact: 0.72 },
-  hoplo: { clip: 'Sword_Attack', contact: 0.72 },
+  hoplo: { clip: 'Spear_Thrust', contact: SPEAR_THRUST.contact },
+  archer: { clip: 'Bow_Shot', contact: BOW_SHOT.release, sync: 'release' },
   veles: { clip: 'OverhandThrow', contact: 0.7 },
   pugil: { clip: 'Punch_Cross', contact: 0.4 },
+}
+type AttackClip = {
+  clip: string
+  contact: number
+  travel?: number
+  /** 片段里的 contact 对齐出招的哪一刻：默认命中（投掷是离手）；strike = 开始出手；release = 离手 */
+  sync?: 'strike' | 'release'
 }
 /** 调动作用：截图脚本通过 window.__forceClip 强制所有出招用某个片段 */
 const DEBUG_CLIP: { over?: { clip: string; contact: number; travel?: number } } = {}
@@ -457,6 +471,17 @@ function skillClip(
     : { clip: 'Sword_A', contact: 0.3, travel: 0.5, gap: 1.3 }
 }
 
+/** 右手拿着能收起来的兵器的流派（拳套脱不下来，弓手和投枪手本来就是远程） */
+const HAND_WEAPON = new Set<VrmGear>(['murmillo', 'thraex', 'barbarian', 'hoplo'])
+/** 换上投枪 / 弓的近战斗士：没有弓的片段，都按过肩投掷演（脱手对齐离手时刻） */
+const PROXY_CLIP = { clip: 'OverhandThrow', contact: 0.7, sync: 'strike' as const }
+
+function attackClipOf(a: Anim | undefined, gear: VrmGear): AttackClip | undefined {
+  if (DEBUG_CLIP.over) return DEBUG_CLIP.over
+  if (a?.attackProxy) return PROXY_CLIP
+  return skillClip(a?.attackSkill, gear) ?? ATTACK_CLIP[gear]
+}
+
 /** 交锋时两人中心至少隔多远（米）：按出招够得着的距离定，拳头短一些 */
 const DUEL_GAP: Partial<Record<VrmGear, number>> & { default: number } = {
   default: 1.7,
@@ -478,11 +503,16 @@ const JOG = { clip: 'Jog_Fwd_Loop', cycle: 0.933, stride: 2.9 }
 const DEATH_RATE = 1.35
 
 /** 出招进度 t（0..1）对应片段里的第几秒 */
-function attackClipTime(gear: VrmGear, t: number, over?: { contact: number }) {
+function attackClipTime(gear: VrmGear, t: number, over?: AttackClip) {
   const spec = VRM_ATTACK[gear]
   const ac = over ?? ATTACK_CLIP[gear]!
   // 投掷：片段里脱手的那一刻对齐「离手」，不是对齐命中（东西还要飞一会儿）
-  const sync = spec.kind === 'throw' ? (spec.release ?? spec.hit) : spec.hit
+  const sync =
+    ac.sync === 'strike'
+      ? spec.strikeFrom
+      : spec.kind === 'throw' || ac.sync === 'release'
+        ? (spec.release ?? spec.hit)
+        : spec.hit
   return Math.max(0, (t - sync) * spec.dur + ac.contact)
 }
 
@@ -492,11 +522,10 @@ function wantOf(a: Anim, gear: VrmGear, T: number, salt: number): Want | null {
   // 被打翻（沉重打击、擒抱）：仰面摔出去，躺到下一回合爬起来
   if (a.stunAt !== undefined)
     return { clip: 'Hit_Knockback', time: T - a.stunAt, key: a.stunAt, fade: 0.05 }
-  const ac = DEBUG_CLIP.over ?? skillClip(a.attackSkill, gear) ?? ATTACK_CLIP[gear]
+  const ac = attackClipOf(a, gear)
   const spec = VRM_ATTACK[gear]
   const at = T - a.attackAt
   if (at >= 0 && at < spec.dur + 0.35) {
-    // 弓手还没有片段：出招这一段退回手摆
     if (!ac) return null
     return {
       clip: ac.clip,
@@ -549,8 +578,7 @@ function Fighter3D({
   const clipAt = useMemo(
     () => (t: number) => {
       // 要和 wantOf 选的是同一个片段：不然量完刀光摆回来时，装备和身体各摆各的
-      const skill = stage.anims.get(f.id)?.attackSkill
-      const ac = DEBUG_CLIP.over ?? skillClip(skill, gear) ?? ATTACK_CLIP[gear]
+      const ac = attackClipOf(stage.anims.get(f.id), gear)
       if (!ac) return null
       fxPose.p ??= emptyPose()
       return sampleClip(fxPose.p, ac.clip, attackClipTime(gear, t, ac), false, ac.travel ?? 1)
@@ -576,6 +604,7 @@ function Fighter3D({
       cycle: 1e6,
       impact: true,
       push: false,
+      asRanged: () => !!stage.anims.get(f.id)?.attackProxy,
       time: () => stage.T - (stage.anims.get(f.id)?.attackAt ?? LONG_AGO),
     }),
     [stage, f.id],
@@ -593,6 +622,38 @@ function Fighter3D({
     () => () => {
       const a = stage.anims.get(f.id)
       return { speed: a?.speed ?? 0, phase: a?.phase ?? 0 }
+    },
+    [stage, f.id],
+  )
+  // 换上投枪 / 弓出手的那一下，手里原来的剑先收起来
+  const hideWeapon = useMemo(
+    () => () => {
+      const a = stage.anims.get(f.id)
+      if (!a?.attackProxy) return false
+      const at = stage.T - a.attackAt
+      return at > -0.3 && at < VRM_ATTACK[gear].dur + 0.2
+    },
+    [stage, f.id, gear],
+  )
+  // 弓弦跟着拉弓片段走：搭箭后拉开，松弦那一刻弹回去
+  const bowDraw = useMemo(
+    () => () => {
+      const a = stage.anims.get(f.id)
+      const ac = attackClipOf(a, gear)
+      if (!a || ac?.clip !== 'Bow_Shot') return 0
+      const at = stage.T - a.attackAt
+      const spec = VRM_ATTACK[gear]
+      if (at < 0 || at > spec.dur) return 0
+      const t = attackClipTime(gear, at / spec.dur, ac)
+      return t < BOW_SHOT.release ? ease((t - BOW_SHOT.nock) / (BOW_SHOT.full - BOW_SHOT.nock)) : 0
+    },
+    [stage, f.id, gear],
+  )
+  // 倒地片段里人躺平之后，盾也跟着放平
+  const shieldFlat = useMemo(
+    () => () => {
+      const a = stage.anims.get(f.id)
+      return a && a.dieAt > 0 ? ease((stage.T - a.dieAt - 0.9) / 0.5) : 0
     },
     [stage, f.id],
   )
@@ -640,6 +701,9 @@ function Fighter3D({
         placeRef={g}
         chestRef={chest}
         downTime={clips ? undefined : down}
+        shieldFlat={clips ? shieldFlat : undefined}
+        bowDraw={clips && gear === 'archer' ? bowDraw : undefined}
+        hideWeapon={HAND_WEAPON.has(gear) ? hideWeapon : undefined}
         clip={clips ? clip : undefined}
         clipAt={clips ? clipAt : undefined}
       />
@@ -1533,6 +1597,30 @@ function driveCamera(
     a.front =
       !shot.ids.includes(id) && Math.hypot(a.x - cam.position.x, a.z - cam.position.z) < near - 1
   for (const [id, a] of st.anims) a.hidden = !shot.wide && !shot.ids.includes(id)
+  // 交锋画面里挡人的立柱先不画（机位绕不开的时候兜底）：
+  // 比两人都近、落在画面里的；或者夹在两人之间那一段画面里、不比远的那个人更远的
+  cam.updateMatrixWorld()
+  let far = 0
+  let x0 = Infinity
+  let x1 = -Infinity
+  for (const id of shot.ids) {
+    const a = st.anims.get(id)
+    if (!a) continue
+    far = Math.max(far, Math.hypot(a.x - cam.position.x, a.z - cam.position.z))
+    const sx = ndc.set(a.x, 1, a.z).project(cam).x
+    x0 = Math.min(x0, sx)
+    x1 = Math.max(x1, sx)
+  }
+  for (let i = 0; i < st.pillars.length; i++) {
+    const p = st.pillars[i]
+    const d = Math.hypot(p.x - cam.position.x, p.z - cam.position.z)
+    const sx = ndc.copy(p).project(cam).x
+    st.pillarOff[i] =
+      !shot.wide &&
+      ndc.z < 1 &&
+      ((d < near - 0.3 && Math.abs(sx) < 1.15) || (d < far + 0.3 && sx > x0 - 0.3 && sx < x1 + 0.3))
+  }
+  if (st.clock) (window as { __pillarOff?: boolean[] }).__pillarOff = st.pillarOff
   // 交锋画面的血条面板：按屏幕上的左右排
   if (!shot.wide && shot.ids.length === 2) {
     cam.updateMatrixWorld()
@@ -1614,7 +1702,7 @@ export function Battle3D({
 }: Props) {
   const [ready, setReady] = useState(clipsReady())
   useEffect(() => {
-    if (clips && !ready) loadClips().then(() => setReady(true))
+    if (clips && !ready) loadAllClips().then(() => setReady(true))
   }, [clips, ready])
   const toWorld = useMemo(
     () =>
@@ -1645,6 +1733,7 @@ export function Battle3D({
           const [x, z] = toWorld(c.pos[0], c.pos[1])
           return new THREE.Vector3(x, 1.1, z)
         }),
+      pillarOff: [],
       reported: [0],
       lastProp: 0,
       clock,
@@ -1707,7 +1796,7 @@ export function Battle3D({
         <meshBasicMaterial color="#E2CB9E" />
       </mesh>
       <Arena inside={inside} mood={mood / 100} velariumFromAbove={false} grid />
-      <Terrain3D cells={terrain} toWorld={toWorld} />
+      <Terrain3D cells={terrain} toWorld={toWorld} pillarOff={stage.pillarOff} />
       <PathTiles stage={stage} fighters={fighters} />
       {fighters.map((f) => (
         <Fighter3D

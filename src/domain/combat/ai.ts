@@ -2,6 +2,7 @@
 
 import { RULE_INTENT_PHRASES, type RuleIntentKey } from '../../data/combatNarration'
 import { GAME_CONSTANTS } from '../../data/constants'
+import { TERRAIN_AI } from '../../data/terrain'
 import type { GameAction } from '../../models/Battle'
 import type { Rng } from '../rng'
 import { chebyshev, occupiedSet, posKey, reachableTiles, stepAway, stepToward } from './grid'
@@ -109,6 +110,45 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
     }
   }
 
+  const terrain = context.terrain
+  /** 落脚点的地形折算成移动点：越小越想站（高台为负、沙坑为正） */
+  const ground = (pos: typeof self.pos) => {
+    if (!terrain) return 0
+    const k = posKey(pos)
+    if (terrain.platform.has(k)) return -TERRAIN_AI.platformWorth
+    if (terrain.pit.has(k)) return TERRAIN_AI.pitCost
+    return 0
+  }
+
+  // 2.5 远程：够得着人、但旁边有一步能上的高台（上去照样够得着、看得见）→ 先占高台
+  if (
+    terrain &&
+    self.weapon.far > TERRAIN_AI.rangedSeekFar &&
+    inRange(self, target) &&
+    !terrain.platform.has(posKey(self.pos))
+  ) {
+    const spots = reachableTiles(
+      self.pos,
+      context.config.width,
+      context.config.height,
+      context.wallSet,
+      occupied,
+      self.movePointsRemaining,
+      terrain,
+    )
+    let best: { pos: typeof self.pos; cost: number } | null = null
+    for (const t of spots) {
+      if (!terrain.platform.has(posKey(t.pos))) continue
+      const d = chebyshev(t.pos, target.pos)
+      if (d < self.weapon.rear || d > self.weapon.far) continue
+      if (!losClear({ ...self, pos: t.pos }, target, context.wallSet, terrain)) continue
+      if (!best || t.cost < best.cost) best = { pos: t.pos, cost: t.cost }
+    }
+    if (best) {
+      return { action: { type: 'move', to: best.pos }, reasoning: say(rng, 'intoRange') }
+    }
+  }
+
   // 3. 在射程内且 LoS 通畅 → 攻击
   if (inRange(self, target) && losClear(self, target, context.wallSet, context.terrain)) {
     return { action: { type: 'attack', targetId: target.id }, reasoning: say(rng, 'attack') }
@@ -134,14 +174,22 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
   for (const t of tiles) {
     const d = chebyshev(t.pos, target.pos)
     if (d >= self.weapon.rear && d <= self.weapon.far) {
-      if (!inRangeMove || t.cost < inRangeMove.cost) {
+      // 同样够得着：挑「路费 + 地形」最划算的格子（高台值得多走几步，沙坑能不站就不站）
+      if (!inRangeMove || t.cost + ground(t.pos) < inRangeMove.cost + ground(inRangeMove.pos)) {
         inRangeMove = { pos: t.pos, cost: t.cost, dist: d }
       }
     }
     if (d < currentDist) {
       // 偏好 d 最小（最逼近 target）；同距时偏好 cost 最大 —— 把 movePoints 跑满，
       // 不要原地踏步。修复"近战面对弓箭手只挪一格"的体验问题。
-      if (!approach || d < approach.dist || (d === approach.dist && t.cost > approach.cost)) {
+      // 同距、地形也一样时才比谁跑得远；同距时先避开沙坑
+      const g = Math.max(0, ground(t.pos))
+      const ag = approach ? Math.max(0, ground(approach.pos)) : 0
+      if (
+        !approach ||
+        d < approach.dist ||
+        (d === approach.dist && (g < ag || (g === ag && t.cost > approach.cost)))
+      ) {
         approach = { pos: t.pos, cost: t.cost, dist: d }
       }
     }

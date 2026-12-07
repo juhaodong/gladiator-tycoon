@@ -245,6 +245,8 @@ export interface VrmFighterProps {
     push?: boolean
     /** 远程招式：出手前镜头框住自己，命中时硬切到目标（工坊攻击条用） */
     cut?: boolean
+    /** 这一下其实是远程（近战斗士换上投枪 / 弓）：不出刀光，不在自己跟前放命中字 */
+    asRanged?: () => boolean
     time: (clock: number) => number
   }
   /** 挨打：每 cycle 秒、在 at 秒（循环内）被打中一次，后仰再回架势 */
@@ -276,6 +278,12 @@ export interface VrmFighterProps {
   chestRef?: { current: THREE.Object3D | null }
   /** 倒下后多少秒（负数 = 还站着）：三段倒地，身体留在原地 */
   downTime?: () => number
+  /** 盾放平多少（0..1）：用片段演倒地时由外面给；不给就按 downTime 算 */
+  shieldFlat?: () => number
+  /** 用片段演拉弓时弓弦拉开多少（0..1）：每帧读 */
+  bowDraw?: () => number
+  /** 这一刻把主武器藏起来（近战斗士换上投枪 / 弓出手时，手里的剑先收着）：每帧读 */
+  hideWeapon?: () => boolean
   /**
    * 用现成动画片段摆全身（anim/clips.ts）：每帧读，返回 null 就照旧用手摆的姿势。
    * 片段自己是连续的，不再过姿势混合。
@@ -483,6 +491,9 @@ export function VrmFighter({
   placeRef,
   chestRef,
   downTime,
+  shieldFlat,
+  bowDraw,
+  hideWeapon,
   clip,
   clipAt,
 }: VrmFighterProps) {
@@ -653,10 +664,22 @@ export function VrmFighter({
     }
     if (cp) {
       const hero = VRM_HERO[gear]
-      pose = { clip: cp, leftGrip: hero.leftGrip, rightGrip: hero.rightGrip }
+      const d = bowDraw?.() ?? 0
+      pose = {
+        clip: cp,
+        leftGrip: hero.leftGrip,
+        rightGrip: hero.rightGrip,
+        bowDraw: d,
+        tipW: d > 0.02 ? 1 : 0,
+      }
     }
     applyVrmPose(vrm, pose)
     if (attack) kit?.update(pose)
+    if (hideWeapon) kit?.showWeapon(!hideWeapon())
+    // 倒地：人躺下之后盾也放平（不然盾竖在身边）
+    kit?.layShield(
+      shieldFlat ? shieldFlat() : downT >= 0 ? Math.min(1, Math.max(0, (downT - 0.6) / 0.5)) : 0,
+    )
     if (downT >= 0) placeBody(bodyRef.current, downT, url.includes('Male') ? 1.85 : 1.68)
     const em = vrm.expressionManager
     if (em) for (const [k, v] of Object.entries(face)) em.setValue(k, v ?? 0)
@@ -694,7 +717,13 @@ export function VrmFighter({
             const c = clipAt?.(t)
             const hero = VRM_HERO[gear]
             const p = c
-              ? { clip: c, leftGrip: hero.leftGrip, rightGrip: hero.rightGrip }
+              ? {
+                  clip: c,
+                  leftGrip: hero.leftGrip,
+                  rightGrip: hero.rightGrip,
+                  bowDraw: bowDraw?.() ?? 0,
+                  tipW: (bowDraw?.() ?? 0) > 0.02 ? 1 : 0,
+                }
               : fluid && t === tRef.current && mixRef.current
                 ? mixRef.current
                 : vrmAttackPose(gear, t)
@@ -706,6 +735,7 @@ export function VrmFighter({
           impact={attack.impact}
           push={attack.push ?? attack.impact}
           cut={attack.cut}
+          asRanged={attack.asRanged}
         />
       )}
     </>
