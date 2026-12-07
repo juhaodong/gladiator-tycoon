@@ -905,6 +905,8 @@ export interface VrmKit {
   clipGrip: (on: boolean) => void
   /** 倒地后把盾放平（w：0 = 照常握着，1 = 盾面朝天躺在手边）；每帧摆完姿势后调 */
   layShield: (w: number) => void
+  /** 主武器显示 / 收起 */
+  showWeapon: (on: boolean) => void
   weapon?: THREE.Object3D
   tip: (out: THREE.Vector3) => THREE.Vector3
   grip: (out: THREE.Vector3) => THREE.Vector3
@@ -2016,6 +2018,19 @@ export function buildVrmKit(
         p: mode === 'blade' ? fl.addScaledVector(fwd, 0.06) : fl,
         q: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), fwd),
       }
+    } else if (mode === 'bow') {
+      // 弓：弓臂沿手骨的竖轴，弓背朝手臂伸出去的方向（T-pose 时左手是 +X）。
+      // 手垂着时弓横在身侧，手臂平举时弓竖着对准前方。
+      obj.userData.clipRest = {
+        p: bone(hand).worldToLocal(fist.clone()),
+        q: new THREE.Quaternion().setFromRotationMatrix(
+          new THREE.Matrix4().makeBasis(
+            new THREE.Vector3(0, 0, -S),
+            new THREE.Vector3(0, 1, 0),
+            new THREE.Vector3(S, 0, 0),
+          ),
+        ),
+      }
     }
   }
 
@@ -2092,6 +2107,9 @@ export function buildVrmKit(
         obj.position.copy(r.p)
         obj.quaternion.copy(r.q)
       }
+    },
+    showWeapon: (on: boolean) => {
+      if (main) main.obj.visible = on
     },
     layShield: (w: number) => {
       for (const { obj, mode } of held) {

@@ -21,7 +21,8 @@ import * as THREE from 'three'
 import type { WeaponType } from '../../data/weapons'
 import type { BattleEvent } from '../../models/Battle'
 import type { Quality } from '../../store/graphics'
-import { type ClipPose, clipsReady, emptyPose, loadClips, sampleClip } from '../anim/clips'
+import { BOW_SHOT, loadAllClips, SPEAR_THRUST } from '../anim/authored'
+import { type ClipPose, clipsReady, emptyPose, sampleClip } from '../anim/clips'
 import { ClipDriver, type Want } from '../anim/driver'
 import { Arena } from '../arena/Arena'
 import { corners, type FitWindow, solve } from '../arena/fit'
@@ -430,13 +431,21 @@ function paintTag(
 // ── 动画片段 ─────────────────────────────────────────────────────────
 
 /** 每个流派出招用哪个片段；contact = 片段里刃到人的时刻（秒），对齐时间表的命中时刻 */
-const ATTACK_CLIP: Partial<Record<VrmGear, { clip: string; contact: number; travel?: number }>> = {
+const ATTACK_CLIP: Partial<Record<VrmGear, AttackClip>> = {
   murmillo: { clip: 'Sword_A', contact: 0.3, travel: 0.15 },
   thraex: { clip: 'Sword_Attack', contact: 0.72 },
   barbarian: { clip: 'Sword_Attack', contact: 0.72 },
-  hoplo: { clip: 'Sword_Attack', contact: 0.72 },
+  hoplo: { clip: 'Spear_Thrust', contact: SPEAR_THRUST.contact },
+  archer: { clip: 'Bow_Shot', contact: BOW_SHOT.release, sync: 'release' },
   veles: { clip: 'OverhandThrow', contact: 0.7 },
   pugil: { clip: 'Punch_Cross', contact: 0.4 },
+}
+type AttackClip = {
+  clip: string
+  contact: number
+  travel?: number
+  /** 片段里的 contact 对齐出招的哪一刻：默认命中（投掷是离手）；strike = 开始出手；release = 离手 */
+  sync?: 'strike' | 'release'
 }
 /** 调动作用：截图脚本通过 window.__forceClip 强制所有出招用某个片段 */
 const DEBUG_CLIP: { over?: { clip: string; contact: number; travel?: number } } = {}
@@ -462,10 +471,11 @@ function skillClip(
     : { clip: 'Sword_A', contact: 0.3, travel: 0.5, gap: 1.3 }
 }
 
+/** 右手拿着能收起来的兵器的流派（拳套脱不下来，弓手和投枪手本来就是远程） */
+const HAND_WEAPON = new Set<VrmGear>(['murmillo', 'thraex', 'barbarian', 'hoplo'])
 /** 换上投枪 / 弓的近战斗士：没有弓的片段，都按过肩投掷演（脱手对齐离手时刻） */
 const PROXY_CLIP = { clip: 'OverhandThrow', contact: 0.7, sync: 'strike' as const }
 
-type AttackClip = { clip: string; contact: number; travel?: number; sync?: 'strike' }
 function attackClipOf(a: Anim | undefined, gear: VrmGear): AttackClip | undefined {
   if (DEBUG_CLIP.over) return DEBUG_CLIP.over
   if (a?.attackProxy) return PROXY_CLIP
@@ -493,14 +503,14 @@ const JOG = { clip: 'Jog_Fwd_Loop', cycle: 0.933, stride: 2.9 }
 const DEATH_RATE = 1.35
 
 /** 出招进度 t（0..1）对应片段里的第几秒 */
-function attackClipTime(gear: VrmGear, t: number, over?: { contact: number; sync?: 'strike' }) {
+function attackClipTime(gear: VrmGear, t: number, over?: AttackClip) {
   const spec = VRM_ATTACK[gear]
   const ac = over ?? ATTACK_CLIP[gear]!
   // 投掷：片段里脱手的那一刻对齐「离手」，不是对齐命中（东西还要飞一会儿）
   const sync =
-    over?.sync === 'strike'
+    ac.sync === 'strike'
       ? spec.strikeFrom
-      : spec.kind === 'throw'
+      : spec.kind === 'throw' || ac.sync === 'release'
         ? (spec.release ?? spec.hit)
         : spec.hit
   return Math.max(0, (t - sync) * spec.dur + ac.contact)
@@ -516,7 +526,6 @@ function wantOf(a: Anim, gear: VrmGear, T: number, salt: number): Want | null {
   const spec = VRM_ATTACK[gear]
   const at = T - a.attackAt
   if (at >= 0 && at < spec.dur + 0.35) {
-    // 弓手还没有片段：出招这一段退回手摆
     if (!ac) return null
     return {
       clip: ac.clip,
@@ -616,6 +625,30 @@ function Fighter3D({
     },
     [stage, f.id],
   )
+  // 换上投枪 / 弓出手的那一下，手里原来的剑先收起来
+  const hideWeapon = useMemo(
+    () => () => {
+      const a = stage.anims.get(f.id)
+      if (!a?.attackProxy) return false
+      const at = stage.T - a.attackAt
+      return at > -0.3 && at < VRM_ATTACK[gear].dur + 0.2
+    },
+    [stage, f.id, gear],
+  )
+  // 弓弦跟着拉弓片段走：搭箭后拉开，松弦那一刻弹回去
+  const bowDraw = useMemo(
+    () => () => {
+      const a = stage.anims.get(f.id)
+      const ac = attackClipOf(a, gear)
+      if (!a || ac?.clip !== 'Bow_Shot') return 0
+      const at = stage.T - a.attackAt
+      const spec = VRM_ATTACK[gear]
+      if (at < 0 || at > spec.dur) return 0
+      const t = attackClipTime(gear, at / spec.dur, ac)
+      return t < BOW_SHOT.release ? ease((t - BOW_SHOT.nock) / (BOW_SHOT.full - BOW_SHOT.nock)) : 0
+    },
+    [stage, f.id, gear],
+  )
   // 倒地片段里人躺平之后，盾也跟着放平
   const shieldFlat = useMemo(
     () => () => {
@@ -669,6 +702,8 @@ function Fighter3D({
         chestRef={chest}
         downTime={clips ? undefined : down}
         shieldFlat={clips ? shieldFlat : undefined}
+        bowDraw={clips && gear === 'archer' ? bowDraw : undefined}
+        hideWeapon={HAND_WEAPON.has(gear) ? hideWeapon : undefined}
         clip={clips ? clip : undefined}
         clipAt={clips ? clipAt : undefined}
       />
@@ -1667,7 +1702,7 @@ export function Battle3D({
 }: Props) {
   const [ready, setReady] = useState(clipsReady())
   useEffect(() => {
-    if (clips && !ready) loadClips().then(() => setReady(true))
+    if (clips && !ready) loadAllClips().then(() => setReady(true))
   }, [clips, ready])
   const toWorld = useMemo(
     () =>

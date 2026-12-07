@@ -280,6 +280,10 @@ export interface VrmFighterProps {
   downTime?: () => number
   /** 盾放平多少（0..1）：用片段演倒地时由外面给；不给就按 downTime 算 */
   shieldFlat?: () => number
+  /** 用片段演拉弓时弓弦拉开多少（0..1）：每帧读 */
+  bowDraw?: () => number
+  /** 这一刻把主武器藏起来（近战斗士换上投枪 / 弓出手时，手里的剑先收着）：每帧读 */
+  hideWeapon?: () => boolean
   /**
    * 用现成动画片段摆全身（anim/clips.ts）：每帧读，返回 null 就照旧用手摆的姿势。
    * 片段自己是连续的，不再过姿势混合。
@@ -488,6 +492,8 @@ export function VrmFighter({
   chestRef,
   downTime,
   shieldFlat,
+  bowDraw,
+  hideWeapon,
   clip,
   clipAt,
 }: VrmFighterProps) {
@@ -658,10 +664,18 @@ export function VrmFighter({
     }
     if (cp) {
       const hero = VRM_HERO[gear]
-      pose = { clip: cp, leftGrip: hero.leftGrip, rightGrip: hero.rightGrip }
+      const d = bowDraw?.() ?? 0
+      pose = {
+        clip: cp,
+        leftGrip: hero.leftGrip,
+        rightGrip: hero.rightGrip,
+        bowDraw: d,
+        tipW: d > 0.02 ? 1 : 0,
+      }
     }
     applyVrmPose(vrm, pose)
     if (attack) kit?.update(pose)
+    if (hideWeapon) kit?.showWeapon(!hideWeapon())
     // 倒地：人躺下之后盾也放平（不然盾竖在身边）
     kit?.layShield(
       shieldFlat ? shieldFlat() : downT >= 0 ? Math.min(1, Math.max(0, (downT - 0.6) / 0.5)) : 0,
@@ -703,7 +717,13 @@ export function VrmFighter({
             const c = clipAt?.(t)
             const hero = VRM_HERO[gear]
             const p = c
-              ? { clip: c, leftGrip: hero.leftGrip, rightGrip: hero.rightGrip }
+              ? {
+                  clip: c,
+                  leftGrip: hero.leftGrip,
+                  rightGrip: hero.rightGrip,
+                  bowDraw: bowDraw?.() ?? 0,
+                  tipW: (bowDraw?.() ?? 0) > 0.02 ? 1 : 0,
+                }
               : fluid && t === tRef.current && mixRef.current
                 ? mixRef.current
                 : vrmAttackPose(gear, t)

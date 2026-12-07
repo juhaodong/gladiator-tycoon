@@ -64,6 +64,25 @@ export function clipDuration(name: string) {
   return c && lib ? (c.n - 1) / lib.fps : 0
 }
 
+/**
+ * 加一个代码里摆出来的片段（anim/authored.ts）：frames 按库的帧率一帧一个姿势。
+ * 库里没有的动作（拉弓、长枪直刺）用这个补，之后和现成片段一样取样、混合。
+ */
+export function addClip(name: string, frames: readonly ClipPose[]) {
+  if (!lib || !frames.length) return
+  const B = lib.bones.length
+  const q = new Int16Array(frames.length * B * 4)
+  const h = new Int16Array(frames.length * 3)
+  const f = new Int16Array(frames.length)
+  frames.forEach((p, i) => {
+    for (let k = 0; k < B * 4; k++) q[i * B * 4 + k] = Math.round(p.q[k] * 32767)
+    for (let k = 0; k < 3; k++) h[i * 3 + k] = Math.round(p.hips[k] * 8192)
+    f[i] = Math.round(p.low * 8192)
+  })
+  lib.clips.set(name, { n: frames.length, q, h, f })
+}
+export const clipFps = () => lib?.fps ?? 30
+
 export function emptyPose(): ClipPose {
   return { q: new Float32Array((lib?.bones.length ?? 0) * 4), hips: [0, 0, 0], low: 0 }
 }
