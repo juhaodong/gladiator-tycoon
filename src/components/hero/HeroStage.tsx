@@ -49,11 +49,9 @@ const IDLE: Record<VrmGear, string | Hold> = {
  * 隔一阵耍的招式：只用原地的片段（Sword_B 之类跨步的会走出画框；
  * Sword_Attack 的蓄力是背身下蹲，立绘里像摔倒）。弓手和投枪手没有合适的，只待机。
  */
+// 持剑的几位不耍招：库里的剑招开头都是直立站姿（Sword_Block）或背对镜头（Sword_Regular_A），
+// 在立绘里看着像突然泄了架势
 const FLOURISH: Partial<Record<VrmGear, string[]>> = {
-  murmillo: ['Sword_Block'],
-  thraex: ['Sword_Block'],
-  barbarian: ['Sword_Block'],
-  hoplo: ['Sword_Block'],
   pugil: ['Punch_Jab', 'Punch_Cross'],
 }
 /** 两次耍招之间待机多久（秒） */
