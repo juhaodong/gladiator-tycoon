@@ -45,6 +45,10 @@ interface Props {
   inside: (x: number, y: number) => boolean
   /** 竖屏：镜头从蓝方身后看，全景放在画面上方 60% */
   portrait: boolean
+  /** 接管时钟（秒）：截图脚本逐帧拍 GIF 用；不给就用渲染时钟 */
+  clock?: () => number
+  /** 动作混合、呼吸、步伐（默认开；对比旧版时关） */
+  fluid?: boolean
 }
 
 /** 男底模穿这四个流派，其余女底模（和 H2 验收过的七流派阵容一致） */
@@ -68,9 +72,12 @@ interface Anim {
   attackTarget?: string
   hurtAt: number
   dieAt: number
+  /** 走动：平滑后的速度 0..1、步伐相位 */
+  speed: number
+  phase: number
 }
 const LONG_AGO = -1e5
-const MOVE_T = 0.35
+const MOVE_T = 0.42
 /** 镜头推近用的时间、到位后离出手还剩多少 */
 const PUSH_T = 0.35
 const PUSH_LEAD = 0.15
@@ -81,7 +88,6 @@ const ease = (x: number) => {
   const t = Math.min(1, Math.max(0, x))
   return t * t * (3 - 2 * t)
 }
-const easeOut = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3)
 
 /** 全景窗口：竖屏放上方 60%（下面是战报）；横屏让开顶上两排状态条 */
 const WIDE_PORTRAIT: FitWindow = { x: [0.1, 0.9], y: [0.1, 0.6] }
@@ -118,8 +124,10 @@ interface Stage {
   focus?: { a: string; b: string; full: number; release: number }
   /** 每个受击者：最近一招的命中时刻 */
   hitAt: Map<string, number>
-  /** 这一帧的时钟 */
+  /** 这一帧的时钟和帧间隔（秒；截图脚本可以接管时钟） */
   now: number
+  dt: number
+  clock?: () => number
 }
 
 function newAnim(x: number, z: number, face: number): Anim {
@@ -136,6 +144,8 @@ function newAnim(x: number, z: number, face: number): Anim {
     attackEnd: LONG_AGO,
     hurtAt: LONG_AGO,
     dieAt: LONG_AGO,
+    speed: 0,
+    phase: 0,
   }
 }
 
@@ -208,9 +218,17 @@ function step(
       a.toZ = tz
       a.moveAt = now
     }
-    const k = easeOut((now - a.moveAt) / MOVE_T)
+    // 位置：一步一格用 ease-in-out（起步有加速、落脚有减速，不再像滑过去）
+    const k = ease((now - a.moveAt) / MOVE_T)
+    const px = a.x
+    const pz = a.z
     a.x = a.fromX + (a.toX - a.fromX) * k
     a.z = a.fromZ + (a.toZ - a.fromZ) * k
+    const d = Math.hypot(a.x - px, a.z - pz)
+    // 步伐：一个完整步伐周期约 1.1 米；速度按 4 米/秒算满，平滑一下免得一顿一顿
+    a.phase += (d / 1.1) * Math.PI * 2
+    const sp = Math.min(1, d / Math.max(1e-3, dt) / 4)
+    a.speed += (sp - a.speed) * Math.min(1, dt * 12)
     // 朝向：出招时对着目标；走动时对着去的方向；否则对着最近的活着的对手
     let want: number | undefined
     const target = a.attackTarget ? st.anims.get(a.attackTarget) : undefined
@@ -257,24 +275,59 @@ function Director({
   gearOfId: Map<string, VrmGear>
   toWorld: (p: Pos) => [number, number]
 }) {
-  useFrame(({ clock }, dt) => {
-    const now = clock.elapsedTime
+  useFrame(() => {
+    const { now, dt } = stage
     consume(stage, events, gearOfId, now)
     step(stage, fighters, toWorld, now, dt)
   })
   return null
 }
 
-/** 摆一个人：位置、朝向、倒下（往后倒，0.6 秒） */
+/**
+ * 倒下的角度（弧度）：先膝软下沉、身体晃一下（0~0.18 秒），然后像被重力拽着加速往后倒，
+ * 砸地后弹起一点再落定。
+ */
+function fallAngle(t: number) {
+  const FLAT = Math.PI / 2 - 0.08
+  if (t <= 0) return 0
+  if (t < 0.18) return -0.08 * Math.sin((t / 0.18) * Math.PI)
+  const u = (t - 0.18) / 0.42
+  if (u < 1) return FLAT * u * u
+  // 砸地后的回弹：0.25 秒内弹起约 12° 再落下
+  const b = (t - 0.6) / 0.25
+  return b < 1 ? FLAT - 0.2 * Math.sin(b * Math.PI) * (1 - b * 0.5) : FLAT
+}
+
+/** 摆一个人：位置、朝向、倒下 */
 function placeFighter(g: THREE.Group, fall: THREE.Group, a: Anim, now: number) {
   g.position.set(a.x, 0, a.z)
   g.rotation.y = a.face
-  const k = easeOut((now - a.dieAt) / 0.6)
-  fall.rotation.x = a.dieAt > 0 ? -k * (Math.PI / 2 - 0.08) : 0
-  fall.position.y = a.dieAt > 0 ? k * 0.12 : 0
+  if (a.dieAt < 0) {
+    fall.rotation.set(0, 0, 0)
+    fall.position.y = 0
+    return
+  }
+  const t = now - a.dieAt
+  const ang = fallAngle(t)
+  fall.rotation.x = -ang
+  // 倒的时候身体顺势拧一点
+  fall.rotation.z = Math.min(1, Math.max(0, t - 0.18) / 0.42) * 0.25
+  // 膝软：先往下沉 0.15 米；躺平后抬 0.12 米不插进沙里
+  const sink = t < 0.18 ? -0.15 * Math.sin((t / 0.36) * Math.PI) : 0
+  fall.position.y = sink + (ang / (Math.PI / 2)) * 0.12
 }
 
-function Fighter3D({ f, stage, gear }: { f: Battle3DFighter; stage: Stage; gear: VrmGear }) {
+function Fighter3D({
+  f,
+  stage,
+  gear,
+  fluid,
+}: {
+  f: Battle3DFighter
+  stage: Stage
+  gear: VrmGear
+  fluid: boolean
+}) {
   const g = useRef<THREE.Group>(null)
   const fall = useRef<THREE.Group>(null)
   const anim = () => stage.anims.get(f.id)
@@ -284,7 +337,7 @@ function Fighter3D({ f, stage, gear }: { f: Battle3DFighter; stage: Stage; gear:
       cycle: 1e6,
       impact: true,
       push: false,
-      time: (c: number) => c - (stage.anims.get(f.id)?.attackAt ?? LONG_AGO),
+      time: () => stage.now - (stage.anims.get(f.id)?.attackAt ?? LONG_AGO),
     }),
     [stage, f.id],
   )
@@ -292,13 +345,21 @@ function Fighter3D({ f, stage, gear }: { f: Battle3DFighter; stage: Stage; gear:
     () => ({
       cycle: 1e6,
       at: 0,
-      time: (c: number) => c - (stage.anims.get(f.id)?.hurtAt ?? LONG_AGO),
+      time: () => stage.now - (stage.anims.get(f.id)?.hurtAt ?? LONG_AGO),
     }),
     [stage, f.id],
   )
-  useFrame(({ clock }) => {
+  const now = useMemo(() => () => stage.now, [stage])
+  const motion = useMemo(
+    () => () => {
+      const a = stage.anims.get(f.id)
+      return { speed: a?.speed ?? 0, phase: a?.phase ?? 0 }
+    },
+    [stage, f.id],
+  )
+  useFrame(() => {
     const a = anim()
-    if (a && g.current && fall.current) placeFighter(g.current, fall.current, a, clock.elapsedTime)
+    if (a && g.current && fall.current) placeFighter(g.current, fall.current, a, stage.now)
   })
   return (
     <group ref={g}>
@@ -311,6 +372,9 @@ function Fighter3D({ f, stage, gear }: { f: Battle3DFighter; stage: Stage; gear:
           attack={attack}
           hurt={hurt}
           halo={f.alive}
+          fluid={fluid}
+          motion={fluid ? motion : undefined}
+          time={now}
         />
       </group>
       {!f.alive && (
@@ -371,10 +435,11 @@ function Camera({
 
 /** 记下这一帧的时钟（Camera 的 focus() 在 ArenaFit 的 useFrame 里调用） */
 function Clock({ stage }: { stage: Stage }) {
-  useFrame(({ clock }) => tick(stage, clock.elapsedTime))
+  useFrame(({ clock }) => tick(stage, stage.clock ? stage.clock() : clock.elapsedTime))
   return null
 }
 function tick(stage: Stage, now: number) {
+  stage.dt = Math.max(0, Math.min(0.1, now - stage.now))
   stage.now = now
 }
 
@@ -387,8 +452,13 @@ export function Battle3D({
   quality,
   inside,
   portrait,
+  clock,
+  fluid = true,
 }: Props) {
-  const stage = useMemo<Stage>(() => ({ anims: new Map(), seen: 0, hitAt: new Map(), now: 0 }), [])
+  const stage = useMemo<Stage>(
+    () => ({ anims: new Map(), seen: 0, hitAt: new Map(), now: 0, dt: 0, clock }),
+    [clock],
+  )
   const gearOfId = useMemo(
     () => new Map(fighters.map((f) => [f.id, gearOf(f.weapon) as VrmGear])),
     // 武器只在开场定下流派外观（中途换武器不换装）
@@ -429,7 +499,13 @@ export function Battle3D({
       </mesh>
       <Arena inside={inside} mood={mood / 100} />
       {fighters.map((f) => (
-        <Fighter3D key={f.id} f={f} stage={stage} gear={gearOfId.get(f.id) ?? 'pugil'} />
+        <Fighter3D
+          key={f.id}
+          f={f}
+          stage={stage}
+          gear={gearOfId.get(f.id) ?? 'pugil'}
+          fluid={fluid}
+        />
       ))}
       <Camera stage={stage} fighters={fighters} portrait={portrait} />
     </SceneCanvas>

@@ -257,6 +257,8 @@ export interface VrmFighterProps {
   fluid?: boolean
   /** 走动：speed 0..1（相对跑步速度），phase 步伐相位（弧度，按走过的距离累加） */
   motion?: () => { speed: number; phase: number }
+  /** 接管时钟（秒）：混合和呼吸用它算，逐帧截图时才连得上 */
+  time?: () => number
 }
 
 /** 每人不同的呼吸相位 */
@@ -380,11 +382,13 @@ export function VrmFighter({
   down = false,
   fluid = false,
   motion,
+  time: timeFn,
 }: VrmFighterProps) {
   const [vrm, setVrm] = useState<VRM | null>(null)
   const [kit, setKit] = useState<VrmKit | null>(null)
   const tRef = useRef<number | null>(null)
   const mixRef = useRef<VrmPose | null>(null)
+  const lastT = useRef<number | null>(null)
   const phase = useMemo(() => seedOf(instance ?? gear), [instance, gear])
   const haloMat = useMemo(
     () =>
@@ -498,6 +502,9 @@ export function VrmFighter({
     }
     if (halo) paintHalo(haloMat, teamColor, flash, down)
     if (fluid) {
+      const now = timeFn ? timeFn() : clock.elapsedTime
+      const fdt = timeFn ? Math.max(0, Math.min(0.1, now - (lastT.current ?? now))) : dt
+      lastT.current = now
       const t = tRef.current
       const spec = VRM_ATTACK[gear]
       const busy = t !== null || flash > 0
@@ -505,10 +512,9 @@ export function VrmFighter({
       const striking = t !== null && t >= spec.strikeFrom - 0.02 && t <= spec.hitstopEnd
       const m = motion?.()
       let want = pose
-      if (!busy)
-        want = idleLayer(want, clock.elapsedTime, phase, 1 - Math.min(1, (m?.speed ?? 0) * 2))
+      if (!busy) want = idleLayer(want, now, phase, 1 - Math.min(1, (m?.speed ?? 0) * 2))
       if (m && t === null) want = walkLayer(want, m.speed, m.phase)
-      pose = follow(mixRef.current, want, dt, striking ? 0.018 : t !== null ? 0.07 : 0.11)
+      pose = follow(mixRef.current, want, fdt, striking ? 0.018 : t !== null ? 0.07 : 0.11)
       mixRef.current = pose
     }
     applyVrmPose(vrm, pose)

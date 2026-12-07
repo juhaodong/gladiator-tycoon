@@ -17,6 +17,11 @@ const q = new URLSearchParams(location.search)
 const N = Math.min(6, Math.max(1, Number(q.get('n') ?? 3)))
 const SEED = Number(q.get('seed') ?? 7)
 const SPEED = Number(q.get('speed') ?? 1)
+/** &stiff=1：关掉动作混合 / 呼吸 / 步伐，和旧版对比用 */
+const STIFF = q.get('stiff') === '1'
+/** 逐帧截图：脚本设 window.__wsTime（秒），事件进度和动作都按它走 */
+const pinned = () => (window as { __wsTime?: number }).__wsTime
+const clock = () => pinned() ?? performance.now() / 1000
 
 export function BattleHarness() {
   const quality = useGraphicsStore((s) => s.quality)
@@ -24,6 +29,12 @@ export function BattleHarness() {
     null,
   )
   const [idx, setIdx] = useState(0)
+  // 钉时钟时 idx 可能不变，要另一个计数让轮询继续
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((t) => t + 1), 100)
+    return () => window.clearInterval(id)
+  }, [])
   const [portrait, setPortrait] = useState(() =>
     q.has('portrait') ? q.get('portrait') === '1' : window.innerHeight > window.innerWidth,
   )
@@ -52,14 +63,24 @@ export function BattleHarness() {
           alive: true,
         })),
       ]
+      // 截图脚本找镜头用（哪条事件是出招、移动）
+      ;(window as { __events?: unknown }).__events = out.events
       setRun({ events: out.events, fighters })
     })
   }, [])
   useEffect(() => {
     if (!run || idx >= run.events.length) return
+    // 钉时钟时：每 50ms 看一眼时钟，按「时钟 ÷ 每条事件的间隔」算播到哪
+    if (pinned() !== undefined) {
+      const id = window.setTimeout(
+        () => setIdx(Math.min(run.events.length, Math.floor((pinned()! * SPEED) / 0.6))),
+        50,
+      )
+      return () => window.clearTimeout(id)
+    }
     const id = window.setTimeout(() => setIdx((i) => i + 1), 600 / SPEED)
     return () => window.clearTimeout(id)
-  }, [run, idx])
+  }, [run, idx, tick])
   useEffect(() => {
     if (q.has('portrait')) return
     const on = () => setPortrait(window.innerHeight > window.innerWidth)
@@ -102,6 +123,8 @@ export function BattleHarness() {
         quality={quality}
         inside={(x, y) => insideArena(x, y, w, h)}
         portrait={portrait}
+        clock={clock}
+        fluid={!STIFF}
       />
       <div
         id="harness-idx"
