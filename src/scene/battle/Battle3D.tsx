@@ -134,6 +134,8 @@ interface Stage {
   toWorld: (x: number, y: number) => [number, number]
   /** 每个人胸口的骨头（插在身上的箭 / 投枪跟着它） */
   chests: Map<string, { current: THREE.Object3D | null }>
+  /** 交锋画面里的两个人（屏幕上左边的、右边的）；地图视角时为空 */
+  duel: [string, string] | null
 }
 
 const ease = (x: number) => {
@@ -240,6 +242,19 @@ function sample(
         const k = knock(T - a.hurtAt, a.dieAt > 0)
         x += ((x - src.x) / d) * k
         z += ((z - src.z) / d) * k
+      }
+    }
+    // 交锋画面：近战两人隔一格只有 1 米，会叠在一起——演的时候各退一点，演完回原位
+    if (att && !att.ranged && (f.id === att.id || f.id === att.target)) {
+      const o = placeAt(tl, f.id === att.id ? att.target : att.id, T)
+      const [ox, oz] = toWorld(o.x, o.y)
+      const [bx, bz] = toWorld(p.x, p.y)
+      const d = Math.hypot(bx - ox, bz - oz) || 1
+      const gap = DUEL_GAP[att.gear] ?? DUEL_GAP.default
+      if (d < gap) {
+        const w = Math.min(ease((T - att.push) / 0.2), ease((att.end + PACE.recover - T) / 0.2))
+        x += ((bx - ox) / d) * ((gap - d) / 2) * w
+        z += ((bz - oz) / d) * ((gap - d) / 2) * w
       }
     }
     a.x = x
@@ -354,12 +369,26 @@ function placeFighter(g: THREE.Group, a: Anim) {
 }
 
 /** 头顶名牌：名字 + 血条，直接改 DOM（不走 React 渲染） */
-function paintTag(el: HTMLDivElement | null, bar: HTMLDivElement | null, a: Anim, max?: number) {
+function paintTag(
+  el: HTMLDivElement | null,
+  bar: HTMLDivElement | null,
+  a: Anim,
+  max: number | undefined,
+  duel: boolean,
+) {
   if (!el) return
-  el.style.opacity = String(a.hidden ? 0 : a.tag)
+  // 交锋画面里名字和血条在上方的大面板上，头顶的不再显示
+  el.style.opacity = String(a.hidden || duel ? 0 : a.tag)
   // 两人名牌挨得近：被打的那个往上错开一行
   el.style.transform = a.tagUp ? 'translateY(-30px)' : ''
-  el.style.display = a.tag > 0.01 && !a.hidden ? 'block' : 'none'
+  // 地图视角：没轮到的人也挂一条小血条（战棋地图上人人头上有血条），名字只给当事人
+  const mini = !duel && !a.hidden && a.tag <= 0.01 && a.dieAt < 0
+  if (mini) el.style.opacity = '0.9'
+  el.style.display = (a.tag > 0.01 || mini) && !a.hidden ? 'block' : 'none'
+  const name = el.firstElementChild as HTMLElement | null
+  if (name) name.style.display = mini ? 'none' : 'block'
+  el.style.minWidth = mini ? '40px' : '72px'
+  el.style.padding = mini ? '2px 3px' : ''
   if (bar && max) bar.style.width = `${Math.max(0, Math.min(1, (a.hp ?? max) / max)) * 100}%`
 }
 
@@ -373,6 +402,12 @@ const ATTACK_CLIP: Partial<Record<VrmGear, { clip: string; contact: number; trav
   hoplo: { clip: 'Sword_Attack', contact: 0.72 },
   veles: { clip: 'OverhandThrow', contact: 0.7 },
   pugil: { clip: 'Punch_Cross', contact: 0.4 },
+}
+/** 交锋时两人中心至少隔多远（米）：按出招够得着的距离定，拳头短一些 */
+const DUEL_GAP: Partial<Record<VrmGear, number>> & { default: number } = {
+  default: 1.7,
+  pugil: 1.45,
+  murmillo: 1.8,
 }
 /** 待机架势 */
 const IDLE_CLIP: Record<VrmGear, string> = {
@@ -523,7 +558,7 @@ function Fighter3D({
     if (!a || !g.current) return
     placeFighter(g.current, a)
     tagG.current?.position.set(a.x, 0, a.z)
-    paintTag(tag.current, bar.current, a, f.maxHp)
+    paintTag(tag.current, bar.current, a, f.maxHp, !!stage.duel)
     const d = a.dieAt > 0
     if (d !== dead) setDead(d)
   })
@@ -642,6 +677,118 @@ function AimLine({ stage, fighters }: { stage: Stage; fighters: readonly Battle3
       <mesh ref={shaft} geometry={SHAFT_GEO} material={mat} renderOrder={2} />
       <mesh ref={head} geometry={HEAD_GEO} material={mat} renderOrder={2} />
     </group>
+  )
+}
+
+// ── 地图上的行走格子 ───────────────────────────────────────────────────
+
+const TILE_GEO = new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2)
+const TILE_MAX = 16
+
+/** 有人走位时，把他还没走到的格子按阵营色铺亮（终点最亮）：一眼看出他要去哪 */
+function PathTiles({ stage, fighters }: { stage: Stage; fighters: readonly Battle3DFighter[] }) {
+  const ref = useRef<THREE.InstancedMesh>(null)
+  const sideOf = useMemo(() => new Map(fighters.map((f) => [f.id, f.side])), [fighters])
+  const mat = useMemo(
+    () => new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }),
+    [],
+  )
+  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), c: new THREE.Color() }), [])
+  useFrame(() => {
+    const im = ref.current
+    if (!im) return
+    let n = 0
+    const turn = turnAt(stage.tl, stage.T)
+    const mv = turn && !stage.duel ? moveAt(stage.tl, turn.actor, stage.T) : undefined
+    if (mv && stage.T < mv.t1) {
+      const cells = mv.path.length - 1
+      const u = stage.T < mv.walk ? 0 : ((stage.T - mv.walk) / (mv.t1 - mv.walk)) * cells
+      tmp.c.set(sideOf.get(mv.id) === 'red' ? TEAM_RED : TEAM_BLUE)
+      for (let i = Math.max(1, Math.ceil(u)); i <= cells && n < TILE_MAX; i++) {
+        const [x, z] = stage.toWorld(mv.path[i][0], mv.path[i][1])
+        tmp.m.makeTranslation(x, 0.02, z)
+        im.setMatrixAt(n, tmp.m)
+        // 终点用本色，途经的格子淡一些
+        im.setColorAt(n, i === cells ? tmp.c : tmp.c.clone().lerp(new THREE.Color('#ffffff'), 0.45))
+        n++
+      }
+      im.instanceMatrix.needsUpdate = true
+      if (im.instanceColor) im.instanceColor.needsUpdate = true
+    }
+    im.count = n
+  })
+  return <instancedMesh ref={ref} args={[TILE_GEO, mat, TILE_MAX]} frustumCulled={false} />
+}
+
+// ── 交锋画面的血条面板 ─────────────────────────────────────────────────
+
+/**
+ * 交锋画面上方左右各一块：名字、血条、血量数字（屏幕上谁在左边，谁就用左边那块）。
+ * 每帧直接改 DOM，不走 React 渲染。
+ */
+function DuelPanels({ stage, fighters }: { stage: Stage; fighters: readonly Battle3DFighter[] }) {
+  const root = useRef<HTMLDivElement>(null)
+  const byId = useMemo(() => new Map(fighters.map((f) => [f.id, f])), [fighters])
+  useFrame(() => {
+    const el = root.current
+    if (!el) return
+    const d = stage.duel
+    el.style.display = d ? 'flex' : 'none'
+    if (!d) return
+    d.forEach((id, i) => {
+      const f = byId.get(id)
+      const a = stage.anims.get(id)
+      const box = el.children[i] as HTMLElement | undefined
+      if (!f || !a || !box) return
+      const max = f.maxHp ?? 1
+      const hp = Math.max(0, Math.round(a.hp ?? max))
+      const color = f.side === 'blue' ? TEAM_BLUE : TEAM_RED
+      box.style.borderColor = color
+      const [name, bar, num] = [
+        box.querySelector<HTMLElement>('[data-k=name]'),
+        box.querySelector<HTMLElement>('[data-k=bar]'),
+        box.querySelector<HTMLElement>('[data-k=num]'),
+      ]
+      if (name && name.textContent !== (f.name ?? '')) name.textContent = f.name ?? ''
+      if (bar) {
+        bar.style.width = `${Math.min(1, hp / max) * 100}%`
+        bar.style.background = color
+      }
+      const text = `${hp} / ${Math.round(max)}`
+      if (num && num.textContent !== text) num.textContent = text
+    })
+  })
+  const panel = (right: boolean) => (
+    <div
+      className={`w-[30%] max-w-[260px] min-w-[150px] rounded-sm border-2 bg-sand-950/80 px-3 py-1.5 text-white ${right ? 'text-right' : ''}`}
+    >
+      <div data-k="name" className="truncate text-[14px] leading-tight font-bold" />
+      <div className="mt-1 h-2.5 w-full overflow-hidden rounded-sm bg-white/20">
+        <div
+          data-k="bar"
+          className={`h-full transition-[width] duration-300 ${right ? 'ml-auto' : ''}`}
+        />
+      </div>
+      <div data-k="num" className="mt-0.5 text-[12px] leading-tight tabular-nums opacity-90" />
+    </div>
+  )
+  return (
+    <Html
+      fullscreen
+      // 铺满画布：不跟着场景里的点走
+      calculatePosition={(_o, _c, size) => [size.width / 2, size.height / 2]}
+      zIndexRange={[20, 0]}
+      style={{ pointerEvents: 'none' }}
+    >
+      <div
+        ref={root}
+        style={{ display: 'none' }}
+        className="hide-on-impact absolute inset-x-0 top-[7%] justify-between px-[5%]"
+      >
+        {panel(false)}
+        {panel(true)}
+      </div>
+    </Html>
   )
 }
 
@@ -1125,6 +1272,15 @@ function findSide(
     cands = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.4, -2.4, Math.PI].map((o) => curAz + o)
   }
   cands.sort((p, q) => Math.abs(wrap(p - curAz)) - Math.abs(wrap(q - curAz)))
+  if (!shot.wide && shot.look.length) {
+    // 交锋画面：镜头尽量站在靠墙那一侧往场内看——背景是远处的墙和看台，不是贴脸的一面墙
+    const c = new THREE.Vector3()
+    for (const p of shot.look) c.addScaledVector(p, 1 / shot.look.length)
+    if (Math.hypot(c.x, c.z) > 1.5) {
+      const out = (az: number) => Math.sin(az) * c.x + Math.cos(az) * c.z
+      cands.sort((p, q) => out(q) - out(p))
+    }
+  }
   const poseAt = (az: number, pitch: number) => {
     const dir = dirOf(az, pitch)
     let { target, dist } = solve(scratch, dir, shot.boxes, win)
@@ -1195,7 +1351,8 @@ function driveCamera(
   } else cs.lastIds = shot.ids
   if (!shot.boxes.length) return
   const fresh = shot.key !== cs.key
-  if (fresh || st.T - cs.at > 0.1 || st.T < cs.at) {
+  // 交锋画面一镜到底：切进来时定好机位就不再改（不然两人一动镜头就换边）；地图视角才持续跟
+  if (fresh || (shot.wide && (st.T - cs.at > 0.1 || st.T < cs.at))) {
     const scratch = cam.clone()
     const home = portrait ? -Math.PI / 2 : Math.atan2(-3, 11)
     const curAz = shot.wide ? (cs.wideAz ?? home) : cs.cur ? cs.goal.az : home
@@ -1238,6 +1395,15 @@ function driveCamera(
     a.front =
       !shot.ids.includes(id) && Math.hypot(a.x - cam.position.x, a.z - cam.position.z) < near - 1
   for (const [id, a] of st.anims) a.hidden = !shot.wide && !shot.ids.includes(id)
+  // 交锋画面的血条面板：按屏幕上的左右排
+  if (!shot.wide && shot.ids.length === 2) {
+    cam.updateMatrixWorld()
+    const sx = shot.ids.map((id) => {
+      const a = st.anims.get(id)
+      return a ? ndc.set(a.x, 1, a.z).project(cam).x : 0
+    })
+    st.duel = sx[0] <= sx[1] ? [shot.ids[0], shot.ids[1]] : [shot.ids[1], shot.ids[0]]
+  } else st.duel = null
 }
 
 function BattleCam({
@@ -1322,6 +1488,7 @@ export function Battle3D({
       dt: 0,
       anims: new Map(),
       chests: new Map(),
+      duel: null,
       reported: [0],
       lastProp: 0,
       clock,
@@ -1383,7 +1550,8 @@ export function Battle3D({
         <circleGeometry args={[160, 48]} />
         <meshBasicMaterial color="#E2CB9E" />
       </mesh>
-      <Arena inside={inside} mood={mood / 100} velariumFromAbove={false} />
+      <Arena inside={inside} mood={mood / 100} velariumFromAbove={false} grid />
+      <PathTiles stage={stage} fighters={fighters} />
       {fighters.map((f) => (
         <Fighter3D
           key={f.id}
@@ -1396,6 +1564,7 @@ export function Battle3D({
       ))}
       <AimLine stage={stage} fighters={fighters} />
       <Missiles stage={stage} />
+      <DuelPanels stage={stage} fighters={fighters} />
       <BattleCam
         stage={stage}
         fighters={fighters}
