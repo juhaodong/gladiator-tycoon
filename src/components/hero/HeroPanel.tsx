@@ -1,4 +1,5 @@
 // 档案页左栏：实时 3D 立绘站在一块斜切的展台上，名号、稀有度、六维压在下面。
+import { InjuryBadge } from '../ui/Injury'
 import { heroLookOf } from './look'
 import { usePortrait } from './bake'
 import { portraitOf } from '../../domain/avatar/portrait'
@@ -65,6 +66,9 @@ export function HeroPanel({ fighter }: { fighter: Fighter }) {
           )}
         </Suspense>
         <RarityBadge rare={fighter.rare} className="absolute left-5 top-5" />
+        {fighter.status === 'injured' && (
+          <InjuryBadge fighter={fighter} className="absolute bottom-4 left-5 !text-sm" />
+        )}
       </div>
 
       <div className="relative bg-night-950/70 px-6 pb-5 pt-4 backdrop-blur-sm">
@@ -87,7 +91,7 @@ export function HeroPanel({ fighter }: { fighter: Fighter }) {
               title={i18n.property(i)}
               className="cut bg-cobalt-500/18 py-1.5 text-center shadow-[inset_0_2px_0_var(--color-cobalt-500)] [--cut:6px]"
             >
-              <div className="text-[11px] text-ink-500">
+              <div className="text-[13px] text-ink-500">
                 {i18n.locale === 'zh' ? i18n.property(i) : i18n.propertyShort(i)}
               </div>
               <div className="num text-2xl leading-none text-white">{fighter.properties[i]}</div>

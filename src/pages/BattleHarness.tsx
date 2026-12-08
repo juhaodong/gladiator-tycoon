@@ -131,7 +131,7 @@ export function BattleHarness() {
       {PROMPT && <RotatePrompt onKeep={() => {}} />}
       <div
         id="harness-idx"
-        className="hide-on-impact pointer-events-none fixed bottom-1 left-1 text-[10px] text-white/50"
+        className="hide-on-impact pointer-events-none fixed bottom-1 left-1 text-[12px] text-white/50"
       >
         {idx} / {run.events.length}
       </div>

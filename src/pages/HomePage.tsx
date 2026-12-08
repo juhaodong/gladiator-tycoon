@@ -305,7 +305,7 @@ export function HomePage() {
           </span>
           <span>
             <span className="block text-lg font-black text-white">{manager.name}</span>
-            <span className="block text-[11px] text-ink-500">
+            <span className="block text-[13px] text-ink-500">
               {t('home.statusLine', {
                 title: statusTitle(
                   locale,
@@ -321,12 +321,22 @@ export function HomePage() {
         {/* 语言切换：挂在经理徽记下面 */}
         <LanguageSwitcher className="absolute left-[260px] top-[26px] z-20 bg-night-900/80 max-md:static max-md:order-last" />
         {/* 经理手册：规矩随时能翻，演过的剧情能重读 */}
-        <button
-          onClick={() => setShowHandbook(true)}
-          className="cut absolute left-[440px] top-[24px] z-20 bg-night-900/80 px-4 py-1 text-xs font-bold text-gold-200 shadow-[inset_0_0_0_1px_rgba(245,184,46,.5)] transition [--cut:8px] hover:bg-gold-400/15 max-md:static max-md:order-last"
-        >
-          ? {t('handbook.open')}
-        </button>
+        {/* 百科：技能、天赋、武器、设施……从数据表现生成的总表 */}
+        <div className="absolute left-[440px] top-[24px] z-20 flex gap-2 max-md:static max-md:order-last">
+          <button
+            onClick={() => setShowHandbook(true)}
+            className="cut bg-night-900/80 px-4 py-1 text-xs font-bold text-gold-200 shadow-[inset_0_0_0_1px_rgba(245,184,46,.5)] transition [--cut:8px] hover:bg-gold-400/15"
+          >
+            ? {t('handbook.open')}
+          </button>
+          <button
+            onClick={() => navigate('codex')}
+            title={t('codex.hint')}
+            className="cut bg-night-900/80 px-4 py-1 text-xs font-bold text-gold-200 shadow-[inset_0_0_0_1px_rgba(245,184,46,.5)] transition [--cut:8px] hover:bg-gold-400/15"
+          >
+            ◆ {t('codex.open')}
+          </button>
+        </div>
 
         {/* ── 右上：资源 ─────────────────────────────── */}
         <StatusBar
@@ -420,7 +430,7 @@ export function HomePage() {
       {/* ── 右中：床位 ─────────────────────────────── */}
       {view === 'ludus' && (
         <div className="tablet absolute right-5 top-1/2 z-20 -translate-y-1/2 px-4 py-3 text-right max-md:bottom-4 max-md:right-3 max-md:top-auto max-md:translate-y-0">
-          <div className="text-[10px] tracking-[0.2em] text-parchment-200/80">
+          <div className="text-[12px] tracking-[0.2em] text-parchment-200">
             {t('home.barracks')}
           </div>
           <div className="mt-1 flex justify-end gap-0.5">
@@ -440,12 +450,12 @@ export function HomePage() {
           <div className="mt-1 font-serif text-sm tabular-nums text-parchment-100">
             {beds.used} / {beds.beds}
           </div>
-          {beds.over && <div className="text-[10px] text-blood-400">{t('home.overfull')}</div>}
+          {beds.over && <div className="text-[12px] text-blood-400">{t('home.overfull')}</div>}
           {beds.nextTier && (
             <button
               onClick={() => void expandBarracks()}
               disabled={manager.gold < beds.nextTier.cost}
-              className="mt-1 text-[10px] text-bronze-400 underline decoration-dotted hover:text-bronze-300 disabled:text-ink-300 disabled:no-underline"
+              className="mt-1 text-[12px] text-bronze-400 underline decoration-dotted hover:text-bronze-300 disabled:text-ink-300 disabled:no-underline"
             >
               {t('home.expand', { cost: beds.nextTier.cost })}
             </button>
@@ -471,7 +481,7 @@ export function HomePage() {
           </span>
           <span className="kicker mt-1 text-xs text-[#dce6ff]">END DAY</span>
         </button>
-        <div className="mt-1.5 text-[11px] text-ink-500">
+        <div className="mt-1.5 text-[13px] text-ink-500">
           {openMatches > 0 ? t('home.boutsLeft', { n: openMatches }) : t('home.boutsDone')}
         </div>
         {/* 调试用的钱袋只在本地开发时出现 ——
@@ -479,7 +489,7 @@ export function HomePage() {
         {import.meta.env.DEV && (
           <button
             onClick={() => void grantGold(5000)}
-            className="mt-0.5 text-[10px] text-ink-300 underline decoration-dotted hover:text-bronze-400"
+            className="mt-0.5 text-[12px] text-ink-300 underline decoration-dotted hover:text-bronze-400"
           >
             {t('home.devGold')}
           </button>
@@ -583,7 +593,7 @@ export function HomePage() {
                     </h3>
                     <span className="text-xs text-ink-500">{t('home.host.tag')}</span>
                   </div>
-                  <p className="mt-1 text-[11px] leading-5 text-ink-700">{t('home.host.desc')}</p>
+                  <p className="mt-1 text-[13px] leading-5 text-ink-700">{t('home.host.desc')}</p>
                 </div>
                 <div className="mt-2 text-xs tabular-nums text-ink-500">
                   {hostedToday
@@ -739,7 +749,7 @@ export function HomePage() {
 
               {dailyReport.upkeep.lines.length > 0 && (
                 <div className="mt-3 border-t border-ink-900/15 pt-2">
-                  <div className="text-[10px] uppercase tracking-widest text-ink-500">
+                  <div className="text-[12px] uppercase tracking-widest text-ink-500">
                     {t('dayReport.upkeep')}
                   </div>
                   <ul className="mt-1 space-y-0.5 text-xs text-ink-700">
@@ -770,7 +780,7 @@ export function HomePage() {
 
               {dailyReport.expeditions.length > 0 && (
                 <div className="mt-3 border-t border-ink-900/15 pt-2">
-                  <div className="text-[10px] tracking-widest text-ink-500">
+                  <div className="text-[12px] tracking-widest text-ink-500">
                     {t('dayReport.expeditions')}
                   </div>
                   {dailyReport.expeditions.map((e, i) => (
@@ -846,7 +856,7 @@ export function HomePage() {
                 dailyReport.finance.forcedRepay > 0 ||
                 dailyReport.finance.owed > 0) && (
                 <div className="mt-3 border-t border-ink-900/15 pt-2">
-                  <div className="text-[10px] uppercase tracking-widest text-ink-500">
+                  <div className="text-[12px] uppercase tracking-widest text-ink-500">
                     {t('dayReport.finance')}
                   </div>
                   <ul className="mt-1 space-y-0.5 font-serif text-sm leading-6 text-ink-700">

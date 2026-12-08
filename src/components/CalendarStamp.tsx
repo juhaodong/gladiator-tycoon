@@ -40,7 +40,7 @@ export function CalendarStamp({
           {String(seasonDay).padStart(2, '0')}
         </span>
       </div>
-      <div className="mt-0.5 text-[11px] tracking-[0.2em] text-ink-500 max-md:hidden">
+      <div className="mt-0.5 text-[13px] tracking-[0.2em] text-ink-500 max-md:hidden">
         {t('stamp.season', { season, days: seasonDays })}
       </div>
       {rating && (

@@ -135,7 +135,7 @@ export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
 
             {/* 门槛不止一条时，全列出来 */}
             {!compact && !done && !el.ok && reasons.length > 1 && (
-              <ul className="mt-2 space-y-0.5 border-t border-ink-900/10 pt-2 text-[11px] text-blood-700">
+              <ul className="mt-2 space-y-0.5 border-t border-ink-900/10 pt-2 text-[13px] text-blood-700">
                 {reasons.slice(1).map((r) => (
                   <li key={r}>· {r}</li>
                 ))}

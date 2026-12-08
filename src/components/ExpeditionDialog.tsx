@@ -68,7 +68,7 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
           {/* ── 在外面的队伍 ─────────────────────── */}
           {(save.expeditions?.length ?? 0) > 0 && (
             <div className="mt-4 rounded-sm border border-ink-900/20 px-4 py-2.5">
-              <div className="text-[10px] tracking-widest text-ink-500">{t('expedition.out')}</div>
+              <div className="text-[12px] tracking-widest text-ink-500">{t('expedition.out')}</div>
               <ul className="mt-1 space-y-0.5">
                 {save.expeditions!.map((e) => (
                   <OutRow key={e.id} exp={e} save={save} />
@@ -97,14 +97,14 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
                     <span className="font-serif text-lg text-ink-900">
                       {ludusText(locale, 'expedition', k, d.label)}
                     </span>
-                    <span className="text-[11px] text-ink-500">
+                    <span className="text-[13px] text-ink-500">
                       {t('expedition.days', { n: d.days })}
                     </span>
                   </div>
                   <p className="mt-1 font-serif text-xs leading-5 text-ink-700">
                     {ludusText(locale, 'expedition', k, d.blurb, 'blurb')}
                   </p>
-                  <div className="mt-2 space-y-0.5 text-[11px] tabular-nums text-ink-500">
+                  <div className="mt-2 space-y-0.5 text-[13px] tabular-nums text-ink-500">
                     <div>{t('expedition.squad', { n: d.squadSize })}</div>
                     <div>
                       {rich('expedition.risk', {
@@ -135,7 +135,7 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
           {/* ── 挑人 ─────────────────────────────── */}
           <div className="mt-5">
             <div className="flex items-baseline justify-between">
-              <span className="text-[10px] tracking-widest text-ink-500">
+              <span className="text-[12px] tracking-widest text-ink-500">
                 {t('expedition.pick', { n: def.squadSize, picked: picked.length })}
               </span>
               <span className="font-serif text-xs text-ink-500">{t('expedition.pickHint')}</span>
@@ -161,7 +161,7 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
                       <span className="font-serif text-sm text-ink-900">
                         {i18n.givenName(f.name)}
                       </span>
-                      <span className="text-[10px] text-ink-500">
+                      <span className="text-[12px] text-ink-500">
                         {isAway
                           ? t('expedition.away')
                           : hurt
@@ -169,14 +169,14 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
                             : i18n.rare(f.rare)}
                       </span>
                     </div>
-                    <div className="text-[10px] text-blood-700">{i18n.nicknameQuoted(f)}</div>
+                    <div className="text-[12px] text-blood-700">{i18n.nicknameQuoted(f)}</div>
                     <div className="mt-1 grid grid-cols-6 gap-px text-center">
                       {f.properties.map((p, i) => (
                         <span key={i} className="bg-ink-900/5 py-0.5">
-                          <span className="block text-[8px] leading-none text-ink-500">
+                          <span className="block text-[11px] leading-none text-ink-500">
                             {i18n.propertyShort(i)}
                           </span>
-                          <span className="block text-[10px] leading-tight tabular-nums text-ink-900">
+                          <span className="block text-[12px] leading-tight tabular-nums text-ink-900">
                             {p}
                           </span>
                         </span>
@@ -207,7 +207,7 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
                   <span>{t('expedition.captives', { n: outlook.captives.toFixed(1) })}</span>
                 )}
               </div>
-              <div className="mt-1 text-[11px] text-ink-500">
+              <div className="mt-1 text-[13px] text-ink-500">
                 {t('expedition.quality', { q: outlook.quality.toFixed(2) })}
                 {outlook.captives > 0 && t('expedition.captiveNote')}
               </div>

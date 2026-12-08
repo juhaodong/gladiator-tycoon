@@ -76,7 +76,7 @@ export function FacilityDialog({
               />
             ))}
           </div>
-          <div className="mt-1 text-[11px] text-ink-500">
+          <div className="mt-1 text-[13px] text-ink-500">
             {level > 0 ? t('facility.levelOf', { level }) : t('facility.vacant')}
           </div>
 
@@ -136,7 +136,7 @@ export function FacilityDialog({
           </dl>
 
           <div className="mt-6 flex items-center justify-between gap-3">
-            <span className="text-[11px] text-blood-700">
+            <span className="text-[13px] text-blood-700">
               {!quote.ok && ludusIssues(locale, quote.issues)}
             </span>
             <div className="flex shrink-0 gap-2">

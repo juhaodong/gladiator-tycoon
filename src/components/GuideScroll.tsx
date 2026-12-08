@@ -36,7 +36,7 @@ export function GuideScroll({ progress, onDismiss }: Props) {
         <span className="text-sm font-black tracking-wide text-ink-900">
           {allDone ? t('guide.doneTitle') : t('guide.title')}
         </span>
-        <span className="text-[10px] tabular-nums text-ink-500">
+        <span className="text-[12px] tabular-nums text-ink-500">
           {doneCount}/{steps.length} {open ? '▾' : '▸'}
         </span>
       </button>
@@ -45,7 +45,7 @@ export function GuideScroll({ progress, onDismiss }: Props) {
       {open && (
         <div className="max-h-[128px] overflow-y-auto px-3 pb-3">
           {allDone ? (
-            <p className="font-serif text-[12px] leading-5 text-ink-700">{t('guide.doneText')}</p>
+            <p className="font-serif text-[14px] leading-5 text-ink-700">{t('guide.doneText')}</p>
           ) : (
             <ol className="space-y-1.5">
               {steps.map((s) => {
@@ -53,7 +53,7 @@ export function GuideScroll({ progress, onDismiss }: Props) {
                 return (
                   <li key={s.id}>
                     <div
-                      className={`flex items-start gap-1.5 text-[12px] leading-5 ${
+                      className={`flex items-start gap-1.5 text-[14px] leading-5 ${
                         s.done
                           ? 'text-ink-300 line-through'
                           : isCurrent
@@ -71,10 +71,10 @@ export function GuideScroll({ progress, onDismiss }: Props) {
                     {/* 只把"当前这一步"讲透，其余留一行标题就够 */}
                     {isCurrent && (
                       <div className="mt-0.5 ml-4 space-y-0.5">
-                        <p className="font-serif text-[11px] leading-4 text-ink-700">
+                        <p className="font-serif text-[13px] leading-4 text-ink-700">
                           {t(`guide.steps.${s.id}.why`)}
                         </p>
-                        <p className="text-[10px] text-blood-700">
+                        <p className="text-[12px] text-blood-700">
                           → {t(`guide.steps.${s.id}.where`)}
                         </p>
                       </div>
@@ -87,7 +87,7 @@ export function GuideScroll({ progress, onDismiss }: Props) {
 
           <button
             onClick={onDismiss}
-            className="mt-2 text-[10px] text-ink-500 underline decoration-dotted underline-offset-2 hover:text-blood-700"
+            className="mt-2 text-[12px] text-ink-500 underline decoration-dotted underline-offset-2 hover:text-blood-700"
           >
             {allDone ? t('guide.dismissDone') : t('guide.dismiss')}
           </button>

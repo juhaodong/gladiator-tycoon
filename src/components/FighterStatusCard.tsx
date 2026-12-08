@@ -141,16 +141,16 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 {onToggle && (
-                  <span className="text-stone-500 text-[10px]">{expanded ? '▾' : '▸'}</span>
+                  <span className="text-ink-500 text-[12px]">{expanded ? '▾' : '▸'}</span>
                 )}
                 <h3 className="truncate font-serif text-lg leading-tight font-bold tracking-wide text-stone-100">
                   {name}
                 </h3>
               </div>
-              <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
+              <div className="mt-0.5 flex items-center gap-1.5 text-[12px]">
                 <span className="text-stone-300">{i18n.culture(fighter.cultureName)}</span>
                 {flavor && (
-                  <span className="truncate italic text-stone-500">
+                  <span className="truncate italic text-ink-500">
                     {t('battleLog.quote', { text: flavor })}
                   </span>
                 )}
@@ -158,13 +158,13 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
             </div>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-0.5">
-            <span className={`text-[10px] font-medium ${rare.colorClass}`}>
+            <span className={`text-[12px] font-medium ${rare.colorClass}`}>
               {i18n.rare(rare.type)}
             </span>
             {stateBadges.map((b) => (
               <span
                 key={b.text}
-                className={`rounded-sm border px-1 text-[9px] font-medium ${b.cls}`}
+                className={`rounded-sm border px-1 text-[11px] font-medium ${b.cls}`}
               >
                 {b.text}
               </span>
@@ -179,7 +179,7 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
               className={`absolute inset-y-0 left-0 transition-all duration-300 ${hpColor}`}
               style={{ width: `${hpRatio * 100}%` }}
             />
-            <div className="relative flex h-full items-center justify-between px-2 text-[11px] font-bold tabular-nums text-parchment-50">
+            <div className="relative flex h-full items-center justify-between px-2 text-[13px] font-bold tabular-nums text-parchment-50">
               <span className="opacity-70 drop-shadow-[0_1px_0_rgba(0,0,0,0.7)]">HP</span>
               <span className="drop-shadow-[0_1px_0_rgba(0,0,0,0.7)]">
                 {Math.round(fighter.hp)} / {fighter.maxHp}
@@ -197,7 +197,7 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
                 }%`,
               }}
             />
-            <div className="relative flex h-full items-center justify-between px-2 text-[9px] font-medium tabular-nums text-parchment-100">
+            <div className="relative flex h-full items-center justify-between px-2 text-[11px] font-medium tabular-nums text-parchment-100">
               <span className="opacity-80 drop-shadow-[0_1px_0_rgba(0,0,0,0.7)]">ST</span>
               <span className="drop-shadow-[0_1px_0_rgba(0,0,0,0.7)]">
                 {Math.round(fighter.st)} / {fighter.maxSt}
@@ -205,7 +205,7 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
             </div>
           </div>
 
-          <div className="flex justify-between text-[10px] text-stone-500">
+          <div className="flex justify-between text-[12px] text-ink-500">
             <span>
               ▸ ({fighter.pos[0]}, {fighter.pos[1]})
             </span>
@@ -217,9 +217,9 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
 
         {/* 折叠模式下显示主武器小标签 */}
         {!expanded && (
-          <div className="flex items-center justify-between text-[10px]">
+          <div className="flex items-center justify-between text-[12px]">
             <span className="text-bronze-400">⚔ {i18n.weapon(fighter.weaponName)}</span>
-            <span className="text-stone-500">
+            <span className="text-ink-500">
               {t('battle.card.prof', { n: fighter.mainWeaponProf })}
             </span>
           </div>
@@ -228,7 +228,7 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
         {/* 属性 6 列柱 */}
         {expanded && (
           <div>
-            <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">
+            <div className="mb-1 text-[12px] tracking-[0.15em] text-ink-500 uppercase">
               {t('battle.card.attributes')}
             </div>
             <div className="grid grid-cols-6 gap-1">
@@ -253,7 +253,7 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
                     />
                     <div className="relative flex h-full flex-col items-center justify-between py-1">
                       <span
-                        className={`text-[9px] tracking-wider ${
+                        className={`text-[11px] tracking-wider ${
                           isMax ? 'text-bronze-400' : 'text-stone-400'
                         }`}
                       >
@@ -268,7 +268,9 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
                       </span>
                     </div>
                     {isMax && (
-                      <span className="absolute top-0 right-0.5 text-[8px] text-bronze-400">★</span>
+                      <span className="absolute top-0 right-0.5 text-[11px] text-bronze-400">
+                        ★
+                      </span>
                     )}
                   </div>
                 )
@@ -280,7 +282,7 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
         {/* 武器 */}
         {expanded && (
           <div>
-            <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">
+            <div className="mb-1 text-[12px] tracking-[0.15em] text-ink-500 uppercase">
               {t('battle.card.gear')}
             </div>
             <div className="space-y-1">
@@ -305,14 +307,14 @@ export function FighterStatusCard({ fighter, active, expanded = true, onToggle }
         {/* 技能 by timing */}
         {expanded && fighter.skills.length > 0 && (
           <div>
-            <div className="mb-1 text-[10px] tracking-[0.15em] text-stone-500 uppercase">
+            <div className="mb-1 text-[12px] tracking-[0.15em] text-ink-500 uppercase">
               {t('battle.card.skills', { n: fighter.skills.length })}
             </div>
             <div className="space-y-1">
               {orderedTimings.map((t) => (
                 <div key={t} className="flex flex-wrap items-center gap-1">
                   <span
-                    className={`shrink-0 rounded-sm border bg-stone-950/60 px-1 py-0.5 text-[9px] tracking-wider ${TIMING_HUE[t]}`}
+                    className={`shrink-0 rounded-sm border bg-stone-950/60 px-1 py-0.5 text-[11px] tracking-wider ${TIMING_HUE[t]}`}
                   >
                     {i18n.timingShort(t)}
                   </span>
@@ -354,7 +356,7 @@ function WeaponLine({
 
   return (
     <div className="space-y-0.5">
-      <div className="flex items-center gap-2 text-[11px]">
+      <div className="flex items-center gap-2 text-[13px]">
         <span
           className={`flex w-16 shrink-0 items-baseline gap-1 ${
             primary ? 'text-bronze-400' : 'text-stone-400'
@@ -370,7 +372,7 @@ function WeaponLine({
           />
         </div>
         <span
-          className={`w-9 shrink-0 text-right text-[10px] tabular-nums ${
+          className={`w-9 shrink-0 text-right text-[12px] tabular-nums ${
             primary ? 'text-bronze-400' : 'text-stone-400'
           }`}
         >
@@ -416,8 +418,8 @@ function ConsumableLine({
   const ratio = max > 0 ? Math.max(0, Math.min(1, current / max)) : 0
   const critical = ratio <= 0.2
   return (
-    <div className="flex items-center gap-2 pl-3 text-[10px]">
-      <span className="w-12 shrink-0 text-stone-500">
+    <div className="flex items-center gap-2 pl-3 text-[12px]">
+      <span className="w-12 shrink-0 text-ink-500">
         <span className="text-stone-600">↳</span> {label}
       </span>
       <div className="relative h-1.5 flex-1 overflow-hidden rounded-sm bg-stone-900">

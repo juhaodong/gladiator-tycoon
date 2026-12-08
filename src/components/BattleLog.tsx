@@ -107,10 +107,10 @@ export function BattleLog({
       {!ticker && (
         <button
           onClick={() => setShowStats((v) => !v)}
-          className={`absolute right-2 top-1 z-10 rounded-sm px-1.5 py-0.5 text-[10px] tracking-wider transition ${
+          className={`absolute right-2 top-1 z-10 rounded-sm px-1.5 py-0.5 text-[12px] tracking-wider transition ${
             showStats
               ? 'bg-bronze-600/80 text-parchment-50'
-              : 'bg-stone-800/80 text-stone-500 hover:text-bronze-400'
+              : 'bg-stone-800/80 text-ink-500 hover:text-bronze-400'
           }`}
           title={i18n.t('battleLog.statsTitle')}
         >
@@ -122,7 +122,7 @@ export function BattleLog({
         onScroll={onScroll}
         className={`min-h-0 w-full flex-1 px-3 leading-relaxed ${
           ticker ? 'overflow-hidden py-1' : 'overflow-y-auto py-3'
-        } ${overlay ? 'battle-overlay text-[13px] text-parchment-100' : 'text-xs'}`}
+        } ${overlay ? 'battle-overlay text-[14px] text-parchment-100' : 'text-xs'}`}
       >
         {visible.map((line, i) => {
           // 一个事件可能拆成好几行 —— 观众的反应跟在这个事件的最后一行后面
@@ -142,7 +142,7 @@ export function BattleLog({
           )
         })}
         {visible.length === 0 && (
-          <span className="font-serif text-stone-500">{i18n.t('battleLog.notStarted')}</span>
+          <span className="font-serif text-ink-500">{i18n.t('battleLog.notStarted')}</span>
         )}
       </div>
     </div>
@@ -164,7 +164,7 @@ const TONE: Record<NonNullable<NarratedLine['tone']>, string> = {
   blood: 'text-blood-600',
   bronze: 'text-bronze-400',
   blue: 'text-blue-300',
-  muted: 'text-stone-500',
+  muted: 'text-ink-500',
   dodge: 'text-indigo-300',
 }
 
@@ -173,7 +173,7 @@ const TONE_OVERLAY: Record<NonNullable<NarratedLine['tone']>, string> = {
   blood: 'text-[#FF9A8A]',
   bronze: 'text-bronze-400',
   blue: 'text-blue-200',
-  muted: 'text-parchment-200/80',
+  muted: 'text-parchment-200',
   dodge: 'text-indigo-200',
 }
 
@@ -197,7 +197,7 @@ function Line({
     : overlay
       ? 'text-parchment-100'
       : 'text-stone-300'
-  const small = overlay ? 'text-[13px]' : 'text-[11px]'
+  const small = overlay ? 'text-[14px]' : 'text-[13px]'
 
   switch (line.kind) {
     case 'meta':
@@ -214,7 +214,7 @@ function Line({
 
     case 'intent':
       return (
-        <div className={`pl-3 ${small} ${overlay ? 'text-parchment-200/70' : 'text-stone-500'}`}>
+        <div className={`pl-3 ${small} ${overlay ? 'text-parchment-200' : 'text-ink-500'}`}>
           {text}
           {line.reasoning && (
             <div className="mt-0.5 border-l-2 border-bronze-600/40 pl-2 font-serif text-xs italic text-bronze-400/90">
@@ -225,15 +225,15 @@ function Line({
       )
 
     case 'prose':
-      return <p className={`pl-3 font-serif text-[13px] leading-6 ${tone}`}>{text}</p>
+      return <p className={`pl-3 font-serif text-[14px] leading-6 ${tone}`}>{text}</p>
 
     case 'skill':
       return (
         <div className="my-0.5 pl-3 text-bronze-400">
-          <span className="mr-1 inline-block rounded-sm bg-bronze-600 px-1 text-[10px] text-parchment-50">
+          <span className="mr-1 inline-block rounded-sm bg-bronze-600 px-1 text-[12px] text-parchment-50">
             {skillTag}
           </span>
-          <span className="font-serif text-[13px]">{text}</span>
+          <span className="font-serif text-[14px]">{text}</span>
         </div>
       )
 
@@ -247,6 +247,6 @@ function Line({
       )
 
     case 'stat':
-      return <div className="pl-6 font-mono text-[10px] text-stone-600">{text}</div>
+      return <div className="pl-6 font-mono text-[12px] text-stone-600">{text}</div>
   }
 }

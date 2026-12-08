@@ -5,7 +5,7 @@ import type { ProficiencyIndex, ProficiencyVector } from '../../data/proficienci
 import type { PropertyVector } from '../../data/properties'
 import type { Rare, RareType } from '../../data/rares'
 
-import { RARES, getRare } from '../../data/rares'
+import { RARES, RARE_ROLL, getRare } from '../../data/rares'
 import { makeNickname } from './nickname'
 import { CULTURES } from '../../data/cultures'
 import { COMMON_SKILLS, getSkill } from '../../data/skills'
@@ -16,7 +16,7 @@ import type { Rng } from '../rng'
 
 function rollRare(rng: Rng): Rare {
   // 阈值匹配 — 详见 docs/07 §2 / docs/99 §1.4。
-  const r = rng.int(40, 100)
+  const r = rng.int(RARE_ROLL.min, RARE_ROLL.max)
   const found = RARES.find((rare) => rare.threshold >= r)
   return found ?? RARES[0]
 }

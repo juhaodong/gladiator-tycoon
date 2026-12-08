@@ -68,7 +68,7 @@ export function StoryDialog({ beat, onDone }: Props) {
             next()
           }}
         >
-          <div className="absolute right-8 top-3 kicker text-[10px] text-ink-500">
+          <div className="absolute right-8 top-3 kicker text-[12px] text-ink-500">
             {t(`tale.kind.${beat.kind}` as MessageKey)} · {i + 1}/{beat.speakers.length}
           </div>
 
@@ -77,7 +77,7 @@ export function StoryDialog({ beat, onDone }: Props) {
               <span className="text-lg font-black tracking-wider text-night-950">
                 {t(`tale.speakers.${speaker}` as MessageKey)}
               </span>
-              <span className="text-[11px] font-bold text-night-900/75">
+              <span className="text-[13px] font-bold text-night-900/75">
                 {t(`tale.roles.${speaker}` as MessageKey)}
               </span>
             </div>

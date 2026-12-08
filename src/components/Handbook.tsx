@@ -76,7 +76,7 @@ export function Handbook({ seen, legends, onReplay, onClose }: Props) {
         <div className="h-1.5 bg-gradient-to-r from-cobalt-500 via-gold-400 to-cobalt-500" />
         <div className="flex items-end justify-between gap-4 px-8 pt-6">
           <div>
-            <div className="kicker text-[11px] text-gold-400">{t('handbook.kicker')}</div>
+            <div className="kicker text-[13px] text-gold-400">{t('handbook.kicker')}</div>
             <h2 className="title-hero text-3xl">{t('handbook.title')}</h2>
             <p className="mt-1 text-xs text-ink-500">{t('handbook.subtitle')}</p>
           </div>
@@ -106,7 +106,7 @@ export function Handbook({ seen, legends, onReplay, onClose }: Props) {
                   <h3 className="text-base font-black tracking-wide text-gold-200">
                     {t(`handbook.sections.${id}.title` as MessageKey)}
                   </h3>
-                  <p className="mt-1.5 text-[13px] leading-6 text-ink-700">
+                  <p className="mt-1.5 text-[14px] leading-6 text-ink-700">
                     {t(`handbook.sections.${id}.body` as MessageKey)}
                   </p>
                 </section>

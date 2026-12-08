@@ -39,13 +39,22 @@
 
   --color-ink-900: #f2f5ff;
   --color-ink-700: #c9d4f2;
-  --color-ink-500: #93a3cf;
-  --color-ink-300: #66759f;
+  /* 辅助字：12-08 Nova 嫌灰字看不清，整体提亮一档（深底上对比度 ≥ 7:1 / 5:1） */
+  --color-ink-500: #b7c3e6;
+  --color-ink-300: #8d9cc8;
 
   --color-sand-950: #050a1e;
   --color-sand-900: #0a1130;
   --color-sand-800: #0e1840;
   --color-sand-700: #1b2a5e;
+
+  /* 字号：12-08 Nova 嫌字小，小号字整体放大一档（xs 12→13，sm 14→15，base 16→17） */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.5;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.6;
 
   --font-sans:
     'Noto Sans SC Variable', ui-sans-serif, system-ui, -apple-system, 'PingFang SC',

@@ -150,7 +150,7 @@ export function RecruitPage() {
                       )}
                     </div>
                     {!check.ok && !sold && (
-                      <p className="mt-1 truncate text-[11px] text-verm-300">{reasons[0]}</p>
+                      <p className="mt-1 truncate text-[13px] text-verm-300">{reasons[0]}</p>
                     )}
                   </div>
                 }
@@ -174,7 +174,7 @@ export function RecruitPage() {
             {busy ? t('recruit.busy') : t('recruit.pull', { cost: GAME_CONSTANTS.RECRUIT_COST })}
           </Button>
           {!gate.ok && (
-            <p className="mt-1.5 text-[11px] text-blood-400">{reasonTexts(i18n, gate)[0]}</p>
+            <p className="mt-1.5 text-[13px] text-blood-400">{reasonTexts(i18n, gate)[0]}</p>
           )}
         </div>
       </section>

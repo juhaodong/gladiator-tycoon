@@ -59,7 +59,7 @@ export function LedgerDialog({ ledger, onClose, onRepay }: Props) {
                         {l.gold}
                       </span>
                     </div>
-                    {l.note && <div className="text-[11px] text-ink-500">{lineNote(i18n, l)}</div>}
+                    {l.note && <div className="text-[13px] text-ink-500">{lineNote(i18n, l)}</div>}
                   </li>
                 ))}
               </ul>
@@ -118,7 +118,7 @@ export function LedgerDialog({ ledger, onClose, onRepay }: Props) {
                     +{matches.goldMin.toLocaleString()} ~ +{matches.goldMax.toLocaleString()}
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] text-ink-500">{t('ledger.assumeWins')}</p>
+                <p className="mt-1 text-[13px] text-ink-500">{t('ledger.assumeWins')}</p>
               </>
             )}
           </Section>
@@ -195,7 +195,7 @@ export function LedgerDialog({ ledger, onClose, onRepay }: Props) {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="mt-5">
-      <div className="text-[10px] tracking-widest text-ink-500">{title}</div>
+      <div className="text-[12px] tracking-widest text-ink-500">{title}</div>
       <div className="mt-1.5">{children}</div>
     </section>
   )

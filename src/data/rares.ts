@@ -58,6 +58,9 @@ export const RARES: readonly Rare[] = [
   },
 ]
 
+/** 抽稀有度时掷的骰子范围（含两端）。百科按它和 threshold 算各档的出现概率。 */
+export const RARE_ROLL = { min: 40, max: 100 } as const
+
 export function getRare(type: RareType): Rare {
   const r = RARES.find((x) => x.type === type)
   if (!r) throw new Error(`Unknown rare: ${type}`)

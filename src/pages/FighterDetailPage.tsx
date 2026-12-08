@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { InjuryNote } from '../components/ui/Injury'
 import { Button } from '../components/Button'
 import { HeroPanel } from '../components/hero/HeroPanel'
 import { PageHeader } from '../components/ui/PageHeader'
@@ -176,7 +177,7 @@ export function FighterDetailPage() {
                   className="mt-2 w-full rounded-sm border border-cobalt-500/30 bg-night-950 px-2 py-1 font-mono text-xs text-ink-900"
                 />
                 <div className="mt-2 flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-ink-500">{t('detail.keyNote')}</span>
+                  <span className="text-[13px] text-ink-500">{t('detail.keyNote')}</span>
                   <Button
                     variant="secondary"
                     onClick={() => void onSaveKey()}
@@ -186,7 +187,7 @@ export function FighterDetailPage() {
                   </Button>
                 </div>
                 {!effectiveKey && (
-                  <p className="mt-2 text-[11px] text-blood-600">{t('detail.noKey')}</p>
+                  <p className="mt-2 text-[13px] text-blood-600">{t('detail.noKey')}</p>
                 )}
               </div>
             )}
@@ -206,10 +207,15 @@ export function FighterDetailPage() {
             <Button onClick={onBattle} disabled={!canBattle} className="mt-2 w-full">
               {t('detail.fightDaily')}
             </Button>
-            {fighter.status !== 'healthy' && fighter.status !== 'crippled' && (
-              <p className="mt-1 text-xs text-blood-600">
-                {t('detail.cannotFight', { status: i18n.status(fighter.status) })}
-              </p>
+            {fighter.status === 'injured' ? (
+              <InjuryNote fighter={fighter} facilities={save?.facilities} />
+            ) : (
+              fighter.status !== 'healthy' &&
+              fighter.status !== 'crippled' && (
+                <p className="mt-1 text-xs text-blood-600">
+                  {t('detail.cannotFight', { status: i18n.status(fighter.status) })}
+                </p>
+              )
             )}
             {listed && <p className="mt-1 text-xs text-blood-600">{t('detail.listedNoFight')}</p>}
             {trainingToday && (
@@ -252,7 +258,7 @@ export function FighterDetailPage() {
             ) : (
               <div className="mt-3 space-y-3">
                 <div>
-                  <div className="text-[10px] uppercase tracking-widest text-ink-500">
+                  <div className="text-[12px] uppercase tracking-widest text-ink-500">
                     {t('detail.brokerTitle')}
                   </div>
                   <button
@@ -267,7 +273,7 @@ export function FighterDetailPage() {
                 </div>
 
                 <div>
-                  <div className="text-[10px] uppercase tracking-widest text-ink-500">
+                  <div className="text-[12px] uppercase tracking-widest text-ink-500">
                     {t('detail.listTitle', { days: LISTING_DAYS })}
                   </div>
                   <div className="mt-1 space-y-1">

@@ -21,7 +21,7 @@ export function OpeningLetter({ managerName, gold, onClose }: Props) {
         <div className="h-1.5 bg-gradient-to-r from-cobalt-500 via-gold-400 to-cobalt-500" />
 
         <div className="px-8 py-7 text-ink-900">
-          <div className="text-[10px] uppercase tracking-[0.35em] text-ink-500">
+          <div className="text-[12px] uppercase tracking-[0.35em] text-ink-500">
             {t('letter.header')}
           </div>
           <h2 className="mt-2 font-serif text-2xl tracking-wide">
@@ -48,7 +48,7 @@ export function OpeningLetter({ managerName, gold, onClose }: Props) {
           </div>
 
           <div className="mt-6 flex items-center justify-between border-t border-ink-900/15 pt-4">
-            <span className="text-[11px] text-ink-500">{t('letter.farewell')}</span>
+            <span className="text-[13px] text-ink-500">{t('letter.farewell')}</span>
             <Button onClick={onClose}>{t('letter.accept')}</Button>
           </div>
         </div>
