@@ -1,13 +1,14 @@
 // 攻击解算。详见 docs/02-combat-system.md §5 / docs/07-data-tables.md §3。
 
 import { GAME_CONSTANTS } from '../../data/constants'
+import { TERRAIN } from '../../data/terrain'
 import { WEAPONS } from '../../data/weapons'
 import type { BattleEvent } from '../../models/Battle'
 import type { Rng } from '../rng'
-import { chebyshev, lineOfSight } from './grid'
+import { chebyshev, lineOfSight, posKey } from './grid'
 import { adjustStamina } from './stamina'
 import { attackOf, damageMultOf, propAt } from './stats'
-import type { FighterBattleState, BattleContext, WeaponState } from './types'
+import type { FighterBattleState, BattleContext, TerrainSets, WeaponState } from './types'
 import { trySkillsAtTiming } from './skills'
 
 // ---------- 公开 ----------
@@ -28,9 +29,12 @@ export function losClear(
   attacker: FighterBattleState,
   defender: FighterBattleState,
   walls: ReadonlySet<string>,
+  terrain?: TerrainSets,
 ): boolean {
   if (attacker.weapon.far <= 1) return true // 近战不查 LoS
-  return lineOfSight(attacker.pos, defender.pos, walls)
+  // 站在高台上：视线能越过一格墙 / 立柱
+  const over = terrain?.platform.has(posKey(attacker.pos)) ? TERRAIN.platform.losOverWalls : 0
+  return lineOfSight(attacker.pos, defender.pos, walls, over)
 }
 
 // 入口：一次完整攻击解算（含技能链 + buff 消耗 + 死亡判定）。
@@ -71,7 +75,7 @@ export function resolveAttack(input: AttackInput): void {
       autoSwitchToFallback(attacker, ctx.events)
     }
   }
-  if (!losClear(attacker, defender, ctx.wallSet)) {
+  if (!losClear(attacker, defender, ctx.wallSet, ctx.terrain)) {
     ctx.events.push({ type: 'attack-blocked-los', attackerId: attacker.id, targetId: defender.id })
     return
   }
@@ -94,7 +98,7 @@ export function resolveAttack(input: AttackInput): void {
   }
 
   // 3. 命中判定
-  const hitRoll = rollHit(attacker, defender, rng)
+  const hitRoll = rollHit(attacker, defender, rng, ctx.terrain)
   ctx.events.push({
     type: 'attack-roll',
     attackerId: attacker.id,
@@ -126,7 +130,7 @@ export function resolveAttack(input: AttackInput): void {
   }
 
   // 4. 防御检定
-  const damageDetail = computeDamage(attacker, defender, rng)
+  const damageDetail = computeDamage(attacker, defender, rng, ctx.terrain)
   const hasShield = defender.weapon.type === 'Shield' && (defender.weapon.hp ?? 0) > 0
 
   let absorbed = false
@@ -134,7 +138,7 @@ export function resolveAttack(input: AttackInput): void {
   let dodgeChance = 0
   let dodgeRoll = 0
   if (hasShield) {
-    const blockHit = rollHit(attacker, defender, rng)
+    const blockHit = rollHit(attacker, defender, rng, ctx.terrain)
     if (!blockHit.hit) absorbed = true
   } else {
     const dodgeBoost = consumeDodgeBuff(defender)
@@ -268,18 +272,40 @@ interface HitRoll {
   dodgeProb: number
 }
 
-function rollHit(attacker: FighterBattleState, defender: FighterBattleState, rng: Rng): HitRoll {
+function rollHit(
+  attacker: FighterBattleState,
+  defender: FighterBattleState,
+  rng: Rng,
+  terrain?: TerrainSets,
+): HitRoll {
   const agiA = propAt(attacker, 1)
   const intA = propAt(attacker, 4)
   const agiD = propAt(defender, 1)
   const intD = propAt(defender, 4)
   const wisD = propAt(defender, 3)
 
-  const hitProb = 5 + agiA * 2 + rng.range(-agiA * 1.5 + intA * 0.2, agiA * 1.5 + intA * 0.2)
+  let hitProb = 5 + agiA * 2 + rng.range(-agiA * 1.5 + intA * 0.2, agiA * 1.5 + intA * 0.2)
 
-  const dodgeProb = agiD + intD * 0.2 + rng.range(-agiD + wisD * 0.1, agiD + wisD * 0.1)
+  let dodgeProb = agiD + intD * 0.2 + rng.range(-agiD + wisD * 0.1, agiD + wisD * 0.1)
+
+  // 网格修正（docs/02 §5.1）：居高临下更准；站在沙坑里更难躲
+  if (highGround(attacker, defender, terrain)) hitProb += TERRAIN.platform.hit
+  if (terrain?.pit.has(posKey(defender.pos))) dodgeProb += TERRAIN.pit.dodge
 
   return { hit: hitProb > dodgeProb, hitProb, dodgeProb }
+}
+
+/** 攻方在高台上、守方不在 */
+function highGround(
+  attacker: FighterBattleState,
+  defender: FighterBattleState,
+  terrain?: TerrainSets,
+): boolean {
+  return (
+    !!terrain &&
+    terrain.platform.has(posKey(attacker.pos)) &&
+    !terrain.platform.has(posKey(defender.pos))
+  )
 }
 
 interface DamageRoll {
@@ -294,6 +320,7 @@ function computeDamage(
   attacker: FighterBattleState,
   defender: FighterBattleState,
   rng: Rng,
+  terrain?: TerrainSets,
 ): DamageRoll {
   const con = propAt(attacker, 0)
   const wis = propAt(attacker, 3)
@@ -312,6 +339,11 @@ function computeDamage(
 
   const buffMult = damageMultOf(attacker)
   total *= buffMult
+
+  // 地形（docs/02 §5.2）：高台向下打更疼；站在沙坑里出近战招式使不上劲
+  if (highGround(attacker, defender, terrain)) total *= TERRAIN.platform.damageMult
+  if (attacker.weapon.far <= 1 && terrain?.pit.has(posKey(attacker.pos)))
+    total *= TERRAIN.pit.meleeDamageMult
 
   return {
     total: Math.max(1, total),

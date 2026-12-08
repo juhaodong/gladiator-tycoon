@@ -8,8 +8,9 @@ import { core } from './core'
 import type { Widen } from './define'
 import { fighters } from './fighters'
 import { ludus } from './ludus'
+import { scene } from './scene'
 
-const AREAS = [core, arena, fighters, battle, ludus] as const
+const AREAS = [core, arena, fighters, battle, ludus, scene] as const
 
 type ZhOf<A> = A extends { zh: infer T } ? T : never
 type UnionToIntersection<U> = (U extends unknown ? (x: U) => void : never) extends (

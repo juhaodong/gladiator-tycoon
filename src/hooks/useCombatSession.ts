@@ -63,6 +63,8 @@ export interface CombatSession {
   setSpeed(s: number): void
   skipToEnd(): void
   reset(): void
+  /** 外部驱动时（3D 画面按动作时长揭晓）：画面演到第几条就报到这里 */
+  seek(n: number): void
 }
 
 interface ReplayState {
@@ -197,6 +199,8 @@ interface UseCombatSessionInput {
   initialFighters: readonly FighterMark[]
   /** 单条事件之间的最小毫秒间隔（1× = 600ms 让 AVG 演出和 roll 详情看得清）；倍率缩短 */
   baseTickMs?: number
+  /** 进度由外部推（3D 画面）：自己的定时器停掉，靠 seek() 前进 */
+  external?: boolean
 }
 
 // 调用方应通过 React 的 key={replay.id} 保证不同战斗用独立 hook 实例。
@@ -206,8 +210,9 @@ export function useCombatSession(input: UseCombatSessionInput): CombatSession {
   const [playing, setPlaying] = useState(true)
   const [speed, setSpeed] = useState(1)
 
+  const external = input.external ?? false
   useEffect(() => {
-    if (!playing) return
+    if (!playing || external) return
     if (currentIndex >= input.events.length) return
     const id = window.setTimeout(
       () => {
@@ -216,7 +221,7 @@ export function useCombatSession(input: UseCombatSessionInput): CombatSession {
       Math.max(30, baseTick / speed),
     )
     return () => window.clearTimeout(id)
-  }, [playing, currentIndex, speed, baseTick, input.events.length])
+  }, [playing, external, currentIndex, speed, baseTick, input.events.length])
 
   const { fighters, highlight, visibleEvents, activeFighterId, round, turn } = useMemo(() => {
     let state: ReplayState = {
@@ -263,6 +268,9 @@ export function useCombatSession(input: UseCombatSessionInput): CombatSession {
     reset: () => {
       setCurrentIndex(0)
       setPlaying(true)
+    },
+    seek: (n: number) => {
+      setCurrentIndex(Math.max(0, Math.min(n, input.events.length)))
     },
   }
 }

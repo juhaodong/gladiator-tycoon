@@ -7,22 +7,26 @@
 //
 // 页面不滚动，滚动只发生在纪事栏与对话框里。
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 
 import { REACTION_STYLES, getTicketPrice, moodBand } from '../data/audience'
 import { WEAPONS } from '../data/weapons'
 import { deriveVitals } from '../domain/combat'
+import { insideArena } from '../domain/combat/shape'
 import { BattleArena } from '../components/BattleArena'
 import { BattleEndModal } from '../components/BattleEndModal'
 import { FighterAvatar } from '../components/FighterAvatar'
 import { BattleLog, type CrowdLogLine } from '../components/BattleLog'
+import { CompactBattleLog } from '../components/CompactBattleLog'
 import { DeathLetterModal } from '../components/DeathLetterModal'
 import { FighterStatusCard } from '../components/FighterStatusCard'
 import { narrateBattle, type NarrationActor } from '../domain/combat/narrate'
 import { isMuted, setMuted } from '../audio/synth'
 import { portraitOf } from '../domain/avatar/portrait'
 import { useArenaAudio } from '../hooks/useArenaAudio'
+import { RotatePrompt } from '../components/RotatePrompt'
 import { useCombatSession, type FighterMark } from '../hooks/useCombatSession'
+import { SIDEBAR_SHARE, TICKER_SHARE, tryLockLandscape } from '../lib/orientation'
 import { useI18n, type I18n } from '../hooks/useI18n'
 import { arenaText, crowdLineText, tierName } from '../i18n/glossary/arena'
 import { narrationBook } from '../i18n/glossary/battle-narration'
@@ -32,6 +36,12 @@ import { matchService } from '../services'
 import { canAffordFuneral } from '../services/SaveService'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
+import { useGraphicsStore } from '../store/graphics'
+
+// 3D 沙场按需加载：three.js 和底模只在真要用时才下
+const Battle3D = lazy(() =>
+  import('../scene/battle/Battle3D').then((m) => ({ default: m.Battle3D })),
+)
 
 const EMPTY_EVENTS: readonly never[] = []
 const EMPTY_FIGHTERS: readonly FighterMark[] = []
@@ -48,6 +58,26 @@ export function BattlePage() {
   const [endModalDismissed, setEndModalDismissed] = useState(false)
   const [inspectId, setInspectId] = useState<string | null>(null)
   const [soundOn, setSoundOn] = useState(() => !isMuted())
+  const renderer = useGraphicsStore((s) => s.renderer)
+  const quality = useGraphicsStore((s) => s.quality)
+  const webgl = useGraphicsStore((s) => s.webgl)
+  const setRenderer = useGraphicsStore((s) => s.setRenderer)
+  const [portrait, setPortrait] = useState(() => window.innerHeight > window.innerWidth)
+  // 手机（短边 < 520px）：3D 铺满、战报做成可收起的半透明侧栏；竖屏先提示横过来
+  const [compact, setCompact] = useState(() => isPhone())
+  const [keepPortrait, setKeepPortrait] = useState(false)
+  const [logOpen, setLogOpen] = useState(false)
+  useEffect(() => {
+    const on = () => {
+      setPortrait(window.innerHeight > window.innerWidth)
+      setCompact(isPhone())
+    }
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [])
+  useEffect(() => {
+    if (isPhone()) tryLockLandscape()
+  }, [])
   const i18n = useI18n()
   const { locale } = i18n
 
@@ -70,6 +100,8 @@ export function BattlePage() {
   const session = useCombatSession({
     events,
     initialFighters: battle ? initialFighters : EMPTY_FIGHTERS,
+    // 3D 画面按动作时长揭晓事件（一次演一件事），战报跟着画面走
+    external: renderer === '3d',
   })
 
   const narrationActors = useMemo(() => {
@@ -184,6 +216,14 @@ export function BattlePage() {
   const blue = session.fighters.filter((f) => f.side === 'blue')
   const red = session.fighters.filter((f) => f.side === 'red')
   const inspected = session.fighters.find((f) => f.id === inspectId)
+  // 3D 沙场只要阵营、主武器流派、名牌（位置和死活它自己从事件里排）
+  const fighters3d = session.fighters.map((f) => ({
+    id: f.id,
+    side: f.side,
+    weapon: WEAPONS.find((w) => w.name === f.weaponName)?.type ?? ('BareHand' as const),
+    name: i18n.givenName(f.name),
+    maxHp: f.maxHp,
+  }))
 
   // 场地尺寸从 battle-begin 事件读 —— 它随竞技场等级变
   const begin = events.find((e) => e.type === 'battle-begin')
@@ -193,146 +233,234 @@ export function BattlePage() {
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-sand-950">
       {/* ── 沙场 ─────────────────────────────── */}
-      <div className="absolute inset-y-0 left-0 right-[25rem]">
-        <BattleArena
-          fighters={session.fighters}
-          events={session.visibleEvents}
-          width={gridW}
-          height={gridH}
-          activeId={session.activeFighterId}
-          attendance={battle.plan.attendance}
-          mood={currentMood}
-          cheerKey={cheerKey}
-        />
-      </div>
-
-      {/* ── 顶部：两侧状态 ───────────────────── */}
-      <div className="pointer-events-none absolute left-4 top-4 z-20 flex flex-col gap-1.5">
-        {blue.map((f) => (
-          <Strip
-            key={f.id}
-            f={f}
-            detailed={blue.length <= 2}
-            i18n={i18n}
-            active={f.id === session.activeFighterId}
-            onClick={() => setInspectId(f.id)}
+      <div className={compact ? 'absolute inset-0' : 'absolute inset-y-0 left-0 right-[25rem]'}>
+        {renderer === '3d' ? (
+          <Suspense fallback={null}>
+            <Battle3D
+              fighters={fighters3d}
+              events={events}
+              index={session.currentIndex}
+              onIndex={session.seek}
+              playing={session.playing}
+              speed={session.speed}
+              width={gridW}
+              height={gridH}
+              mood={currentMood}
+              quality={quality}
+              inside={(x, y) => insideArena(x, y, gridW, gridH)}
+              portrait={portrait}
+              reserveRight={compact && !portrait && logOpen ? SIDEBAR_SHARE : 0}
+              reserveBottom={compact && !logOpen ? TICKER_SHARE : 0}
+              skillLabel={i18n.skill}
+            />
+          </Suspense>
+        ) : (
+          <BattleArena
+            fighters={session.fighters}
+            events={session.visibleEvents}
+            width={gridW}
+            height={gridH}
+            activeId={session.activeFighterId}
+            attendance={battle.plan.attendance}
+            mood={currentMood}
+            cheerKey={cheerKey}
           />
-        ))}
-      </div>
-      <div className="pointer-events-none absolute right-[26rem] top-4 z-20 flex flex-col items-end gap-1.5">
-        {red.map((f) => (
-          <Strip
-            key={f.id}
-            f={f}
-            mirror
-            detailed={red.length <= 2}
-            i18n={i18n}
-            active={f.id === session.activeFighterId}
-            onClick={() => setInspectId(f.id)}
-          />
-        ))}
-      </div>
-
-      <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2 text-center">
-        <div className="font-serif text-lg tracking-widest text-bronze-400 drop-shadow-[0_2px_5px_rgba(0,0,0,.95)]">
-          {match ? tierName(locale, match.def.tier) : i18n.t('battle.arena')}
-        </div>
-        <div className="text-[10px] uppercase tracking-[0.3em] text-ink-300/70">
-          {i18n.t('battle.roundGrid', { n: session.round || 1, w: gridW, h: gridH })}
-        </div>
-        {/* 看台的数字跟着标题走一行小字就够了 —— 观众本体在沙场边上，不在仪表盘里 */}
-        <div className="mt-0.5 text-[11px] tracking-wider text-ink-300/80">
-          {i18n.t('battle.watching', { n: battle.plan.attendance.toLocaleString() })}{' '}
-          <span className={band.cls}>{arenaText(locale, 'audience', band.label, band.label)}</span>
-          <span className="ml-1 text-ink-300/50">
-            {battle.plan.hosted
-              ? i18n.t('battle.hosted', {
-                  ticket: arenaText(
-                    locale,
-                    'audience',
-                    battle.plan.ticket,
-                    getTicketPrice(battle.plan.ticket).name,
-                  ),
-                })
-              : i18n.t('battle.away')}
-          </span>
-        </div>
-        {latestReaction && (
-          <div
-            key={latestReaction.index}
-            className={`mt-1 animate-[fade-in_260ms_ease-out] font-serif text-xs italic ${REACTION_STYLES[latestReaction.kind].cls}`}
-          >
-            {crowdLineText(locale, latestReaction, nameOfId)}
-          </div>
         )}
       </div>
 
-      {/* ── 右侧：纪事 ───────────────────────── */}
-      <aside className="absolute inset-y-0 right-0 z-20 flex w-[25rem] flex-col border-l border-bronze-600/25 bg-sand-950/92 backdrop-blur-sm">
-        <div className="border-b border-bronze-600/20 px-4 py-2.5 font-serif text-sm tracking-widest text-bronze-400">
-          {i18n.t('battle.chronicle')}
-        </div>
-        <div className="min-h-0 flex-1">
-          <BattleLog
+      {!compact && (
+        <>
+          {/* ── 顶部：两侧状态 ───────────────────── */}
+          <div className="pointer-events-none absolute left-4 top-4 z-20 flex flex-col gap-1.5">
+            {blue.map((f) => (
+              <Strip
+                key={f.id}
+                f={f}
+                detailed={blue.length <= 2}
+                i18n={i18n}
+                active={f.id === session.activeFighterId}
+                onClick={() => setInspectId(f.id)}
+              />
+            ))}
+          </div>
+          <div className="pointer-events-none absolute right-[26rem] top-4 z-20 flex flex-col items-end gap-1.5">
+            {red.map((f) => (
+              <Strip
+                key={f.id}
+                f={f}
+                mirror
+                detailed={red.length <= 2}
+                i18n={i18n}
+                active={f.id === session.activeFighterId}
+                onClick={() => setInspectId(f.id)}
+              />
+            ))}
+          </div>
+
+          <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2 text-center">
+            <div className="font-serif text-lg tracking-widest text-bronze-400 drop-shadow-[0_2px_5px_rgba(0,0,0,.95)]">
+              {match ? tierName(locale, match.def.tier) : i18n.t('battle.arena')}
+            </div>
+            <div className="text-[10px] uppercase tracking-[0.3em] text-ink-300/70">
+              {i18n.t('battle.roundGrid', { n: session.round || 1, w: gridW, h: gridH })}
+            </div>
+            {/* 看台的数字跟着标题走一行小字就够了 —— 观众本体在沙场边上，不在仪表盘里 */}
+            <div className="mt-0.5 text-[11px] tracking-wider text-ink-300/80">
+              {i18n.t('battle.watching', { n: battle.plan.attendance.toLocaleString() })}{' '}
+              <span className={band.cls}>
+                {arenaText(locale, 'audience', band.label, band.label)}
+              </span>
+              <span className="ml-1 text-ink-300/50">
+                {battle.plan.hosted
+                  ? i18n.t('battle.hosted', {
+                      ticket: arenaText(
+                        locale,
+                        'audience',
+                        battle.plan.ticket,
+                        getTicketPrice(battle.plan.ticket).name,
+                      ),
+                    })
+                  : i18n.t('battle.away')}
+              </span>
+            </div>
+            {latestReaction && (
+              <div
+                key={latestReaction.index}
+                className={`mt-1 animate-[fade-in_260ms_ease-out] font-serif text-xs italic ${REACTION_STYLES[latestReaction.kind].cls}`}
+              >
+                {crowdLineText(locale, latestReaction, nameOfId)}
+              </div>
+            )}
+          </div>
+
+          {/* ── 右侧：纪事 ───────────────────────── */}
+          <aside className="absolute inset-y-0 right-0 z-20 flex w-[25rem] flex-col border-l border-bronze-600/25 bg-sand-950/92 backdrop-blur-sm">
+            <div className="border-b border-bronze-600/20 px-4 py-2.5 font-serif text-sm tracking-widest text-bronze-400">
+              {i18n.t('battle.chronicle')}
+            </div>
+            <div className="min-h-0 flex-1">
+              <BattleLog
+                events={session.visibleEvents}
+                actors={narrationActors}
+                crowdByIndex={crowdByIndex}
+                bare
+                heightClass="h-full"
+              />
+            </div>
+          </aside>
+
+          {/* ── 底部：播放控制 ───────────────────── */}
+          <div
+            className="absolute bottom-5 left-1/2 z-20 -translate-x-1/2"
+            style={{ marginLeft: '-12.5rem' }}
+          >
+            <div className="flex items-center gap-3 rounded-sm border border-bronze-600/35 bg-sand-950/92 px-4 py-2.5 backdrop-blur-sm">
+              {session.playing ? (
+                <Ctl onClick={session.pause} primary>
+                  {i18n.t('battle.pause')}
+                </Ctl>
+              ) : (
+                <Ctl onClick={session.play} disabled={ended} primary>
+                  {i18n.t('battle.play')}
+                </Ctl>
+              )}
+              <select
+                value={session.speed}
+                onChange={(e) => session.setSpeed(Number(e.target.value))}
+                className="rounded-sm border border-bronze-600/35 bg-transparent px-1.5 py-1 text-xs text-parchment-100"
+              >
+                <option value={0.5}>0.5×</option>
+                <option value={1}>1×</option>
+                <option value={2}>2×</option>
+                <option value={4}>4×</option>
+              </select>
+              <div className="relative h-1 w-48 rounded-sm bg-black/60">
+                <div
+                  className="absolute inset-y-0 left-0 rounded-sm bg-bronze-600"
+                  style={{
+                    width: `${session.total ? (session.currentIndex / session.total) * 100 : 0}%`,
+                  }}
+                />
+              </div>
+              <span className="font-serif text-xs tabular-nums text-ink-300">
+                {session.currentIndex} / {session.total}
+              </span>
+              <Ctl
+                onClick={() => {
+                  const next = !soundOn
+                  setSoundOn(next)
+                  setMuted(!next)
+                }}
+                title={soundOn ? i18n.t('battle.muteTitle') : i18n.t('battle.unmuteTitle')}
+              >
+                {soundOn ? i18n.t('battle.soundOn') : i18n.t('battle.soundOff')}
+              </Ctl>
+              {webgl && (
+                <Ctl
+                  onClick={() => setRenderer(renderer === '3d' ? '2d' : '3d')}
+                  title={i18n.t('battle.viewTitle')}
+                >
+                  {renderer === '3d' ? i18n.t('battle.view2d') : i18n.t('battle.view3d')}
+                </Ctl>
+              )}
+              <Ctl onClick={session.skipToEnd}>{i18n.t('battle.skipToEnd')}</Ctl>
+              {ended && <Ctl onClick={session.reset}>{i18n.t('battle.replay')}</Ctl>}
+            </div>
+          </div>
+        </>
+      )}
+
+      {compact && (
+        <>
+          {/* 顶部一条细的看台情绪条 */}
+          <div className="hide-on-impact pointer-events-none absolute inset-x-0 top-0 z-20 h-1 bg-black/40">
+            <div
+              className="h-full bg-gradient-to-r from-bronze-600 to-blood-400 transition-[width] duration-500"
+              style={{ width: `${Math.round(currentMood)}%` }}
+            />
+          </div>
+          {/* 纪事：默认收起成底部两行字幕（左边是播放控制），点一下展开成侧栏 */}
+          <CompactBattleLog
             events={session.visibleEvents}
             actors={narrationActors}
             crowdByIndex={crowdByIndex}
-            bare
-            heightClass="h-full"
+            portrait={portrait}
+            open={logOpen}
+            onOpen={setLogOpen}
+            controls={
+              <>
+                {session.playing ? (
+                  <Ctl onClick={session.pause} primary>
+                    {i18n.t('battle.pause')}
+                  </Ctl>
+                ) : (
+                  <Ctl onClick={session.play} disabled={ended} primary>
+                    {i18n.t('battle.play')}
+                  </Ctl>
+                )}
+                <select
+                  value={session.speed}
+                  onChange={(e) => session.setSpeed(Number(e.target.value))}
+                  className="rounded-sm border border-bronze-600/35 bg-transparent px-1 py-0.5 text-xs text-parchment-100"
+                >
+                  <option value={0.5}>0.5×</option>
+                  <option value={1}>1×</option>
+                  <option value={2}>2×</option>
+                  <option value={4}>4×</option>
+                </select>
+                <span className="font-serif text-[11px] tabular-nums text-ink-300">
+                  {session.currentIndex}/{session.total}
+                </span>
+                <Ctl onClick={session.skipToEnd}>{i18n.t('battle.skipToEnd')}</Ctl>
+                {ended && <Ctl onClick={session.reset}>{i18n.t('battle.replay')}</Ctl>}
+              </>
+            }
           />
-        </div>
-      </aside>
-
-      {/* ── 底部：播放控制 ───────────────────── */}
-      <div
-        className="absolute bottom-5 left-1/2 z-20 -translate-x-1/2"
-        style={{ marginLeft: '-12.5rem' }}
-      >
-        <div className="flex items-center gap-3 rounded-sm border border-bronze-600/35 bg-sand-950/92 px-4 py-2.5 backdrop-blur-sm">
-          {session.playing ? (
-            <Ctl onClick={session.pause} primary>
-              {i18n.t('battle.pause')}
-            </Ctl>
-          ) : (
-            <Ctl onClick={session.play} disabled={ended} primary>
-              {i18n.t('battle.play')}
-            </Ctl>
+          {portrait && !keepPortrait && renderer === '3d' && (
+            <RotatePrompt onKeep={() => setKeepPortrait(true)} />
           )}
-          <select
-            value={session.speed}
-            onChange={(e) => session.setSpeed(Number(e.target.value))}
-            className="rounded-sm border border-bronze-600/35 bg-transparent px-1.5 py-1 text-xs text-parchment-100"
-          >
-            <option value={0.5}>0.5×</option>
-            <option value={1}>1×</option>
-            <option value={2}>2×</option>
-            <option value={4}>4×</option>
-          </select>
-          <div className="relative h-1 w-48 rounded-sm bg-black/60">
-            <div
-              className="absolute inset-y-0 left-0 rounded-sm bg-bronze-600"
-              style={{
-                width: `${session.total ? (session.currentIndex / session.total) * 100 : 0}%`,
-              }}
-            />
-          </div>
-          <span className="font-serif text-xs tabular-nums text-ink-300">
-            {session.currentIndex} / {session.total}
-          </span>
-          <Ctl
-            onClick={() => {
-              const next = !soundOn
-              setSoundOn(next)
-              setMuted(!next)
-            }}
-            title={soundOn ? i18n.t('battle.muteTitle') : i18n.t('battle.unmuteTitle')}
-          >
-            {soundOn ? i18n.t('battle.soundOn') : i18n.t('battle.soundOff')}
-          </Ctl>
-          <Ctl onClick={session.skipToEnd}>{i18n.t('battle.skipToEnd')}</Ctl>
-          {ended && <Ctl onClick={session.reset}>{i18n.t('battle.replay')}</Ctl>}
-        </div>
-      </div>
+        </>
+      )}
 
       {/* ── 属性卡（点状态条弹出） ───────────── */}
       {inspected && (
@@ -637,4 +765,9 @@ function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
     giftedSkills: [],
     mainWeaponProf: f.proficiencies[f.preferredWeapon],
   }
+}
+
+/** 手机：短边小于 520 像素 */
+function isPhone() {
+  return Math.min(window.innerWidth, window.innerHeight) < 520
 }

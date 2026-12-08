@@ -52,6 +52,7 @@ export class LLMStrategist implements Strategist {
       context.wallSet,
       occupied,
       self.movePointsRemaining,
+      context.terrain,
     )
 
     // 最近 5 个事件 — 用日志事件帮 LLM 建立战场感

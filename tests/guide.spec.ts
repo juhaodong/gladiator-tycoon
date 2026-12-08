@@ -3,11 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import {
-  guideProgress,
-  shouldShowOpeningLetter,
-  totalFights,
-} from '../src/domain/progression'
+import { guideProgress, shouldShowOpeningLetter, totalFights } from '../src/domain/progression'
 import { generateFighter } from '../src/domain/fighter/generate'
 import { Rng } from '../src/domain/rng'
 import { emptySave } from '../src/services/SaveService'
@@ -56,13 +52,16 @@ describe('引导进度', () => {
     const hosted = save((s) => (s.guide = { hosted: true }))
     expect(guideProgress(hosted).steps.find((s) => s.id === 'host')?.done).toBe(true)
     // 显式传参仍然可以覆盖（测试与将来的预览用）
-    expect(
-      guideProgress(save(), { hosted: true }).steps.find((s) => s.id === 'host')?.done,
-    ).toBe(true)
+    expect(guideProgress(save(), { hosted: true }).steps.find((s) => s.id === 'host')?.done).toBe(
+      true,
+    )
   })
 
   it('跳着做也不会错位：只做了最后一步，仍然从第一步开始催', () => {
-    const g = guideProgress(save((s) => (s.manager.dayIndex = 5)), { hosted: true })
+    const g = guideProgress(
+      save((s) => (s.manager.dayIndex = 5)),
+      { hosted: true },
+    )
     expect(g.doneCount).toBe(2)
     expect(g.current?.id).toBe('recruit')
   })
