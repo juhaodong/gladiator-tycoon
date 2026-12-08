@@ -28,6 +28,8 @@ interface Props {
    */
   overlay?: boolean
   ticker?: boolean
+  /** 从第一行开始读（赛后翻看整场），不自动滚到底 */
+  fromTop?: boolean
 }
 
 const SIDE_CLS = { blue: 'text-[#7FA6FF] font-semibold', red: 'text-[#FF8A8E] font-semibold' }
@@ -60,6 +62,7 @@ export function BattleLog({
   heightClass,
   overlay = false,
   ticker = false,
+  fromTop = false,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [showStats, setShowStats] = useState(false)
@@ -81,7 +84,7 @@ export function BattleLog({
 
   // 只在"本来就贴着底"时才自动跟随新行。
   // 玩家手动往上翻看前面发生了什么时，不该被每一条新纪事拽回底部 —— 直播时纪事出得很快。
-  const pinnedRef = useRef(true)
+  const pinnedRef = useRef(!fromTop)
   useEffect(() => {
     const el = ref.current
     if (!el || !pinnedRef.current) return
