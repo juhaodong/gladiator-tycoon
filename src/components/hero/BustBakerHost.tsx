@@ -49,6 +49,7 @@ function Job({ job }: { job: BakeSpec }) {
       look={{ skin: job.skin, hair: job.hair }}
       still
       dpr={2}
+      slot="bake"
       onShot={(canvas, face) => finishJob(job, crop(canvas, face))}
     />
   )

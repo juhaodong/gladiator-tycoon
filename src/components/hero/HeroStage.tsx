@@ -131,6 +131,11 @@ interface Props {
   onShot?: (canvas: HTMLCanvasElement, face: { x: number; y: number }) => void
   /** 画布像素比（拍照时定死，免得随屏幕变） */
   dpr?: number
+  /**
+   * 模型实例名前缀。同一份 VRM 场景只能挂在一块画布上，两块画布同时站同一个人
+   * （主页立绘 + 屏幕外拍头像）必须各用各的实例，否则后挂的会把人从先挂的画布里抢走。
+   */
+  slot?: string
 }
 
 export function HeroStage({
@@ -145,6 +150,7 @@ export function HeroStage({
   look,
   onShot,
   dpr,
+  slot = 'hero',
 }: Props) {
   const f = FRAMING[framing]
   const [ready, setReady] = useState(clipsReady())
@@ -180,7 +186,7 @@ export function HeroStage({
       <directionalLight position={[-4, 3, -5]} intensity={1.4} color="#7FA6FF" />
       <VrmFighter
         url={heroVrmUrl(female)}
-        instance={`hero-${gear}-${team}-${look ? `${look.skin}${look.hair}` : ''}`}
+        instance={`${slot}-${gear}-${team}-${look ? `${look.skin}${look.hair}` : ''}`}
         look={look}
         gear={gear}
         team={TEAM_HEX[team]}
