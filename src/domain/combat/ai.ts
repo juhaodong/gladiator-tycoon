@@ -65,13 +65,17 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
     const mainInRange = dist >= main.rear && dist <= main.far
     const secInRange = dist >= sec.rear && dist <= sec.far
 
+    // 快打空的远程武器（≤1）当它没有：下面那条会把它换下去，这里就不能再换回来 ——
+    // 不然两条规则互相打架，一整场都在倒手、一招不出（docs/99 §7.27）
+    const dry = (w: typeof main) => w.ammo !== undefined && w.ammo <= 1
+
     // 当前主武器够不着 / 站不开，但副武器恰好在距离区间内
-    if (!mainInRange && secInRange) {
+    if (!mainInRange && secInRange && !dry(sec)) {
       return { action: { type: 'switch_weapon' }, reasoning: say(rng, 'switchRange') }
     }
 
     // 远程弹药耗尽（≤1）且副武器是近战 —— 提前切到近战避免最后一击空挥
-    if (main.ammo !== undefined && main.ammo <= 1 && sec.ammo === undefined && dist <= 3) {
+    if (dry(main) && sec.ammo === undefined && dist <= 3) {
       return { action: { type: 'switch_weapon' }, reasoning: say(rng, 'switchDry') }
     }
   }
