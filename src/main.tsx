@@ -6,6 +6,7 @@ import '@fontsource/barlow-condensed/800-italic.css'
 import './index.css'
 import { reloadOnce } from './lib/reload'
 import { Root } from './Root.tsx'
+import { watchIdFromPath } from './services/ShareService'
 
 const isWorkshop = () => window.location.hash === '#workshop'
 const isPortraits = () => window.location.hash === '#portraits'
@@ -24,6 +25,10 @@ window.addEventListener('vite:preloadError', () => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Root workshop={workshop} portraits={portraits} />
+    <Root
+      workshop={workshop}
+      portraits={portraits}
+      watchId={watchIdFromPath(window.location.pathname)}
+    />
   </StrictMode>,
 )
