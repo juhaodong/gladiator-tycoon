@@ -51,7 +51,7 @@ interface DayLog {
   status: number
 }
 
-async function playSeason(owner: string): Promise<{ save: Save; log: DayLog[] }> {
+async function playSeason(owner: string, days = 30): Promise<{ save: Save; log: DayLog[] }> {
   const saves = new SaveService(new Mem())
   const battles = new BattleService(saves)
   const matches = new MatchService()
@@ -61,7 +61,7 @@ async function playSeason(owner: string): Promise<{ save: Save; log: DayLog[] }>
   const log: DayLog[] = []
   let seed = 1
 
-  for (let day = 1; day <= 30 && save.bankruptAt === undefined; day++) {
+  for (let day = 1; day <= days && save.bankruptAt === undefined; day++) {
     const list = [
       ...generateDaySchedule(save.ownerId, save.manager.dayIndex).map((m) => ({
         m,
@@ -147,6 +147,22 @@ describe('一整季照常玩', () => {
       expect(eve.gold, owner).toBeGreaterThan(2000)
       expect(eve.gold, owner).toBeLessThan(45000)
     }
+  }, 120000)
+})
+
+describe('两季照常玩（赛季循环，docs/99 §7.28）', () => {
+  it('第二季场子变大也不破产；第一季落幕记了一条，评级不全是 F', async () => {
+    const ratings: string[] = []
+    for (const owner of ['season-a', 'season-c']) {
+      const { save } = await playSeason(owner, 60)
+      expect(save.bankruptAt, owner).toBeUndefined()
+      expect(
+        save.seasons?.map((r) => r.season),
+        owner,
+      ).toEqual([1, 2])
+      ratings.push(...save.seasons!.map((r) => r.rating))
+    }
+    expect(ratings.some((r) => r !== 'F')).toBe(true)
   }, 120000)
 })
 

@@ -144,7 +144,8 @@ export const fighters = defineMessages({
       letGo: 'Let them go',
       valuation:
         'Market value {value} gold — set by origin, wins and training. Beds are limited — who stays and who goes is your call.',
-      injuredDiscount: 'Wounded: buyers only offer sixty percent. Wait until they heal to get more.',
+      injuredDiscount:
+        'Wounded: buyers only offer sixty percent. Wait until they heal to get more.',
       listedAt: 'Listed at the market · asking {price} gold',
       listedBody:
         '{days} {days|day|days} left on the listing. While listed they take a bed, eat, and cannot fight; unsold at the end, the listing is withdrawn.',
@@ -222,7 +223,8 @@ export const fighters = defineMessages({
       letGo: 'Ziehen lassen',
       valuation:
         'Marktwert {value} Gold — je nach Herkunft, Siegen und Training. Die Betten sind knapp — wer bleibt und wer geht, entscheidest du.',
-      injuredDiscount: 'Verwundet: Käufer bieten nur sechzig Prozent. Nach der Heilung bringt er mehr.',
+      injuredDiscount:
+        'Verwundet: Käufer bieten nur sechzig Prozent. Nach der Heilung bringt er mehr.',
       listedAt: 'Auf dem Markt · Forderung {price} Gold',
       listedBody:
         'Noch {days} {days|Tag|Tage} im Angebot. Solange belegt der Kämpfer ein Bett, isst mit und darf nicht kämpfen; findet sich kein Käufer, wird das Angebot zurückgezogen.',
