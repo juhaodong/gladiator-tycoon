@@ -242,6 +242,23 @@ export function narrateBattle(
         break
       }
 
+      case 'parry': {
+        const d = nameOf(e.targetId)
+        const w = book.weapon(e.weapon)
+        push({
+          kind: 'prose',
+          text: fill(pick(P.parry, `parry${index}`), {
+            守: d,
+            d,
+            a: nameOf(e.attackerId),
+            兵: w,
+            w,
+          }),
+          tone: 'bronze',
+        })
+        break
+      }
+
       case 'block': {
         const d = nameOf(e.targetId)
         push({

@@ -73,15 +73,16 @@ export const codex = defineMessages({
         连击: '立刻再攻击一次（连击本身不会再连）。',
         眩晕重击: '对手六项属性全部 −1，可叠加，持续到战斗结束。',
         缴械: '打飞对手的主武器：有副武器就被迫换上，没有就只剩拳头。',
-        灵活脚步: '挪过步之后，下一次闪避率 +35%（两回合内有效，用掉为止）。',
+        灵活脚步:
+          '同一回合既能走又能打：走过去顺手一击（伤害 ×0.8），或打完往后撤（风筝）。两件事一起做时最多走 1/3 的路；被近战贴着时不能先撤再打。',
         跳跃攻击: '每场一次：第一次挪步时腾空跃进，下一次命中伤害 ×1.6。',
         偏斜: '闪开对手攻击后把它引偏，对手失衡、失去下一次行动。',
         迅捷: '整场每回合移动点 +4，闪避率 +8%。',
         快速回避: '闪避成功后，下一次闪避率 +30%（两回合内有效）。',
         灵活反击: '每场一次：闪开攻击后立刻反手一击。',
         致残攻击: '对手敏捷 −2（本场有效），越打越慢。',
-        格挡反击: '用盾挡住攻击后，花 10 体力立刻反击。',
-        力竭一击: '攻击被盾挡住时，花 20 体力立刻再扑一次。',
+        格挡反击: '用盾挡住或用兵器架开攻击后，花 10 体力立刻反击。',
+        力竭一击: '攻击被盾挡住或被兵器架开时，花 20 体力立刻再扑一次。',
         绝境之虎: '每场一次：生命跌破 30% 时回复 30 生命，六项属性 +1 直到战斗结束。',
         嗜血渴望: '每次休整，已损失的生命每满 30% 换六项属性 +1，最多 +2（不会每回合再叠）。',
         震慑: '每场一次：开场一声吼，每个对手六项属性 −1，持续 5 回合。',
@@ -268,7 +269,7 @@ export const codex = defineMessages({
         眩晕重击: 'All six of the opponent’s attributes −1, stacking, until the fight ends.',
         缴械: 'Knocks the main weapon away: they switch to their sidearm, or fight with fists if they have none.',
         灵活脚步:
-          'After taking a step, the next dodge chance is +35% (lasts two rounds or until used).',
+          'Moves and attacks in the same turn: strike on arrival (×0.8 damage) or shoot and step back (kiting). Doing both allows only a third of the usual movement; no stepping back to shoot while a melee foe is in reach.',
         跳跃攻击:
           'Once per fight: leaps in on the first step; the next landed blow deals ×1.6 damage.',
         偏斜: 'After dodging, turns the blow aside: the attacker is off balance and loses their next action.',
@@ -276,8 +277,10 @@ export const codex = defineMessages({
         快速回避: 'After a successful dodge, the next dodge chance is +30% (within two rounds).',
         灵活反击: 'Once per fight: strikes back right after dodging.',
         致残攻击: 'Opponent’s Agility −2 for the fight; they slow down blow by blow.',
-        格挡反击: 'After blocking with a shield, spends 10 stamina to counter-attack at once.',
-        力竭一击: 'When your attack is blocked by a shield, spends 20 stamina to lunge again.',
+        格挡反击:
+          'After blocking with a shield or parrying with a weapon, spends 10 stamina to counter-attack at once.',
+        力竭一击:
+          'When your attack is blocked by a shield or parried, spends 20 stamina to lunge again.',
         绝境之虎:
           'Once per fight, when health drops below 30%: restores 30 health and +1 to all six attributes until the fight ends.',
         嗜血渴望:
@@ -475,7 +478,7 @@ export const codex = defineMessages({
         眩晕重击: 'Alle sechs Attribute des Gegners −1, stapelbar, bis Kampfende.',
         缴械: 'Schlägt die Hauptwaffe weg: Er greift zur Zweitwaffe oder kämpft mit Fäusten, wenn er keine hat.',
         灵活脚步:
-          'Nach einem Schritt: nächste Ausweichchance +35 % (zwei Runden lang oder bis verbraucht).',
+          'Bewegen und angreifen in derselben Runde: im Ankommen zuschlagen (×0,8 Schaden) oder schießen und zurückweichen. Beides zusammen erlaubt nur ein Drittel der Bewegung; wer im Nahkampf gebunden ist, kann nicht erst ausweichen und dann schießen.',
         跳跃攻击:
           'Einmal pro Kampf: springt beim ersten Schritt heran; der nächste Treffer macht ×1,6 Schaden.',
         偏斜: 'Nach dem Ausweichen lenkt er den Hieb ab: Der Angreifer verliert das Gleichgewicht und seine nächste Aktion.',
@@ -484,8 +487,9 @@ export const codex = defineMessages({
           'Nach erfolgreichem Ausweichen: nächste Ausweichchance +30 % (innerhalb von zwei Runden).',
         灵活反击: 'Einmal pro Kampf: schlägt direkt nach dem Ausweichen zurück.',
         致残攻击: 'Gewandtheit des Gegners −2 für den Kampf; er wird Hieb um Hieb langsamer.',
-        格挡反击: 'Nach einem Schildblock: 10 Ausdauer für einen sofortigen Gegenangriff.',
-        力竭一击: 'Wird dein Angriff vom Schild geblockt: 20 Ausdauer für einen zweiten Vorstoß.',
+        格挡反击:
+          'Nach einem Schildblock oder einer Parade: 10 Ausdauer für einen sofortigen Gegenangriff.',
+        力竭一击: 'Wird dein Angriff geblockt oder pariert: 20 Ausdauer für einen zweiten Vorstoß.',
         绝境之虎:
           'Einmal pro Kampf, unter 30 % Leben: 30 Leben zurück und alle sechs Attribute +1 bis Kampfende.',
         嗜血渴望:

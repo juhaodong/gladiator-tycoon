@@ -183,8 +183,12 @@ export const BATTLE_GLOSSARY: Record<Exclude<Locale, 'zh'>, BattleGlossary> = {
       },
       灵活脚步: {
         name: 'Nimble Feet',
-        desc: 'Keeps distance with nimble footwork.',
+        desc: 'Moves and strikes in the same turn.',
         text: '{s} keeps distance with nimble footwork.',
+        variants: {
+          strike: '{s} never breaks stride and strikes on the move.',
+          away: '{s} lands the blow and is already stepping clear.',
+        },
       },
       跳跃攻击: {
         name: 'Leap Attack',
@@ -346,8 +350,12 @@ export const BATTLE_GLOSSARY: Record<Exclude<Locale, 'zh'>, BattleGlossary> = {
       },
       灵活脚步: {
         name: 'Leichtfüßig',
-        desc: 'Hält mit leichtfüßigen Schritten Abstand.',
+        desc: 'Bewegt sich und schlägt in derselben Runde zu.',
         text: '{s} hält mit leichtfüßigen Schritten Abstand.',
+        variants: {
+          strike: '{s} bleibt in Bewegung und schlägt im Vorbeigehen zu.',
+          away: '{s} trifft und ist schon wieder auf Abstand.',
+        },
       },
       跳跃攻击: {
         name: 'Sprungangriff',

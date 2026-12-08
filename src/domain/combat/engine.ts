@@ -2,7 +2,7 @@
 // 引擎纯函数 + 异步 — 给定相同 seed + 规则型 Strategist 100% 复盘。
 
 import { GAME_CONSTANTS } from '../../data/constants'
-import { moveMaxOf, tickModifiers } from './stats'
+import { addModifier, moveMaxOf, tickModifiers } from './stats'
 import { getTactic, type TacticId } from '../../data/tactics'
 import { loadoutOf, raisedShieldHp, weaponState } from './loadout'
 import type { Fighter } from '../../models/Fighter'
@@ -13,9 +13,16 @@ import { resolveAttack } from './resolver'
 import { adjustStamina, setStamina } from './stamina'
 import { arenaWalls } from './shape'
 import { generateTerrain, pillarsOf, terrainSets } from './terrain'
-import { trySkillsAtTiming } from './skills'
+import { announceSkill, trySkillsAtTiming } from './skills'
+import { SKILL_TUNING } from '../../data/skills'
 import { fallbackDecide, isLegalAction, makeRuleBasedStrategist } from './ai'
-import type { BattleConfig, BattleContext, FighterBattleState, Strategist } from './types'
+import type {
+  BattleConfig,
+  BattleContext,
+  FighterBattleState,
+  GameAction,
+  Strategist,
+} from './types'
 
 // ============ 公开接口 ============
 
@@ -244,7 +251,115 @@ async function runTurn(
     reasoning: decision.reasoning,
   })
 
+  // 被近战缠住（站在对面近战兵器够得着的地方）：这一回合不能「先撤再打」
+  const engaged = enemies.some((e) => {
+    if (!e.alive || e.surrendered || e.weapon.far > 3) return false
+    const d = chebyshev(self.pos, e.pos)
+    return d >= e.weapon.rear && d <= e.weapon.far
+  })
+
   // 4. 执行
+  await execute(self, decision, fighters, enemies, ctx, rng)
+
+  // 5. 灵活脚步：同一回合，走完还能打、打完还能走（docs/03 §12）。
+  //    再问一次 strategist，告诉它这一回合已经做过什么；它给出另一类动作就执行，否则这一回合结束。
+  const did = decision.action.type
+  if (
+    (did === 'move' || did === 'attack') &&
+    self.skills.includes('灵活脚步') &&
+    self.alive &&
+    !self.surrendered &&
+    !isOver(fighters)
+  ) {
+    const want = did === 'move' ? 'attack' : 'move'
+    const share = SKILL_TUNING.nimbleSteps.followMoveShare
+    const maxMove = moveMaxOf(self)
+    // 先走后打：走的那一段也只能用到一部分脚力，跑满全程再出手就不算
+    const walked = maxMove - self.movePointsRemaining
+    // 被近战缠住时先撤再打不算：撤开一步就回身射一箭，近战一整场都摸不到人（模拟里弓手对双手剑 98%）
+    const canFollow = want === 'move' || (!engaged && walked <= Math.floor(maxMove * share))
+    // 打完再走，只剩一部分脚力（多出来的作废 —— strategist 按剩下的这些挑落脚点）
+    if (want === 'move')
+      self.movePointsRemaining = Math.min(self.movePointsRemaining, Math.floor(maxMove * share))
+    const follow = canFollow ? await strat.decide({ ...input, followUp: did }) : null
+    if (
+      follow &&
+      follow.action.type === want &&
+      isLegalAction(follow.action, self, enemies, self.movePointsRemaining)
+    ) {
+      announceSkill(
+        events(ctx),
+        self,
+        '灵活脚步',
+        want === 'attack'
+          ? `${self.name} 脚下不停，顺势出手。`
+          : `${self.name} 一击得手，抽身就走。`,
+        want === 'attack' ? 'strike' : 'away',
+      )
+      events(ctx).push({
+        type: 'action-announce',
+        fighterId: self.id,
+        action: follow.action,
+        reasoning: follow.reasoning,
+      })
+      // 边走边打，脚下没扎稳：这一下轻一些（没打中的话回合开头自然清掉）
+      if (want === 'attack')
+        addModifier(self, {
+          source: '灵活脚步',
+          damageMult: SKILL_TUNING.nimbleSteps.onTheMoveDamage,
+          roundsLeft: 1,
+        })
+      await execute(self, follow, fighters, enemies, ctx, rng)
+    }
+  }
+}
+
+/** 走到 to 的路线和移动点（有地形按真实路线，limit 以内找不到就按直线估）。 */
+function routeOf(
+  self: FighterBattleState,
+  to: Pos,
+  fighters: FighterBattleState[],
+  ctx: BattleContext,
+  limit: number,
+): { cost: number; route?: Pos[] } {
+  const from = self.pos
+  // 距离消耗：用 chebyshev 近似 octile（直 2 / 斜 3），简化 MVP
+  const dx = Math.abs(to[0] - from[0])
+  const dy = Math.abs(to[1] - from[1])
+  const straight = Math.abs(dx - dy)
+  const diag = Math.min(dx, dy)
+  let cost = straight * GAME_CONSTANTS.MOVE_COST_STRAIGHT + diag * GAME_CONSTANTS.MOVE_COST_DIAGONAL
+  let route: Pos[] | undefined
+  // 有地形的场地按真实路线算（绕柱子、过沙坑、上高台都算进去）；找不到路就按直线估
+  if (ctx.config.terrain?.length) {
+    const occ = occupiedSet(fighters)
+    occ.delete(posKey(from))
+    const real = findPath(
+      from,
+      to,
+      ctx.config.width,
+      ctx.config.height,
+      ctx.wallSet,
+      occ,
+      limit,
+      ctx.terrain,
+    )
+    if (real) {
+      cost = real.cost
+      route = real.path
+    }
+  }
+  return { cost, route }
+}
+
+async function execute(
+  self: FighterBattleState,
+  decision: { action: GameAction; reasoning?: string },
+  fighters: FighterBattleState[],
+  enemies: FighterBattleState[],
+  ctx: BattleContext,
+  rng: Rng,
+): Promise<void> {
   switch (decision.action.type) {
     case 'rest': {
       const gained = Math.floor(self.maxSt * GAME_CONSTANTS.STAMINA_REST_RECOVERY_RATIO)
@@ -260,33 +375,7 @@ async function runTurn(
     case 'move': {
       const to = decision.action.to
       const from = self.pos
-      // 距离消耗：用 chebyshev 近似 octile（直 2 / 斜 3），简化 MVP
-      const dx = Math.abs(to[0] - from[0])
-      const dy = Math.abs(to[1] - from[1])
-      const straight = Math.abs(dx - dy)
-      const diag = Math.min(dx, dy)
-      let cost =
-        straight * GAME_CONSTANTS.MOVE_COST_STRAIGHT + diag * GAME_CONSTANTS.MOVE_COST_DIAGONAL
-      // 有地形的场地按真实路线算（绕柱子、过沙坑、上高台都算进去）；找不到路就按直线估
-      let route: Pos[] | undefined
-      if (ctx.config.terrain?.length) {
-        const occ = occupiedSet(fighters)
-        occ.delete(posKey(from))
-        const real = findPath(
-          from,
-          to,
-          ctx.config.width,
-          ctx.config.height,
-          ctx.wallSet,
-          occ,
-          self.movePointsRemaining,
-          ctx.terrain,
-        )
-        if (real) {
-          cost = real.cost
-          route = real.path
-        }
-      }
+      const { cost, route } = routeOf(self, to, fighters, ctx, self.movePointsRemaining)
       if (cost > self.movePointsRemaining) {
         // 决策非法（理论上规则型不会，但兜底）
         break

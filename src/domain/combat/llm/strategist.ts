@@ -39,6 +39,8 @@ export class LLMStrategist implements Strategist {
     if (self.stun) return { action: { type: 'getup' }, reasoning: '挣扎起身' }
     if (self.skip) return { action: { type: 'reblance' }, reasoning: '稳住身形' }
     if (self.st < 0) return { action: { type: 'rest' }, reasoning: '气力不济' }
+    // 灵活脚步的第二个动作（走完补一刀 / 射完撤步）交给规则型：不为半个动作再花一次 API 调用
+    if (input.followUp) return this.fallback.decide(input)
 
     const others = [...allies, ...enemies]
     const aliases = buildAliasMap(self, others)
@@ -102,6 +104,8 @@ function formatEvent(e: BattleEvent, aliases: import('./prompt').AliasMap): stri
       return `${a(e.targetId)} 闪过了 ${a(e.attackerId)} 的攻击`
     case 'block':
       return `${a(e.targetId)} 用盾挡下了 ${a(e.attackerId)} 的攻击`
+    case 'parry':
+      return `${a(e.targetId)} 用${e.weapon}架开了 ${a(e.attackerId)} 的攻击`
     case 'death':
       return `${a(e.fighterId)} 倒下`
     case 'skill-trigger':

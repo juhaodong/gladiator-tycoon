@@ -140,6 +140,8 @@ function triggerOf(e: BattleEvent, maxHpById: Map<string, number>): Trigger | nu
       return { delta: MOOD_DELTA.DODGE, fighterId: e.targetId }
     case 'block':
       return { delta: MOOD_DELTA.BLOCK, fighterId: e.targetId }
+    case 'parry':
+      return { delta: MOOD_DELTA.PARRY, fighterId: e.targetId }
     case 'attack-miss':
       return { delta: MOOD_DELTA.MISS, fighterId: e.attackerId }
     case 'attack-blocked-los':

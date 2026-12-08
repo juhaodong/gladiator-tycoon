@@ -149,6 +149,7 @@ function applyEvent(prev: ReplayState, e: BattleEvent): ReplayState {
     }
     case 'attack-miss':
     case 'dodge':
+    case 'parry':
       return { ...prev, fighters: update(prev.fighters, e.attackerId, { combo: 0 }) }
     case 'block': {
       const at = prev.fighters.find((x) => x.id === e.attackerId)

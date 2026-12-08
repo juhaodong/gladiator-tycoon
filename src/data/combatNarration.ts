@@ -103,6 +103,13 @@ export const BLOCK_PHRASES = [
   '{守} 把盾压低半寸，硬吃下这一记。',
 ] as const
 
+/** 拿兵器架开（没盾的近战对近战）。{兵} = 架的那件兵器。 */
+export const PARRY_PHRASES = [
+  '{守} 横{兵}一架，刃口相撞，火星迸开。',
+  '{守} 抬{兵}迎上，「锵」的一声把这一击荡开。',
+  '{守} 用{兵}贴着来势一拨，力道滑了出去。',
+] as const
+
 /** 视线被挡（远程）。 */
 export const NO_LOS_PHRASES = [
   '中间挡着东西，这一箭失了准头。',
@@ -169,6 +176,7 @@ export interface NarrationPhrases {
   miss: readonly string[]
   dodge: readonly string[]
   block: readonly string[]
+  parry: readonly string[]
   noLos: readonly string[]
   outOfRange: readonly string[]
   state: Record<'stun' | 'unstun' | 'skip' | 'unskip', readonly string[]>
@@ -187,6 +195,7 @@ export const ZH_NARRATION_PHRASES: NarrationPhrases = {
   miss: MISS_PHRASES,
   dodge: DODGE_PHRASES,
   block: BLOCK_PHRASES,
+  parry: PARRY_PHRASES,
   noLos: NO_LOS_PHRASES,
   outOfRange: OUT_OF_RANGE_PHRASES,
   state: STATE_PHRASES,

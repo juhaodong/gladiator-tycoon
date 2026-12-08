@@ -24,6 +24,7 @@ const PRIORITY: Record<Cue, number> = {
   skill: 65,
   stun: 60,
   block: 50,
+  parry: 52,
   boo: 45,
   clash: 40,
   cheer: 35,
@@ -128,6 +129,9 @@ export function useArenaAudio({ visibleEvents, fighters, mood, crowdByIndex, ena
           break
         case 'block':
           bid('block')
+          break
+        case 'parry':
+          bid('parry')
           break
         case 'dodge':
           bid('dodge')

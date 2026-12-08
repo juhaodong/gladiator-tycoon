@@ -432,19 +432,10 @@ const jumpAttack: SkillFn = (ctx) => {
 }
 
 /**
- * 灵活脚步：挪过步，身子是活的 —— 下一次闪避更容易。
- *
- * 以前它只是让规则型 AI 拿远程武器时「后退风筝」，可一个回合只能做一件事，
- * 退一步就少射一箭，模拟里带它的弓手胜率只有 40%。现在不改 AI 的走位，
- * 只给一次性的闪避加成；身上已经有一条没用掉的就不再挂，纪事里也不重复念。
+ * 灵活脚步本身在 Moving 时机什么也不做：「走完还能打、打完还能走」是回合结构的事，
+ * 由 engine 在一个动作之后再问一次 strategist（docs/03 §12）。纪事里那一句由 engine 调 announceSkill 发。
  */
-const nimbleSteps: SkillFn = (ctx) => {
-  const f = ctx.self
-  if (f.modifiers.some((m) => m.source === '灵活脚步')) return
-  const { dodge, rounds } = SKILL_TUNING.nimbleSteps
-  addModifier(f, { source: '灵活脚步', dodge, roundsLeft: rounds })
-  emit(ctx, f.id, '灵活脚步', `${f.name} 以灵活脚步保持距离。`, { s: f.id })
-}
+const nimbleSteps: SkillFn = () => {}
 
 const drainAvatar: SkillFn = (ctx) => {
   const { attacker, defender } = ctx
@@ -459,6 +450,17 @@ const drainAvatar: SkillFn = (ctx) => {
     `${attacker.name} 吸取鲜血并陷入狂暴。`,
     { a: attacker.id, d: defender.id },
   )
+}
+
+/** 给 engine 用：不走概率检定、直接把一个技能发进事件流（灵活脚步的第二个动作）。 */
+export function announceSkill(
+  events: BattleEvent[],
+  f: FighterBattleState,
+  skillName: string,
+  text: string,
+  v: string,
+): void {
+  events.push({ type: 'skill-trigger', fighterId: f.id, skillName, text, params: { s: f.id, v } })
 }
 
 // 默认仅日志

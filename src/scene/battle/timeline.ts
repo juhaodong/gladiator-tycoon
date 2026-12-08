@@ -149,6 +149,8 @@ export interface Timeline {
   hurts: Map<string, { t: number; by: string; block: boolean }[]>
   /** 闪开 / 对方打空：目标在这一刻（本该命中的时刻）侧身让开 */
   dodges: Map<string, { t: number; by: string }[]>
+  /** 挡下：举盾（shield）或拿兵器架开（parry）。目标在命中时刻摆出格挡架势，刃口 / 盾面迸火花 */
+  guards: Map<string, { t: number; by: string; kind: 'parry' | 'shield' }[]>
   /** 被打翻在地的时段（引擎的 stun）：从挨打那一下到下一回合爬起来 */
   downs: Map<string, { from: number; to: number }[]>
   /** 体力：每次变化后的值 */
@@ -182,6 +184,7 @@ export function emptyTimeline(): Timeline {
     attacks: [],
     hurts: new Map(),
     dodges: new Map(),
+    guards: new Map(),
     st: new Map(),
     downs: new Map(),
     skills: [],
@@ -267,6 +270,7 @@ const RESOLVE = new Set<BattleEvent['type']>([
   'attack-out-of-range',
   'attack-blocked-los',
   'block',
+  'parry',
   'dodge',
   'damage-roll',
   'damage',
@@ -318,9 +322,13 @@ export function extendTimeline(
         if (max && e.amount >= max * HEAVY_SHARE) p.heavy = true
         push(tl.hurts, e.targetId, { t: p.hit, by: e.attackerId, block: false })
         push(tl.hp, e.targetId, { t: p.hit, hp: Math.max(0, e.remainingHp) })
-      } else if (e.type === 'block') {
+      } else if (e.type === 'block' || e.type === 'parry') {
         p.result ??= 'block'
-        push(tl.hurts, e.targetId, { t: p.hit, by: e.attackerId, block: true })
+        push(tl.guards, e.targetId, {
+          t: p.hit,
+          by: e.attackerId,
+          kind: e.type === 'parry' ? 'parry' : 'shield',
+        })
       } else if (e.type === 'attack-miss' || e.type === 'dodge') {
         if (!p.result) push(tl.dodges, p.target, { t: p.hit, by: p.id })
         p.result ??= 'miss'

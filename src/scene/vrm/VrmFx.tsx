@@ -103,6 +103,8 @@ export interface VrmFxProps {
   cut?: boolean
   /** 这一下当远程演（近战斗士换上的投枪 / 弓） */
   asRanged?: () => boolean
+  /** 这一下被挡住了（盾 / 兵器架开）：命中字换成「锵」，不闪白 */
+  clash?: () => boolean
 }
 
 export function VrmAttackFx({
@@ -117,6 +119,7 @@ export function VrmAttackFx({
   push = impact,
   cut,
   asRanged,
+  clash,
 }: VrmFxProps) {
   const teamCol = useMemo(() => new THREE.Color(team), [team])
   const ribbon = useMemo(() => {
@@ -166,6 +169,11 @@ export function VrmAttackFx({
   const sparkAge = useRef<number | null>(null)
   const sparkAt = useRef<[number, number, number]>([0, 0, 0])
   const word = useRef<WordHandle>({ age: null, at: new THREE.Vector3(), from: new THREE.Vector3() })
+  const clashWord = useRef<WordHandle>({
+    age: null,
+    at: new THREE.Vector3(),
+    from: new THREE.Vector3(),
+  })
   const relWord = useRef<WordHandle>({
     age: null,
     at: new THREE.Vector3(),
@@ -366,12 +374,18 @@ export function VrmAttackFx({
     // 镜头切回出手的人之后（命中 0.25 秒后），目标那边的字就不留了（不然会挂在出手的人脸上）
     word.current.age = cut && ranged && hitAge !== null && hitAge > 0.25 ? null : hitAge
     word.current.at.copy(hitPos.current)
+    // 被挡住：字换成「锵」（挡格的火花由战斗页在守方身前放）
+    const blocked = !!clash?.()
+    clashWord.current.age = blocked ? word.current.age : null
+    clashWord.current.at.copy(hitPos.current)
+    if (blocked) word.current.age = null
     // 飞出去的那一下：「嗖」放在出手点
     const relAge = ranged && launch.current && flyAge !== null ? flyAge : null
     relWord.current.age = relAge !== null && relAge < flyDur ? relAge : null
     if (launch.current) relWord.current.at.copy(launch.current.p)
     vrm.humanoid.getNormalizedBoneNode('chest')?.getWorldPosition(relWord.current.from)
     vrm.humanoid.getNormalizedBoneNode('chest')?.getWorldPosition(word.current.from)
+    clashWord.current.from.copy(word.current.from)
   })
 
   return (
@@ -394,6 +408,7 @@ export function VrmAttackFx({
       <SparksAt age={() => sparkAge.current} at={() => sparkAt.current} />
       <HitFlash age={() => word.current.age} at={() => hitPos.current} team={team} />
       <Onomatopoeia handle={word} text={HIT_WORD[gear]} team={team} />
+      <Onomatopoeia handle={clashWord} text="锵" team={team} />
       {(spec.kind === 'throw' || spec.kind === 'shoot') && (
         <Onomatopoeia handle={relWord} text="嗖" team={team} />
       )}

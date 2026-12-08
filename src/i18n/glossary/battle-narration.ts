@@ -114,6 +114,11 @@ export const NARRATION_PHRASES: Record<Foreign, NarrationPhrases> = {
       '{d} angles the shield — sparks fly.',
       '{d} drops the shield an inch and takes the blow square.',
     ],
+    parry: [
+      '{d} brings the {w} across — steel on steel, sparks leap.',
+      '{d} meets it with the {w}; a ringing clang and the blow is turned.',
+      '{d} slides the {w} along the stroke and sends it wide.',
+    ],
     noLos: [
       'Something stands in the way; the shot goes wide.',
       'The line of sight is cut — the arrow vanishes.',
@@ -286,6 +291,11 @@ export const NARRATION_PHRASES: Record<Foreign, NarrationPhrases> = {
       '{d} fängt den Hieb mit dem Schild ab; ein dumpfer Schlag, die Wucht verpufft.',
       '{d} stellt den Schild schräg – Funken sprühen.',
       '{d} senkt den Schild eine Handbreit und nimmt den Schlag voll.',
+    ],
+    parry: [
+      '{d} reißt die Waffe ({w}) quer – Stahl auf Stahl, Funken springen.',
+      '{d} fängt den Hieb mit der Waffe ({w}) ab; ein heller Klang, und der Schlag ist abgelenkt.',
+      '{d} lässt die Waffe ({w}) am Hieb entlanggleiten und lenkt ihn ins Leere.',
     ],
     noLos: [
       'Etwas steht im Weg; der Schuss geht fehl.',

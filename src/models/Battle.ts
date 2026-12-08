@@ -84,6 +84,8 @@ export type BattleEvent =
   | { type: 'attack-miss'; attackerId: string; targetId: string }
   | { type: 'attack-blocked-los'; attackerId: string; targetId: string }
   | { type: 'block'; attackerId: string; targetId: string; shieldHp: number; damage: number }
+  /** 拿兵器架开（没盾的近战对近战）。weapon = 架的那件兵器的名字 */
+  | { type: 'parry'; attackerId: string; targetId: string; weapon: string }
   | { type: 'dodge'; attackerId: string; targetId: string; dodgeChance: number; roll: number }
   | {
       type: 'damage-roll'

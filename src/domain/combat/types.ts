@@ -141,6 +141,11 @@ export interface TurnDecisionInput {
   enemies: readonly FighterBattleState[]
   context: BattleContext
   availableActions: readonly GameAction[]
+  /**
+   * 灵活脚步：这一回合已经做过的那件事。有这个字段 = 在问「还要不要再做另一件」——
+   * 做过 move 就只能 attack，做过 attack 就只能 move（脚力只剩一部分）；给别的动作 = 这一回合到此为止。
+   */
+  followUp?: 'move' | 'attack'
 }
 
 // 把静态 Fighter 档案在战斗开局展开为 FighterBattleState 时需要的额外信息

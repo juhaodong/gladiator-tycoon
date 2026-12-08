@@ -34,6 +34,9 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
   if (self.skip) return { action: { type: 'reblance' }, reasoning: say(rng, 'rebalance') }
   if (self.st < 0) return { action: { type: 'rest' }, reasoning: say(rng, 'rest') }
 
+  // 灵活脚步的第二个动作：只在「打」和「走」之间补另一件
+  if (input.followUp) return followUpDecide(input, rng)
+
   // 投降
   if (shouldSurrender(self, rng)) {
     return { action: { type: 'surrender' }, reasoning: say(rng, 'surrender') }
@@ -111,7 +114,9 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
       const d = chebyshev(t.pos, target.pos)
       const score = t.cost + threatAt(t.pos)
       if (d >= self.weapon.rear && d <= self.weapon.far) {
-        if (!fire || score < fire.score) fire = { pos: t.pos, score }
+        // 能射的格子里尽量退远：只退到刚好拉得开弓，对面跟一步就又贴上了，一整场一箭也放不出
+        const fs = score - d * POSITION_AI.retreatReach
+        if (!fire || fs < fire.score) fire = { pos: t.pos, score: fs }
       } else if (d > dist && (!far || d > far.d || (d === far.d && score < far.score))) {
         far = { pos: t.pos, d, score }
       }
@@ -273,6 +278,67 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
 
   // 实在动不了
   return { action: { type: 'rest' }, reasoning: say(rng, 'stuck') }
+}
+
+/**
+ * 灵活脚步：这一回合已经做了一件事，要不要再做另一件。
+ *
+ * - 走过了：走完够得着、看得见就顺手打一下
+ * - 打过了：远程斗士往后撤（风筝），落脚点挑「离最近的敌人尽量远、下回合还射得着、别站进别人够得着的格子」；
+ *   近战不撤 —— 近战打完就跑，对面近战一整场都摸不到人（模拟里胜率直接冲过 90%）
+ * 不想做就返回 rest，engine 会把它当「这一回合到此为止」，不会真的去休息。
+ */
+function followUpDecide(input: TurnDecisionInput, rng: Rng): TurnDecision {
+  const { self, enemies, context } = input
+  const end: TurnDecision = { action: { type: 'rest' }, reasoning: '' }
+  const alive = enemies.filter((e) => e.alive && !e.surrendered)
+  if (alive.length === 0) return end
+  let target = alive[0]
+  for (const e of alive)
+    if (chebyshev(self.pos, e.pos) < chebyshev(self.pos, target.pos)) target = e
+
+  if (input.followUp === 'move') {
+    if (inRange(self, target) && losClear(self, target, context.wallSet, context.terrain))
+      return { action: { type: 'attack', targetId: target.id }, reasoning: say(rng, 'attack') }
+    return end
+  }
+
+  // 打过了：只有远程风筝，也只躲近战 —— 对面也是远程的话退几步照样挨射，白花体力
+  if (self.weapon.far <= 3) return end
+  const melee = alive.filter((e) => e.weapon.far <= 3)
+  if (melee.length === 0) return end
+  const occupied = occupiedSet(context.fighters)
+  occupied.delete(posKey(self.pos))
+  const nearest = (pos: typeof self.pos) => Math.min(...melee.map((e) => chebyshev(pos, e.pos)))
+  const threat = (pos: typeof self.pos) =>
+    melee.filter((e) => {
+      const d = chebyshev(pos, e.pos)
+      return d >= e.weapon.rear && d <= e.weapon.far
+    }).length
+  const here = { gap: nearest(self.pos), threat: threat(self.pos) }
+  let best: { pos: typeof self.pos; gap: number; threat: number; cost: number } | null = null
+  for (const t of reachableTiles(
+    self.pos,
+    context.config.width,
+    context.config.height,
+    context.wallSet,
+    occupied,
+    self.movePointsRemaining,
+    context.terrain,
+  )) {
+    const d = chebyshev(t.pos, target.pos)
+    if (d > self.weapon.far) continue // 撤出射程就成了逃跑
+    const cand = { pos: t.pos, gap: nearest(t.pos), threat: threat(t.pos), cost: t.cost }
+    if (
+      !best ||
+      cand.threat < best.threat ||
+      (cand.threat === best.threat &&
+        (cand.gap > best.gap || (cand.gap === best.gap && cand.cost < best.cost)))
+    )
+      best = cand
+  }
+  if (!best || (best.threat >= here.threat && best.gap <= here.gap)) return end
+  return { action: { type: 'move', to: best.pos }, reasoning: say(rng, 'kite') }
 }
 
 // 把一个非法或异常的 LLM 决策回落到规则型，供 engine 使用

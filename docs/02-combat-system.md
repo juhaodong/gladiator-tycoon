@@ -202,9 +202,10 @@ type GameAction =
 4. 滚 hitProb vs dodgeProb 判命中
    ├─ 未命中 → 触发 NotHitted + Dogded timing → attacker.combo = 0
    └─ 命中 → 继续
-5. 防御方有盾 → 检定 block；无盾 → 检定 dodge
+5. 防御方有盾 → 检定 block；无盾 → 先检定 dodge，没躲开再检定 parry（近战对近战才有）
    ├─ block 成功 → 伤害打盾 hp → GetBlocked + Blocked 技能 → combo += 1
    ├─ dodge 成功 → 伤害免疫 → Dogded 技能 → combo = 0
+   ├─ parry 成功 → 伤害免疫，守方 -8 st → GetBlocked + Blocked 技能 → combo = 0
    └─ 都失败 → 伤害打斗士 hp → Hitted 技能 → combo += 1
 6. 应用所有 buff 倍率
 7. 检查 hp ≤ 0：是 → dead = true
@@ -247,7 +248,8 @@ damage *= 1 + (主武器对应熟练度 - 50) × 0.02
 
 ### 5.3 防御检定
 
-**有盾**（左臂举着盾、右手是单手兵器、盾 hp > 0）：滚 hitCalculate（攻击方 → 盾持有者）模拟"挡得住吗"。挡下后**伤害打盾 hp**。盾 hp ≤ 0 就碎了，右手兵器照拿，之后只能闪避。拿双手兵器时盾背在身后，不挡。见 docs/04「盾的规则」、docs/99 §7.32。
+**有盾**（左臂举着盾、右手是单手兵器、盾 hp > 0）：独立概率 `min(55, 8 + 敏捷 × 0.8 + 感知 × 0.8)`%（`data/guard.ts GUARD.shield`）。挡下后**伤害打盾 hp**，不再做闪避检定。
+12-08 之前是再滚一次 hitCalculate、没命中才算挡下 —— 一场不到 0.1 次，盾几乎只是一条耐久，格挡反击 / 力竭一击 也等不到。盾 hp ≤ 0 就碎了，右手兵器照拿，之后只能闪避。拿双手兵器时盾背在身后，不挡。见 docs/04「盾的规则」、docs/99 §7.32。
 来源：`[原型 fight.js:695-712]`。
 
 **无盾**：
@@ -257,7 +259,12 @@ dodgeChance = 直觉 × 0.7 + 智慧 × 0.7
 闪避成功 = Random(0, 100) < dodgeChance
 ```
 
-**消耗**：成功 block 消耗 10 st；普通 dodge 无消耗。
+**兵器架开（parry）** [补全]：没盾、没躲开时，守方拿的是近战兵器（短剑 / 双手剑 / 长枪）、攻方也是近战兵器（拳头、弓、投枪都不算），
+再滚 `min(35, 4 + 敏捷 × 0.7 + 感知 × 0.7)`%（`GUARD.parry`）。架住了不掉血，守方花 8 体力，攻方连击断；和盾挡一样触发格挡反击 / 力竭一击。事件 `parry`。
+
+**消耗**：成功 block 消耗 10 st，parry 8 st；普通 dodge 无消耗。
+
+12-08 镜像对局里一次出手的结果大致是：没打中 8%、闪开 11%、架开 6%、盾挡 4%、命中 71%。
 
 ### 5.4 Combo
 
