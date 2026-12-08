@@ -9,6 +9,8 @@ const App = lazy(() => import('./App.tsx'))
 const WorkshopPage = lazy(() => import('./pages/WorkshopPage'))
 // #portraits：立绘摄影棚，开发时拍 public/portraits/ 用
 const PortraitStudio = lazy(() => import('./pages/PortraitStudio'))
+// /watch/<id>：别人分享来的一场战斗，不用登录
+const WatchPage = lazy(() => import('./pages/WatchPage'))
 
 function Loading() {
   const { t } = useI18n()
@@ -54,11 +56,27 @@ class Boundary extends Component<{ children: ReactNode }, { error: string | null
   }
 }
 
-export function Root({ workshop, portraits }: { workshop: boolean; portraits?: boolean }) {
+export function Root({
+  workshop,
+  portraits,
+  watchId,
+}: {
+  workshop: boolean
+  portraits?: boolean
+  watchId?: string | null
+}) {
   return (
     <Boundary>
       <Suspense fallback={<Loading />}>
-        {portraits ? <PortraitStudio /> : workshop ? <WorkshopPage /> : <App />}
+        {portraits ? (
+          <PortraitStudio />
+        ) : workshop ? (
+          <WorkshopPage />
+        ) : watchId ? (
+          <WatchPage id={watchId} />
+        ) : (
+          <App />
+        )}
       </Suspense>
     </Boundary>
   )

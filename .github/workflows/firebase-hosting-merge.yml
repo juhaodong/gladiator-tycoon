@@ -51,5 +51,10 @@ jobs:
       - name: 发布到正式站
         run: npx --yes firebase-tools@15 deploy --only hosting --project gladiator-tycoon-jhd --non-interactive
 
+      # Firestore 规则（分享战斗的公开读取靠它）。服务账号没这个权限时只记一笔，不拦正式站发布。
+      - name: 发布 Firestore 规则
+        continue-on-error: true
+        run: npx --yes firebase-tools@15 deploy --only firestore:rules --project gladiator-tycoon-jhd --non-interactive
+
       - name: 记一笔
         run: echo "已发布 → https://gladiator-tycoon-jhd.web.app" >> "$GITHUB_STEP_SUMMARY"

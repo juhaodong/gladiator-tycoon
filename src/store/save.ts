@@ -2,8 +2,15 @@ import { create } from 'zustand'
 
 import type { Fighter, StrategistType } from '../models/Fighter'
 import type { Save, SaveSettings } from '../models/Save'
-import { battleService, matchService, recruitService, saveService } from '../services'
-import type { BattleReplay, BattleEvent, BattleResult, FallenFighter } from '../models/Battle'
+import { battleService, matchService, recruitService, saveService, shareService } from '../services'
+import type {
+  BattleReplay,
+  BattleEvent,
+  BattleResult,
+  FallenFighter,
+  SharedBattle,
+} from '../models/Battle'
+import type { MatchTier } from '../data/tournaments'
 import { generateFighter } from '../domain/fighter/generate'
 import type {
   BattleSettlement,
@@ -28,8 +35,14 @@ interface BattleSession {
   replay?: BattleReplay
   /** 战利品清单（奖金 / 声望 / 门票 / 观众），结算 modal 用 */
   settlement?: BattleSettlement
-  /** 本场的筹办方案 —— 看台要它的到场人数、票价、主客场 */
-  plan: MatchPlan
+  /** 本场的筹办方案 —— 看台要它的到场人数、票价、主客场；分享回放只带这几项 */
+  plan: Pick<MatchPlan, 'seed' | 'hosted' | 'ticket' | 'attendance'>
+  /** 赛事等级，标题用 */
+  tier?: MatchTier
+  /** 别人分享来的回放：只看，不结算、不回院子 */
+  viewOnly?: boolean
+  /** 已经分享过的话，链接 id（再点分享不重复建） */
+  shareId?: string
   /** 观众入场情绪，看台 UI 从它起算 */
   startMood: number
   /** 本场打上去的社会地位新等级；没升级则 undefined */
@@ -118,6 +131,10 @@ interface SaveState {
   /** 按报名/自办时定死的方案开赛（对手、票价、到场人数都已在 plan 里）。 */
   startMatch(plan: MatchPlan): Promise<void>
   clearBattle(): void
+  /** 把刚打完的这一场存成公开回放，返回分享 id（同一场只建一次） */
+  shareBattle(): Promise<string>
+  /** 打开别人分享来的回放 */
+  watchShared(shared: SharedBattle, id: string): void
 }
 
 export const useSaveStore = create<SaveState>((set, get) => ({
@@ -371,6 +388,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
       battleSession: {
         events: [],
         plan,
+        tier: plan.match.def.tier,
         startMood,
         blueRoster,
         redRoster: plan.redRoster,
@@ -438,6 +456,55 @@ export const useSaveStore = create<SaveState>((set, get) => ({
 
   clearBattle() {
     set({ battleSession: undefined })
+  },
+
+  async shareBattle() {
+    const cur = get().battleSession
+    const save = get().save
+    if (cur?.shareId) return cur.shareId
+    if (!cur || cur.running || !cur.result) throw new Error('战斗还没打完')
+    const ownerId = cur.viewOnly ? undefined : save?.ownerId
+    if (!ownerId) throw new Error('没有登录')
+    const id = await shareService.share({
+      v: 1,
+      ownerId,
+      createdAt: Date.now(),
+      ...(cur.tier ? { tier: cur.tier } : null),
+      hosted: cur.plan.hosted,
+      ticket: cur.plan.ticket,
+      attendance: cur.plan.attendance,
+      seed: cur.plan.seed,
+      startMood: cur.startMood,
+      blueRoster: cur.blueRoster,
+      redRoster: cur.redRoster,
+      events: cur.events,
+      result: cur.result,
+    })
+    const now = get().battleSession
+    if (now === cur) set({ battleSession: { ...cur, shareId: id } })
+    return id
+  },
+
+  watchShared(shared, id) {
+    set({
+      battleSession: {
+        events: shared.events,
+        result: shared.result,
+        plan: {
+          seed: shared.seed,
+          hosted: shared.hosted,
+          ticket: shared.ticket,
+          attendance: shared.attendance,
+        },
+        tier: shared.tier,
+        startMood: shared.startMood,
+        blueRoster: shared.blueRoster,
+        redRoster: shared.redRoster,
+        running: false,
+        viewOnly: true,
+        shareId: id,
+      },
+    })
   },
 }))
 

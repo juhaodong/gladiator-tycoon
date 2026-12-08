@@ -1,6 +1,8 @@
 // 战斗运行时与回放的持久化结构。详见 docs/02-combat-system.md / docs/08-llm-agent-system.md §7-8。
 
+import type { TicketPriceId } from '../data/audience'
 import type { TerrainKind } from '../data/terrain'
+import type { MatchTier } from '../data/tournaments'
 import type { Fighter } from './Fighter'
 
 export type Side = 'blue' | 'red'
@@ -178,4 +180,28 @@ export interface BattleReplay {
   events: readonly BattleEvent[]
   result: BattleResult
   createdAt: number
+}
+
+/**
+ * 分享出去的一场战斗：别人不登录也能打开看 3D 回放和纪事。
+ * 存的是**事件流本身**而不是种子 —— 引擎和 AI 会改，LLM 的决定也没法重算，
+ * 只有事件流能保证多久以后打开都是同一场。见 docs/99 §7.28。
+ * 不带经理名字、钱和存档里的别的东西：链接是公开的。
+ */
+export interface SharedBattle {
+  /** 分享格式版本 */
+  v: 1
+  ownerId: string
+  createdAt: number
+  /** 赛事等级（tournaments.ts 的 tier），标题用；自办也照这个 */
+  tier?: MatchTier
+  hosted: boolean
+  ticket: TicketPriceId
+  attendance: number
+  seed: number
+  startMood: number
+  blueRoster: readonly Fighter[]
+  redRoster: readonly Fighter[]
+  events: readonly BattleEvent[]
+  result: BattleResult
 }
