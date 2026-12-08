@@ -31,6 +31,8 @@ export const PACE = {
   proxyFlight: 0.4,
   /** 弓手 / 投枪手自己的箭和投枪：离手后多飞这么久才到（看得见它飞） */
   rangedFlight: 0.3,
+  /** 跳跃攻击：走位的最后这么久是腾空的 */
+  leap: 0.55,
   /** 不在出招里的招式（震慑、绝境之虎…）：亮招式名时停这么久 */
   skill: 0.6,
   /** 被打翻的人爬起来 */
@@ -61,6 +63,8 @@ export interface TLMove {
   path: Pos[]
   /** 到每一格累计走过的距离（米） */
   dist: number[]
+  /** 跳跃攻击：从这一刻起腾空，t1 落地 */
+  leap?: number
 }
 
 export interface TLAttack {
@@ -113,6 +117,8 @@ export const HEAVY_SKILLS = new Set([
 ])
 /** 触发后紧跟着再出一招的：招式名和专属动作给下一招 */
 export const FOLLOW_SKILLS = new Set(['连击', '幽灵连击', '灵活反击', '格挡反击', '力竭一击'])
+/** 走位时带出的腾跃：刚走的那一段，最后几格改成跃过去，落地扬一圈沙 */
+export const LEAP_SKILLS = new Set(['跳跃攻击'])
 /** 每次走位都会触发的小被动：不亮招式名，不然一场下来全是它 */
 const QUIET_SKILLS = new Set(['灵活脚步'])
 const SKILL_TIMING = new Map(SKILLS.map((k) => [k.name, k.timing]))
@@ -141,6 +147,8 @@ export interface Timeline {
   moves: Map<string, TLMove[]>
   attacks: TLAttack[]
   hurts: Map<string, { t: number; by: string; block: boolean }[]>
+  /** 闪开 / 对方打空：目标在这一刻（本该命中的时刻）侧身让开 */
+  dodges: Map<string, { t: number; by: string }[]>
   /** 被打翻在地的时段（引擎的 stun）：从挨打那一下到下一回合爬起来 */
   downs: Map<string, { from: number; to: number }[]>
   /** 体力：每次变化后的值 */
@@ -173,6 +181,7 @@ export function emptyTimeline(): Timeline {
     moves: new Map(),
     attacks: [],
     hurts: new Map(),
+    dodges: new Map(),
     st: new Map(),
     downs: new Map(),
     skills: [],
@@ -313,6 +322,7 @@ export function extendTimeline(
         p.result ??= 'block'
         push(tl.hurts, e.targetId, { t: p.hit, by: e.attackerId, block: true })
       } else if (e.type === 'attack-miss' || e.type === 'dodge') {
+        if (!p.result) push(tl.dodges, p.target, { t: p.hit, by: p.id })
         p.result ??= 'miss'
       } else if (e.type === 'state-change') {
         // 被打翻：从命中那一下起躺着，直到他下一回合挣扎起身
@@ -468,6 +478,16 @@ export function extendTimeline(
         if (FOLLOW_SKILLS.has(e.skillName)) {
           tl.nextSkill.set(e.fighterId, e.skillName)
           break
+        }
+        if (LEAP_SKILLS.has(e.skillName)) {
+          // 事件紧跟在 move 后面：把刚排好的那一段走位改成跃进，招式名在起步时就亮
+          const mv = tl.moves.get(e.fighterId)?.at(-1)
+          if (mv && mv.t1 === tl.cursor) {
+            mv.leap = Math.max(mv.walk, mv.t1 - PACE.leap)
+            tl.skills.push({ t: mv.t0, id: e.fighterId, name: e.skillName })
+            tl.skills.sort((x, y) => x.t - y.t)
+            break
+          }
         }
         // 开场就挂上的被动（迅捷之类）不停下来演；其余的亮一下招式名，停半拍
         if (SKILL_TIMING.get(e.skillName) === 'Initial' || QUIET_SKILLS.has(e.skillName)) break
