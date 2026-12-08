@@ -120,7 +120,7 @@ export function HallHero({ fighter, onOpen, onMarket }: Props) {
               title={i18n.property(i)}
               className="cut bg-cobalt-500/18 py-1.5 text-center shadow-[inset_0_2px_0_var(--color-cobalt-500)] [--cut:6px]"
             >
-              <div className="text-[11px] text-ink-500">
+              <div className="text-[13px] text-ink-500">
                 {i18n.locale === 'zh' ? i18n.property(i).slice(0, 1) : i18n.propertyShort(i)}
               </div>
               <div className="num text-2xl leading-none text-white">{fighter.properties[i]}</div>

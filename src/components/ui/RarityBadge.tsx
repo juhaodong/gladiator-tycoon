@@ -8,9 +8,9 @@ export function RarityBadge({ rare, className = '' }: { rare: RareType; classNam
   const st = rarityStyle(rare)
   return (
     <span
-      className={`cut inline-flex shrink-0 items-center gap-1 px-3 py-0.5 text-[11px] font-black tracking-wider [--cut:6px] ${st.badge} ${className}`}
+      className={`cut inline-flex shrink-0 items-center gap-1 px-3 py-0.5 text-[13px] font-black tracking-wider [--cut:6px] ${st.badge} ${className}`}
     >
-      <span className="text-[10px] tracking-[-0.1em]">{'★'.repeat(st.stars)}</span>
+      <span className="text-[12px] tracking-[-0.1em]">{'★'.repeat(st.stars)}</span>
       {i18n.rare(rare)}
     </span>
   )

@@ -63,7 +63,7 @@ export function DeathLetterModal({
 
         <div className="px-8 py-7 text-ink-900">
           <div className="text-center">
-            <div className="text-[10px] uppercase tracking-[0.4em] text-ink-500">IN MEMORIAM</div>
+            <div className="text-[12px] uppercase tracking-[0.4em] text-ink-500">IN MEMORIAM</div>
             <h2 className="mt-2 font-serif text-3xl font-semibold tracking-wide">
               {i18n.fullName(f)}
             </h2>
@@ -108,13 +108,13 @@ export function DeathLetterModal({
               value={`${zh ? i18n.property(topStatIdx) : i18n.propertyShort(topStatIdx)} ${f.properties[topStatIdx]}`}
             />
           </div>
-          <div className="mt-1.5 text-center text-[10px] text-ink-500">
+          <div className="mt-1.5 text-center text-[12px] text-ink-500">
             {t('deathLetter.usual', { prof: i18n.proficiency(f.preferredWeapon) })}
           </div>
 
           {/* 死因 */}
           <div className="mt-5 border-l-2 border-blood-700/50 bg-blood-700/5 py-2 pl-3">
-            <div className="text-[10px] uppercase tracking-widest text-ink-500">
+            <div className="text-[12px] uppercase tracking-widest text-ink-500">
               {t('deathLetter.end')}
             </div>
             <p className="mt-1 font-serif text-sm leading-6 text-ink-700">{endLine}</p>
@@ -129,7 +129,7 @@ export function DeathLetterModal({
 
           {/* 送别 */}
           <div className="mt-6 flex items-center justify-between gap-3">
-            <p className="text-[11px] leading-4 text-ink-500">
+            <p className="text-[13px] leading-4 text-ink-500">
               {canAffordFuneral ? (
                 <>
                   {t('deathLetter.funeralLine1', {
@@ -164,7 +164,7 @@ export function DeathLetterModal({
           </div>
 
           {remaining > 0 && (
-            <div className="mt-3 text-center text-[10px] text-ink-500">
+            <div className="mt-3 text-center text-[12px] text-ink-500">
               {t('deathLetter.remaining', { n: remaining })}
             </div>
           )}
@@ -179,7 +179,7 @@ const CJK = /[\u4e00-\u9fff]/
 function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-[9px] tracking-wider text-ink-500">{label}</div>
+      <div className="text-[11px] tracking-wider text-ink-500">{label}</div>
       <div className="font-serif text-sm tabular-nums text-ink-900">{value}</div>
     </div>
   )

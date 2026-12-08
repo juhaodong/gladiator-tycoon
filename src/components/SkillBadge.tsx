@@ -91,12 +91,12 @@ export function SkillBadge({ name, size = 'sm', gifted = false }: Props) {
               {i18n.skill(skill.name)}
             </span>
             {gifted && (
-              <span className="rounded-sm border border-bronze-400/60 px-1 text-[10px] text-bronze-400">
+              <span className="rounded-sm border border-bronze-400/60 px-1 text-[12px] text-bronze-400">
                 {t('skill.gifted')}
               </span>
             )}
           </span>
-          <span className="mt-1 block text-[11px] text-stone-400">
+          <span className="mt-1 block text-[13px] text-stone-400">
             {t('skill.trigger', { timing: i18n.timing(skill.timing), n: skill.chance })}
           </span>
           <span className="mt-1.5 block leading-relaxed text-stone-200">
@@ -106,7 +106,7 @@ export function SkillBadge({ name, size = 'sm', gifted = false }: Props) {
             {t('codex.skill.quote', { text: i18n.skillDesc(skill.name) })}
           </span>
           {pinned && (
-            <span className="mt-2 block text-[10px] text-stone-500">{t('skill.closeHint')}</span>
+            <span className="mt-2 block text-[12px] text-ink-500">{t('skill.closeHint')}</span>
           )}
         </span>
       )}

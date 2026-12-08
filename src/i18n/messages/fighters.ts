@@ -6,6 +6,13 @@ import { defineMessages } from './define'
 
 export const fighters = defineMessages({
   zh: {
+    injury: {
+      badge: '受伤 · 还要 {n} 天',
+      short: '养伤 {n} 天',
+      how: '伤还要 {n} 天才好：每次收工过一天，就好一天，好之前不能出战。',
+      infirmary: '医疗房越好，新伤养得越快 —— 按现在的医疗房，受伤要养 {n} 天。',
+      resting: '养伤中（不能上场）',
+    },
     recruit: {
       title: '奴隶市场',
       dayLine: '第 {day} 日 · 今日货源',
@@ -79,6 +86,14 @@ export const fighters = defineMessages({
     },
   },
   en: {
+    injury: {
+      badge: 'Injured · {n} {n|day|days} left',
+      short: 'Resting {n}d',
+      how: 'Heals in {n} {n|day|days}: each End Day heals one day. Can’t fight until then.',
+      infirmary:
+        'A better infirmary heals new wounds faster — with yours, an injury takes {n} {n|day|days}.',
+      resting: 'Recovering (can’t fight)',
+    },
     recruit: {
       title: 'Slave Market',
       dayLine: 'Day {day} · Today’s stock',
@@ -156,6 +171,14 @@ export const fighters = defineMessages({
     },
   },
   de: {
+    injury: {
+      badge: 'Verletzt · noch {n} {n|Tag|Tage}',
+      short: 'Ruht {n} T.',
+      how: 'Heilt in {n} {n|Tag|Tagen}: jeder Feierabend heilt einen Tag. Bis dahin kein Kampf.',
+      infirmary:
+        'Ein besseres Lazarett heilt neue Wunden schneller — bei deinem dauert eine Verletzung {n} {n|Tag|Tage}.',
+      resting: 'In Genesung (kampfunfähig)',
+    },
     recruit: {
       title: 'Sklavenmarkt',
       dayLine: 'Tag {day} · Heutiges Angebot',

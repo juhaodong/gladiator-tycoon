@@ -55,7 +55,7 @@ export function HeaderPill({
 }) {
   return (
     <div className="cut bg-night-800/90 py-1.5 pl-4 pr-5 text-right leading-tight shadow-[inset_0_0_0_1px_rgba(91,140,255,.45)]">
-      <div className="text-[10px] tracking-[0.16em] text-ink-500">{label}</div>
+      <div className="text-[12px] tracking-[0.16em] text-ink-500">{label}</div>
       <div className={`num text-2xl leading-none ${tone}`}>{value}</div>
     </div>
   )

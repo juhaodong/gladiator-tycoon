@@ -331,7 +331,7 @@ export function BattlePage() {
             className="cut pointer-events-none absolute top-0 z-20 -translate-x-1/2 bg-gradient-to-b from-night-950/90 to-night-950/70 px-8 pb-2 pt-2 text-center [--cut:14px]"
             style={{ left: 'calc((100% - 25rem) / 2)' }}
           >
-            <div className="kicker text-[10px] text-gold-400/80">
+            <div className="kicker text-[12px] text-gold-400/80">
               {i18n.t('battle.roundGrid', { n: session.round || 1, w: gridW, h: gridH })}
             </div>
             <div className="title-hero text-xl text-parchment-50 drop-shadow-[0_2px_6px_rgba(0,0,0,.95)]">
@@ -339,12 +339,12 @@ export function BattlePage() {
             </div>
             <div className="mx-auto mt-1 h-px w-40 bg-gradient-to-r from-transparent via-gold-400/70 to-transparent" />
             {/* 看台的数字跟着标题走一行小字就够了 —— 观众本体在沙场边上，不在仪表盘里 */}
-            <div className="mt-1 text-[11px] tracking-wider text-ink-300/90 drop-shadow-[0_1px_3px_rgba(0,0,0,.9)]">
+            <div className="mt-1 text-[13px] tracking-wider text-ink-300 drop-shadow-[0_1px_3px_rgba(0,0,0,.9)]">
               {i18n.t('battle.watching', { n: battle.plan.attendance.toLocaleString() })}{' '}
               <span className={band.cls}>
                 {arenaText(locale, 'audience', band.label, band.label)}
               </span>
-              <span className="ml-1 text-ink-300/60">
+              <span className="ml-1 text-ink-300">
                 {battle.plan.hosted
                   ? i18n.t('battle.hosted', {
                       ticket: arenaText(
@@ -370,7 +370,7 @@ export function BattlePage() {
           {/* ── 右侧：纪事 + 播放控制 ─────────────── */}
           <aside className="absolute inset-y-0 right-0 z-20 flex w-[25rem] flex-col border-l border-cobalt-500/30 bg-night-950/92 shadow-[-12px_0_30px_rgba(0,0,0,.45)] backdrop-blur-sm">
             <div className="flex items-baseline gap-2 border-b border-gold-400/25 bg-gradient-to-r from-cobalt-700/40 to-transparent px-4 py-2.5">
-              <span className="kicker text-[10px] text-gold-400">CHRONICLE</span>
+              <span className="kicker text-[12px] text-gold-400">CHRONICLE</span>
               <span className="text-sm font-bold tracking-widest text-parchment-50">
                 {i18n.t('battle.chronicle')}
               </span>
@@ -482,7 +482,7 @@ export function BattlePage() {
                   <option value={2}>2×</option>
                   <option value={4}>4×</option>
                 </select>
-                <span className="font-serif text-[11px] tabular-nums text-ink-300">
+                <span className="font-serif text-[13px] tabular-nums text-ink-300">
                   {session.currentIndex}/{session.total}
                 </span>
                 <Ctl onClick={session.skipToEnd}>{i18n.t('battle.skipToEnd')}</Ctl>
@@ -619,7 +619,7 @@ function Strip({
             <span className="truncate text-xs font-bold text-parchment-50">
               {i18n.givenName(f.name)}
             </span>
-            <span className="truncate text-[10px] text-ink-300">
+            <span className="truncate text-[12px] text-ink-300">
               {!f.alive
                 ? i18n.t('battle.state.dead')
                 : f.surrendered
@@ -628,7 +628,7 @@ function Strip({
             </span>
           </span>
           <span className={`mt-0.5 flex items-center gap-1.5 ${mirror ? 'flex-row-reverse' : ''}`}>
-            <span className="num w-5 text-[9px] text-gold-400">HP</span>
+            <span className="num w-5 text-[11px] text-gold-400">HP</span>
             <span className="block h-2 flex-1 -skew-x-[20deg] overflow-hidden bg-black/70">
               <span
                 className={`block h-full transition-[width] duration-300 ${mirror ? 'ml-auto' : ''}`}
@@ -641,12 +641,12 @@ function Strip({
                 }}
               />
             </span>
-            <span className="num w-7 text-right text-[11px] text-parchment-50">
+            <span className="num w-7 text-right text-[13px] text-parchment-50">
               {Math.round(f.hp)}
             </span>
           </span>
           <span className={`mt-0.5 flex items-center gap-1.5 ${mirror ? 'flex-row-reverse' : ''}`}>
-            <span className="num w-5 text-[9px] text-gold-400">ST</span>
+            <span className="num w-5 text-[11px] text-gold-400">ST</span>
             <span className="block h-1 flex-1 -skew-x-[20deg] overflow-hidden bg-black/70">
               <span
                 className={`block h-full bg-gold-400 ${mirror ? 'ml-auto' : ''}`}
@@ -666,7 +666,7 @@ function Strip({
           {f.modifiers.map((m, i) => (
             <span
               key={i}
-              className={`-skew-x-12 border px-1 text-[9px] ${
+              className={`-skew-x-12 border px-1 text-[11px] ${
                 (m.props ?? 0) < 0
                   ? 'border-verm-500/60 text-verm-300'
                   : 'border-gold-400/50 text-gold-400'
@@ -704,11 +704,11 @@ function Props({
         const v = Math.max(0, base + delta)
         return (
           <span key={i} className="text-center leading-tight">
-            <span className="block text-[8px] tracking-wider text-ink-400">
+            <span className="block text-[11px] tracking-wider text-ink-400">
               {i18n.locale === 'zh' ? i18n.property(i) : i18n.propertyShort(i)}
             </span>
             <span
-              className={`num block text-[13px] ${
+              className={`num block text-[14px] ${
                 delta > 0 ? 'text-gold-400' : delta < 0 ? 'text-verm-300' : 'text-parchment-100'
               }`}
             >

@@ -129,13 +129,15 @@ function Cell({
       }`}
       title={title}
     >
-      <div className="truncate text-[10px] tracking-[0.16em] text-ink-500">{label}</div>
+      <div className="truncate text-[12px] tracking-[0.16em] text-ink-500 max-md:text-[11px] max-md:tracking-normal">
+        {label}
+      </div>
       <div className={`flex items-center justify-end gap-1.5 ${accent}`}>
         <span className="shrink-0 max-md:hidden">{glyph}</span>
         <span className="num text-2xl leading-none max-md:text-lg">{value.toLocaleString()}</span>
       </div>
       {/* 占位保高：只有两格有副标题，不留位置的话那两格会比另外两格矮一截 */}
-      <div className={`h-[14px] truncate text-[10px] ${subTone}`}>{sub ?? ''}</div>
+      <div className={`h-[14px] truncate text-[12px] ${subTone}`}>{sub ?? ''}</div>
     </Tag>
   )
 }
