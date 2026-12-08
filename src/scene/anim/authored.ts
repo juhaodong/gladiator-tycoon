@@ -31,6 +31,10 @@ const PARENT: Record<string, string | undefined> = {
   rightUpperArm: 'rightShoulder',
   rightLowerArm: 'rightUpperArm',
   rightHand: 'rightLowerArm',
+  leftUpperLeg: 'hips',
+  leftLowerLeg: 'leftUpperLeg',
+  rightUpperLeg: 'hips',
+  rightLowerLeg: 'rightUpperLeg',
 }
 const Y = new THREE.Vector3(0, 1, 0)
 const LEFT = new THREE.Vector3(1, 0, 0)
@@ -76,6 +80,15 @@ class Rig {
       name,
       new THREE.Quaternion()
         .setFromAxisAngle(new THREE.Vector3(1, 0, 0), (deg * Math.PI) / 180)
+        .multiply(this.get(name)),
+    )
+  }
+  /** 往自己左边歪 deg 度 */
+  roll(name: string, deg: number) {
+    return this.set(
+      name,
+      new THREE.Quaternion()
+        .setFromAxisAngle(new THREE.Vector3(0, 0, 1), (-deg * Math.PI) / 180)
         .multiply(this.get(name)),
     )
   }
@@ -199,6 +212,61 @@ function buildPunchGuard() {
   ])
 }
 
+/** 闪避：让开的那一刻（秒）和整段时长。战斗里人的侧滑跟着这两个点走 */
+export const DODGE = { peak: 0.2, hold: 0.12, dur: 0.72 }
+
+function buildDodge() {
+  // 库里没有闪避：压低重心、上身往左后方一仰一歪让过去，眼睛还盯着对手，再弹回架势
+  const ready = new Rig('Sword_Idle').pose
+  const sway = new Rig('Sword_Idle')
+    .hips(0.06, -0.13, -0.08)
+    .pitch('spine', -14)
+    .roll('spine', 12)
+    .roll('chest', 10)
+    .yaw('chest', 18)
+    .yaw('upperChest', 12)
+    .yaw('neck', -14)
+    .pitch('neck', 10)
+    .roll('head', -10).pose
+  bake('Dodge', [
+    [0, ready],
+    [DODGE.peak, sway],
+    [DODGE.peak + DODGE.hold, sway],
+    [DODGE.dur, ready],
+  ])
+}
+
+/** 跃进（跳跃攻击）：整段时长（秒）；战斗里按腾空的进度 0..1 取帧 */
+export const LEAP = { dur: 0.6 }
+
+function buildLeap() {
+  // 蹬地 → 空中收腿、兵器举过头 → 屈膝落地
+  const crouch = () =>
+    new Rig('Sword_Idle')
+      .hips(0, -0.16, 0)
+      .pitch('spine', 16)
+      .pitch('leftUpperLeg', -38)
+      .pitch('leftLowerLeg', 62)
+      .pitch('rightUpperLeg', -30)
+      .pitch('rightLowerLeg', 58)
+  const air = new Rig('Sword_Idle')
+    .pitch('spine', 10)
+    .yaw('chest', -16)
+    .pitch('leftUpperLeg', -70)
+    .pitch('leftLowerLeg', 85)
+    .pitch('rightUpperLeg', 22)
+    .pitch('rightLowerLeg', 70)
+    .arm('right', [-0.35, 0.8, -0.35], [-0.05, 0.95, 0.3])
+    .arm('left', [0.45, 0.05, 0.85], [0.2, 0.25, 0.9]).pose
+  const land = crouch().arm('right', [-0.3, -0.2, 0.9], [0, -0.3, 1]).pose
+  bake('Leap', [
+    [0, crouch().pose],
+    [0.2, air],
+    [0.42, air],
+    [LEAP.dur, land],
+  ])
+}
+
 let all: Promise<void> | null = null
 /** 加载现成片段，再把代码里摆的几个补进去 */
 export function loadAllClips(): Promise<void> {
@@ -206,6 +274,8 @@ export function loadAllClips(): Promise<void> {
     buildBowShot()
     buildSpearThrust()
     buildPunchGuard()
+    buildDodge()
+    buildLeap()
   })
   return all
 }

@@ -21,7 +21,7 @@ import * as THREE from 'three'
 import type { WeaponType } from '../../data/weapons'
 import type { BattleEvent } from '../../models/Battle'
 import type { Quality } from '../../store/graphics'
-import { BOW_SHOT, loadAllClips, SPEAR_THRUST } from '../anim/authored'
+import { BOW_SHOT, DODGE, LEAP, loadAllClips, SPEAR_THRUST } from '../anim/authored'
 import { type ClipPose, clipsReady, emptyPose, sampleClip } from '../anim/clips'
 import { ClipDriver, type Want } from '../anim/driver'
 import { Arena } from '../arena/Arena'
@@ -114,6 +114,10 @@ interface Anim {
   face: number
   attackAt: number
   hurtAt: number
+  /** 闪开对方这一下的时刻（本该命中的那一刻；没有 = LONG_AGO） */
+  dodgeAt: number
+  /** 跃进（跳跃攻击）腾空的进度 0..1；不在空中 = -1 */
+  leap: number
   /** 被打翻在地：倒下的时刻（没倒 = undefined） */
   stunAt?: number
   /** 这一招带出的特殊招式 */
@@ -229,6 +233,8 @@ function sample(
         face: f.side === 'blue' ? Math.PI / 2 : -Math.PI / 2,
         attackAt: LONG_AGO,
         hurtAt: LONG_AGO,
+        dodgeAt: LONG_AGO,
+        leap: -1,
         st: 1,
         dieAt: LONG_AGO,
         speed: 0,
@@ -274,6 +280,26 @@ function sample(
         z += ((z - src.z) / d) * k
       }
     }
+    // 闪避：对方出手到位的那一刻，人已经往侧后方滑开半步，随后回到原位
+    a.dodgeAt = LONG_AGO
+    for (const dg of tl.dodges.get(f.id) ?? []) {
+      if (dg.t - DODGE.peak > T) break
+      a.dodgeAt = dg.t
+      const src = st.anims.get(dg.by)
+      const dt2 = T - (dg.t - DODGE.peak)
+      if (src && dt2 < DODGE.dur) {
+        const d = Math.hypot(x - src.x, z - src.z) || 1
+        const ux = (x - src.x) / d
+        const uz = (z - src.z) / d
+        const k = Math.min(
+          ease(dt2 / DODGE.peak),
+          1 - ease((dt2 - DODGE.peak - DODGE.hold) / (DODGE.dur - DODGE.peak - DODGE.hold)),
+        )
+        // 往后 DODGE_SLIDE.back、往自己左手边 DODGE_SLIDE.side（和片段里上身歪的方向一致）
+        x += (ux * DODGE_SLIDE.back - uz * DODGE_SLIDE.side) * k
+        z += (uz * DODGE_SLIDE.back + ux * DODGE_SLIDE.side) * k
+      }
+    }
     // 交锋画面：近战两人隔一格只有 1 米，会叠在一起——演的时候各退一点，演完回原位
     if (att && !att.ranged && (f.id === att.id || f.id === att.target)) {
       const o = placeAt(tl, f.id === att.id ? att.target : att.id, T)
@@ -300,6 +326,12 @@ function sample(
     const sp =
       mv && T >= mv.walk ? Math.min(ease((T - mv.walk) / 0.12), ease((mv.t1 - T) / 0.12)) : 0
     a.speed = sp
+    // 跳跃攻击：走位的最后一段腾空跃过去
+    a.leap = -1
+    if (mv?.leap !== undefined && T >= mv.leap) {
+      a.leap = (T - mv.leap) / (mv.t1 - mv.leap || 1)
+      a.y += LEAP_HEIGHT * 4 * a.leap * (1 - a.leap)
+    }
     a.phase = (p.walked / 1.15) * Math.PI * 2
     // 朝向
     let want: number | undefined
@@ -495,6 +527,12 @@ const DUEL_GAP: Partial<Record<VrmGear, number>> & { default: number } = {
   // 长枪：枪尖送到头离身体两米出头
   hoplo: 2.2,
 }
+/** 跃进时离地最高多少米 */
+const LEAP_HEIGHT = 1.3
+/** 落地扬起的沙圈：持续多久（秒）、最后多大（米） */
+const LEAP_RING = { dur: 0.5, size: 1.5 }
+/** 闪避时脚下滑开多远（米）：往后、往自己左手边 */
+const DODGE_SLIDE = { back: 0.3, side: 0.45 }
 /** 待机架势 */
 const IDLE_CLIP: Record<VrmGear, string> = {
   murmillo: 'Sword_Idle',
@@ -542,8 +580,11 @@ function wantOf(a: Anim, gear: VrmGear, T: number, salt: number): Want | null {
       fade: 0.12,
     }
   }
+  const dg = T - (a.dodgeAt - DODGE.peak)
+  if (dg >= 0 && dg < DODGE.dur) return { clip: 'Dodge', time: dg, key: a.dodgeAt, fade: 0.06 }
   const ht = T - a.hurtAt
   if (ht >= 0 && ht < 0.33) return { clip: 'Hit_Chest', time: ht, key: a.hurtAt, fade: 0.05 }
+  if (a.leap >= 0) return { clip: 'Leap', time: a.leap * LEAP.dur, fade: 0.08 }
   if (a.speed > 0.05) {
     const walked = (a.phase / (Math.PI * 2)) * 1.15
     return { clip: JOG.clip, time: (walked / JOG.stride) * JOG.cycle, loop: true, fade: 0.18 }
@@ -1206,6 +1247,38 @@ function placeMissile(
   return true
 }
 
+const RING_GEO = new THREE.RingGeometry(0.78, 1, 40).rotateX(-Math.PI / 2)
+const RING_MAT = new THREE.MeshBasicMaterial({
+  color: '#fff3d0',
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+})
+
+/** 跃进落地：脚下炸开一圈沙尘（按时间表无状态重算） */
+function LeapRing({ stage }: { stage: Stage }) {
+  const ref = useRef<THREE.Mesh>(null)
+  useFrame(() => {
+    const m = ref.current
+    if (!m) return
+    m.visible = false
+    for (const list of stage.tl.moves.values())
+      for (const mv of list) {
+        const t = stage.T - mv.t1
+        if (mv.leap === undefined || t < 0 || t > LEAP_RING.dur) continue
+        const k = t / LEAP_RING.dur
+        const [gx, gy] = mv.path[mv.path.length - 1]
+        const [x, z] = stage.toWorld(gx, gy)
+        const s = 0.35 + (LEAP_RING.size - 0.35) * (1 - (1 - k) * (1 - k))
+        m.visible = true
+        m.position.set(x, elevationAt(stage.platforms, x, z) + 0.04, z)
+        m.scale.set(s, 1, s)
+        RING_MAT.opacity = 0.85 * (1 - k)
+      }
+  })
+  return <mesh ref={ref} geometry={RING_GEO} material={RING_MAT} visible={false} renderOrder={3} />
+}
+
 function Missiles({ stage }: { stage: Stage }) {
   const refs = useRef<(THREE.Mesh | null)[]>([])
   const stuck = useMemo(() => new WeakMap<TLAttack, THREE.Matrix4>(), [])
@@ -1817,6 +1890,7 @@ export function Battle3D({
       ))}
       <AimLine stage={stage} fighters={fighters} />
       <Missiles stage={stage} />
+      <LeapRing stage={stage} />
       <DuelPanels stage={stage} fighters={fighters} />
       <SkillBanner stage={stage} fighters={fighters} label={skillLabel} />
       <BattleCam
