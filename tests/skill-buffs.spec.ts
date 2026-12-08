@@ -10,7 +10,7 @@ import { trySkillsAtTiming } from '../src/domain/combat/skills'
 import { attackOf, moveMaxOf, propAt } from '../src/domain/combat/stats'
 import { generateFighter } from '../src/domain/fighter/generate'
 import { Rng } from '../src/domain/rng'
-import type { SkillTiming } from '../src/data/skills'
+import { SKILL_TUNING, type SkillTiming } from '../src/data/skills'
 import type { BattleContext, FighterBattleState } from '../src/domain/combat/types'
 import { WEAPONS } from '../src/data/weapons'
 
@@ -125,19 +125,29 @@ describe('加属性的技能真的加了战力', () => {
     const f = state()
     const before = { p: propAt(f, 0), ba: attackOf(f), mv: moveMaxOf(f) }
     fire('绝境之虎', f)
-    expect(propAt(f, 0)).toBe(before.p + 2)
+    const { props } = SKILL_TUNING.cornered
+    expect(propAt(f, 0)).toBe(before.p + props)
     // 这一条才是当初漏掉的：baseAttack 必须跟着重算
     expect(attackOf(f)).toBeGreaterThan(before.ba)
     expect(attackOf(f)).toBeCloseTo(propAt(f, 0) * 2 + propAt(f, 1) * 0.5)
-    expect(moveMaxOf(f)).toBe(before.mv + 2)
+    expect(moveMaxOf(f)).toBe(before.mv + props)
   })
 
-  it('全能之神：+3 全属性，攻击力同步', () => {
+  it('全能之神：加全属性，攻击力同步', () => {
     const f = state()
     const ba = attackOf(f)
     fire('全能之神', f)
+    const { props } = SKILL_TUNING.omnipotent
     expect(attackOf(f)).toBeCloseTo(propAt(f, 0) * 2 + propAt(f, 1) * 0.5)
-    expect(attackOf(f) - ba).toBeCloseTo(3 * 2 + 3 * 0.5)
+    expect(attackOf(f) - ba).toBeCloseTo(props * 2 + props * 0.5)
+  })
+
+  it('绝境之虎：一场只爆发一次', () => {
+    const f = state()
+    fire('绝境之虎', f)
+    const once = propAt(f, 0)
+    fire('绝境之虎', f)
+    expect(propAt(f, 0)).toBe(once)
   })
 
   it('嗜血渴望：掉血越多加得越多', () => {
@@ -148,6 +158,26 @@ describe('加属性的技能真的加了战力', () => {
     fire('嗜血渴望', light)
     fire('嗜血渴望', heavy)
     expect(attackOf(heavy) - h0).toBeGreaterThan(attackOf(light) - l0)
+  })
+
+  it('嗜血渴望：不会每次休整再叠一层，且有封顶', () => {
+    // 截图里的 bug：第 3、4、5 回合各挂一条 +6 / +6 / +8，叠成 +20 全属性
+    const f = state({ hp: 10, maxHp: 400 })
+    const p0 = propAt(f, 0)
+    fire('嗜血渴望', f)
+    fire('嗜血渴望', f)
+    fire('嗜血渴望', f)
+    expect(propAt(f, 0) - p0).toBe(SKILL_TUNING.bloodthirst.cap)
+  })
+
+  it('嗜血渴望：失血加重时只补差到新档位', () => {
+    const f = state({ hp: 260, maxHp: 400 }) // 丢 35% → 1 档
+    const p0 = propAt(f, 0)
+    fire('嗜血渴望', f)
+    expect(propAt(f, 0) - p0).toBe(1)
+    f.hp = 150 // 丢 62.5% → 2 档
+    fire('嗜血渴望', f)
+    expect(propAt(f, 0) - p0).toBe(2)
   })
 
   it('嗜血渴望：满血时不触发', () => {
@@ -166,6 +196,16 @@ describe('减属性的技能真的削了战力', () => {
     fire('震慑', me, foe)
     expect(attackOf(foe)).toBeLessThan(ba)
     expect(attackOf(foe)).toBeCloseTo(propAt(foe, 0) * 2 + propAt(foe, 1) * 0.5)
+  })
+
+  it('震慑：一场只吼一次，不会越叠越深', () => {
+    const me = state()
+    const foe = state({ id: 'y', side: 'red' })
+    const p0 = propAt(foe, 0)
+    fire('震慑', me, foe)
+    fire('震慑', me, foe)
+    fire('震慑', me, foe)
+    expect(p0 - propAt(foe, 0)).toBe(SKILL_TUNING.intimidate.props)
   })
 
   it('眩晕重击：同样要削到攻击力', () => {

@@ -3,6 +3,7 @@
 import { GAME_CONSTANTS } from '../../data/constants'
 import { getTactic } from '../../data/tactics'
 import { TERRAIN } from '../../data/terrain'
+import { SKILL_TUNING } from '../../data/skills'
 import type { BattleEvent } from '../../models/Battle'
 import type { Rng } from '../rng'
 import { chebyshev, lineOfSight, posKey } from './grid'
@@ -251,7 +252,9 @@ export function resolveAttack(input: AttackInput): void {
   if (defender.hp <= 0) {
     defender.alive = false
     ctx.events.push({ type: 'death', fighterId: defender.id })
-  } else if (defender.hp < defender.maxHp * GAME_CONSTANTS.NEAR_DEATH_HP_THRESHOLD) {
+  } else if (defender.hp < defender.maxHp * SKILL_TUNING.lastStandHp) {
+    // 濒死类技能（绝境之虎 / 全能之神）的线比纪事里「濒死」那句高：
+    // 生命 30% 以下斗士就开始想投降了，线放在 10% 的话这类技能几乎从来等不到。
     trySkillsAtTiming('NearDeath', {
       self: defender,
       attacker,
@@ -377,13 +380,16 @@ function consumeDamageBuffs(f: FighterBattleState): number {
   return mult
 }
 
-/** 同上，取走一次性的闪避加成。 */
+/**
+ * 同上，取走一次性的闪避加成。规则和伤害倍率一样：
+ * 有 roundsLeft 的是一次性（快速回避 / 灵活脚步），用掉就没；没有的是整场（迅捷）。
+ */
 function consumeDodgeBuff(f: FighterBattleState): number {
   let boost = 0
   f.modifiers = f.modifiers.filter((m) => {
     if (m.dodge === undefined) return true
     boost += m.dodge
-    return false
+    return m.roundsLeft === undefined
   })
   return boost
 }

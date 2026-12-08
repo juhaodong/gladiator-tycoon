@@ -75,7 +75,9 @@ describe('上了场', () => {
     for (let i = 0; i < 12; i++) {
       const base = generateFighter(new Rng(500 + i))
       const murm = withProfs(base, [PROF.SHIELD, PROF.SINGLE], 'm' + i)
-      const foe = withProfs(base, [PROF.DOUBLE], 'x' + i)
+      // 对面是纯双手剑：第二项给短剑，盾就排不进前二、不带盾。
+      // 只写 [DOUBLE] 的话其余全是 10，盾并列第二 → 也会挎一面盾，被擒抱/缴械换成空手后照样能挡
+      const foe = withProfs(base, [PROF.DOUBLE, PROF.SINGLE], 'x' + i)
       const { events } = await runBattle({ blueRoster: [murm], redRoster: [foe], seed: i + 1 })
       for (const e of events) {
         if (e.type === 'attack-attempt' && e.attackerId === murm.id && e.weapon !== '短剑')

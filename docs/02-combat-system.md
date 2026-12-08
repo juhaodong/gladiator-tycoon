@@ -114,7 +114,7 @@
    - stun → 强制 getup，跳到 6
    - skip → 强制 reblance，跳到 6
    - st < 0 → 强制 rest，跳到 6
-   - NearDeath (hp < maxHp × 10%) → 触发 NearDeath timing 技能（绝境之虎/全能之神）
+   - NearDeath：被打到 hp < maxHp × 30%（`SKILL_TUNING.lastStandHp`，和投降线同高）→ 触发 NearDeath timing 技能（绝境之虎/全能之神，一场各一次）。纪事里「濒死」那句仍按 10%
 
 2. [available-actions] 引擎枚举本 turn 所有合法动作（见 §4）
 
@@ -263,7 +263,7 @@ dodgeChance = 直觉 × 0.7 + 智慧 × 0.7
 
 - 命中 / block 成功 → `attacker.combo += 1`
 - 未命中（dodge 或纯 miss）→ `combo = 0`
-- 部分技能（如幽灵连击）在 `combo ≥ 7` 时触发
+- 部分技能（如幽灵连击）在 `combo ≥ 4` 时触发（`SKILL_TUNING.ghostCombo`）
 
 ---
 

@@ -4,7 +4,7 @@
 
 import { addModifier, attackOf } from './stats'
 import type { SkillTiming } from '../../data/skills'
-import { getSkill } from '../../data/skills'
+import { getSkill, SKILL_TUNING } from '../../data/skills'
 import { WEAPONS, type WeaponType } from '../../data/weapons'
 import type { BattleEvent, SkillTextParams } from '../../models/Battle'
 import type { FighterBattleState, Modifier } from './types'
@@ -153,7 +153,8 @@ const shieldBreak: SkillFn = (ctx) => {
     ctx,
     attacker,
     '碎盾攻击',
-    { damageMult: 1.4, roundsLeft: 1 },
+    // roundsLeft 2：回合开头就会减一，填 1 的话一对一里撑不到自己下一次出手
+    { damageMult: SKILL_TUNING.shieldBreak.damageMult, roundsLeft: 2 },
     `盾面出现裂痕，${attacker.name} 的下一击势如破竹。`,
     { a: attacker.id, d: defender.id },
   )
@@ -181,12 +182,12 @@ const fatalStrike: SkillFn = (ctx) => {
 const ghostCombo: SkillFn = (ctx) => {
   const { attacker } = ctx
   if (!attacker) return
-  if (attacker.combo < 7) return
+  if (attacker.combo < SKILL_TUNING.ghostCombo.combo) return
   buff(
     ctx,
     attacker,
     '幽灵连击',
-    { damageMult: 2, roundsLeft: 1 },
+    { damageMult: 2, roundsLeft: 2 },
     `连击进入幽灵之境，${attacker.name} 下一击翻倍。`,
     { a: attacker.id },
   )
@@ -267,47 +268,96 @@ const disarm: SkillFn = (ctx) => {
 const crippleStrike: SkillFn = (ctx) => {
   const { defender, self } = ctx
   if (!defender) return
-  defender.properties[1] = Math.max(0, defender.properties[1] - 3)
+  defender.properties[1] = Math.max(0, defender.properties[1] - SKILL_TUNING.cripple.agility)
   emit(ctx, self.id, '致残攻击', `${defender.name} 腿脚变得迟缓。`, { d: defender.id })
 }
 
 const swift: SkillFn = (ctx) => {
-  ctx.self.movePointsRemaining += 4
-  buff(ctx, ctx.self, '迅捷', { move: 4 }, `${ctx.self.name} 步伐如风。`, { s: ctx.self.id })
+  const { move, dodge } = SKILL_TUNING.swift
+  ctx.self.movePointsRemaining += move
+  buff(ctx, ctx.self, '迅捷', { move, dodge }, `${ctx.self.name} 步伐如风。`, { s: ctx.self.id })
+}
+
+/** 濒死类技能一场只爆发一次 —— 否则低血线以下每挨一下都再回 50 血。 */
+function onceLastStand(f: FighterBattleState, name: string): boolean {
+  const flag = `${name}-fight`
+  if (f.usedSkillFlags[flag]) return false
+  f.usedSkillFlags[flag] = true
+  return true
 }
 
 const cornered: SkillFn = (ctx) => {
   const f = ctx.self
-  f.hp = Math.min(f.maxHp, f.hp + 50)
-  buff(ctx, f, '绝境之虎', { props: 2 }, `${f.name} 困兽之斗，力量爆发！`, { s: f.id })
+  if (!onceLastStand(f, '绝境之虎')) return
+  const { heal, props } = SKILL_TUNING.cornered
+  f.hp = Math.min(f.maxHp, f.hp + heal)
+  buff(ctx, f, '绝境之虎', { props }, `${f.name} 困兽之斗，力量爆发！`, { s: f.id })
 }
 
 const omnipotent: SkillFn = (ctx) => {
   const f = ctx.self
-  f.hp = Math.min(f.maxHp, f.hp + 50)
-  buff(ctx, f, '全能之神', { props: 3 }, `神明垂青，${f.name} 状态全面跃升！`, { s: f.id })
+  if (!onceLastStand(f, '全能之神')) return
+  const { heal, props } = SKILL_TUNING.omnipotent
+  f.hp = Math.min(f.maxHp, f.hp + heal)
+  buff(ctx, f, '全能之神', { props }, `神明垂青，${f.name} 状态全面跃升！`, { s: f.id })
 }
 
+/** 这个来源已经在 f 身上挂了多少点六维增减（嗜血 / 震慑这种「补到档位」的用）。 */
+function stackedProps(f: FighterBattleState, source: string): number {
+  let v = 0
+  for (const m of f.modifiers) if (m.source === source) v += m.props ?? 0
+  return v
+}
+
+/**
+ * 嗜血渴望：失血越多越凶，但**只补到当前档位，不每回合再叠一层**。
+ *
+ * 以前每次休整都按「已失血 / 30」再挂一条整场有效的增减，
+ * 三四个回合下来是 +6、+12、+20 的全属性 —— 斗士底子才 2-10，等于翻了几倍，
+ * 一对一模拟里带这一个技能胜率 97%。现在按失血比例分档、封顶，
+ * 只有档位上去了才挂新的一条（差值），纪事里也只在变凶的那一刻出现一次。
+ */
 const bloodthirst: SkillFn = (ctx) => {
   const f = ctx.self
-  const bonus = Math.floor((f.maxHp - f.hp) / 30)
-  if (bonus <= 0) return
-  buff(ctx, f, '嗜血渴望', { props: bonus }, `失血让 ${f.name} 越战越凶（+${bonus} 全属性）。`, {
-    s: f.id,
-    n: bonus,
-  })
+  const { hpFractionPerPoint, cap } = SKILL_TUNING.bloodthirst
+  const lost = (f.maxHp - f.hp) / f.maxHp
+  const target = Math.min(cap, Math.floor(lost / hpFractionPerPoint))
+  const have = stackedProps(f, '嗜血渴望')
+  if (target <= have) return
+  buff(
+    ctx,
+    f,
+    '嗜血渴望',
+    { props: target - have },
+    `失血让 ${f.name} 越战越凶（+${target} 全属性）。`,
+    { s: f.id, n: target },
+  )
 }
 
+/**
+ * 震慑：开场一声吼，压对手几个回合。**一场只吼一次。**
+ *
+ * 以前是每回合对每个敌人 -3 全属性、整场有效、无限叠 —— 第三回合对手就只剩 0 了，
+ * 模拟胜率 99%。试过「每回合 -1、封顶 -2」仍有 80%（六维一起降，伤害命中闪避移动全掉），
+ * 现在是开场 -1 持续几个回合，之后对手缓过劲来。
+ */
 const intimidate: SkillFn = (ctx) => {
   // 此 effect 需要"对手列表"，由 engine 在 timing=Rest 触发时把每个敌人当 defender 传入
   const enemy = ctx.defender
   if (!enemy) return
-  buff(ctx, enemy, '震慑', { props: -3 }, `${enemy.name} 被气势压住，状态下滑。`, {
-    s: ctx.self.id,
-    d: enemy.id,
-    v: 'cowed',
-  })
+  const flag = `震慑-${enemy.id}`
+  if (ctx.self.usedSkillFlags[flag]) return
+  ctx.self.usedSkillFlags[flag] = true
+  const { props, rounds } = SKILL_TUNING.intimidate
   emit(ctx, ctx.self.id, '震慑', `${ctx.self.name} 一声怒吼，全场为之一颤。`, { s: ctx.self.id })
+  buff(
+    ctx,
+    enemy,
+    '震慑',
+    { props: -props, roundsLeft: rounds },
+    `${enemy.name} 被气势压住，状态下滑。`,
+    { s: ctx.self.id, d: enemy.id, v: 'cowed' },
+  )
 }
 
 const blockCounter: SkillFn = (ctx) => {
@@ -342,8 +392,10 @@ const dodgeCounter: SkillFn = (ctx) => {
 }
 
 const evasion: SkillFn = (ctx) => {
-  // MVP: 闪避后下一次 dodge 检定 +20pp，记一个临时 buff
-  addModifier(ctx.self, { source: '快速回避', dodge: 0.2, roundsLeft: 1 })
+  // 闪避后下一次 dodge 检定加成，记一个临时 buff（不叠：身上已有就只刷新）
+  const { dodge, rounds } = SKILL_TUNING.evasion
+  ctx.self.modifiers = ctx.self.modifiers.filter((m) => m.source !== '快速回避')
+  addModifier(ctx.self, { source: '快速回避', dodge, roundsLeft: rounds })
   emit(ctx, ctx.self.id, '快速回避', `${ctx.self.name} 步法连绵不断。`, { s: ctx.self.id })
 }
 
@@ -358,18 +410,40 @@ const deflect: SkillFn = (ctx) => {
   ctx.events.push({ type: 'state-change', fighterId: attacker.id, change: 'skip' })
 }
 
+/**
+ * 跳跃攻击：本场第一次挪步，借势蓄一记重的。
+ *
+ * 以前这里要「立刻再打一下」，但 Moving 时机引擎不传目标 —— 结果只有一句
+ * 「跃身突进！」，什么也没发生（模拟胜率 49%，等于没有）。改成挂一条一次性的伤害倍率，
+ * 下一次命中时用掉。
+ */
 const jumpAttack: SkillFn = (ctx) => {
   if (ctx.self.usedSkillFlags['跳跃攻击']) return
   ctx.self.usedSkillFlags['跳跃攻击'] = true
-  // 选最近的敌人作为目标 — 简化版（engine 已传入 defender 为当前 turn 的目标）
-  emit(ctx, ctx.self.id, '跳跃攻击', `${ctx.self.name} 跃身突进！`, { s: ctx.self.id })
-  const { attacker, defender, resolveAttack } = ctx
-  if (attacker && defender && resolveAttack) resolveAttack(attacker, defender)
+  const { damageMult, rounds } = SKILL_TUNING.jumpAttack
+  buff(
+    ctx,
+    ctx.self,
+    '跳跃攻击',
+    { damageMult, roundsLeft: rounds },
+    `${ctx.self.name} 跃身突进！`,
+    { s: ctx.self.id },
+  )
 }
 
+/**
+ * 灵活脚步：挪过步，身子是活的 —— 下一次闪避更容易。
+ *
+ * 以前它只是让规则型 AI 拿远程武器时「后退风筝」，可一个回合只能做一件事，
+ * 退一步就少射一箭，模拟里带它的弓手胜率只有 40%。现在不改 AI 的走位，
+ * 只给一次性的闪避加成；身上已经有一条没用掉的就不再挂，纪事里也不重复念。
+ */
 const nimbleSteps: SkillFn = (ctx) => {
-  // 仅作为 AI 决策旗标（"距离 < far 时风筝"），由 RuleBasedStrategist 通过技能列表识别
-  emit(ctx, ctx.self.id, '灵活脚步', `${ctx.self.name} 以灵活脚步保持距离。`, { s: ctx.self.id })
+  const f = ctx.self
+  if (f.modifiers.some((m) => m.source === '灵活脚步')) return
+  const { dodge, rounds } = SKILL_TUNING.nimbleSteps
+  addModifier(f, { source: '灵活脚步', dodge, roundsLeft: rounds })
+  emit(ctx, f.id, '灵活脚步', `${f.name} 以灵活脚步保持距离。`, { s: f.id })
 }
 
 const drainAvatar: SkillFn = (ctx) => {
@@ -424,8 +498,10 @@ const REGISTRY: Record<string, SkillFn> = {
 
 // 解析当前 fighter 在指定 timing 上的技能触发列表（按 chance 滚检定）。
 // engine 调用方式：对每个 fighter、对每个 timing 调一次 trySkillsAtTiming。
-export function trySkillsAtTiming(timing: SkillTiming, ctx: SkillContext): void {
+// only：只检定这一个技能（震慑要对每个敌人单独触发，不能顺带把同 timing 的嗜血渴望也再滚一遍）。
+export function trySkillsAtTiming(timing: SkillTiming, ctx: SkillContext, only?: string): void {
   for (const skillName of ctx.self.skills) {
+    if (only && skillName !== only) continue
     const def = getSkill(skillName)
     if (def.timing !== timing) continue
     // 条件类：幽灵连击 combo>=7 / 恩赐解脱 defender.stun 由具体 effect 内部把关

@@ -15,7 +15,7 @@ import { CULTURES } from '../data/cultures'
 import { FACILITIES, FACILITY_ORDER } from '../data/facilities'
 import { PROPERTY_NAMES } from '../data/properties'
 import { RARES, RARE_ROLL } from '../data/rares'
-import { SKILLS } from '../data/skills'
+import { SKILLS, SKILL_TUNING } from '../data/skills'
 import { TALENTS } from '../data/talents'
 import { TERRAIN } from '../data/terrain'
 import { WEAPONS } from '../data/weapons'
@@ -383,7 +383,7 @@ export function CodexPage() {
         regen: GAME_CONSTANTS.STAMINA_RECOVERY_PER_ROUND,
       },
       combo: {},
-      nearDeath: { n: Math.round(GAME_CONSTANTS.NEAR_DEATH_HP_THRESHOLD * 100) },
+      nearDeath: { n: Math.round(SKILL_TUNING.lastStandHp * 100) },
       surrender: { n: Math.round(GAME_CONSTANTS.SURRENDER_HP_THRESHOLD * 100) },
       rest: {},
     }
