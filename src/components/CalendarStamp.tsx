@@ -22,15 +22,15 @@ export function CalendarStamp({ seasonDay, season, seasonDays, onOpen }: Props) 
     <button
       onClick={onOpen}
       title={t('stamp.title', { season, day: seasonDay, days: seasonDays })}
-      className="group absolute left-1/2 top-3 z-20 -translate-x-1/2 px-4 pb-1.5 pt-1 text-center"
+      className="group absolute left-1/2 top-3 z-20 -translate-x-1/2 px-4 pb-1.5 pt-1 text-center max-md:static max-md:ml-auto max-md:translate-x-0 max-md:p-0"
     >
       <div className="flex items-baseline justify-center gap-2">
         <span className="kicker text-xl text-gold-400">DAY</span>
-        <span className="num text-5xl font-extrabold leading-none text-white drop-shadow-[0_0_18px_rgba(47,107,255,.85)] transition group-hover:text-gold-200">
+        <span className="num text-5xl max-md:text-3xl font-extrabold leading-none text-white drop-shadow-[0_0_18px_rgba(47,107,255,.85)] transition group-hover:text-gold-200">
           {String(seasonDay).padStart(2, '0')}
         </span>
       </div>
-      <div className="mt-0.5 text-[11px] tracking-[0.2em] text-ink-500">
+      <div className="mt-0.5 text-[11px] tracking-[0.2em] text-ink-500 max-md:hidden">
         {t('stamp.season', { season, days: seasonDays })}
       </div>
       {/* 赛季进度。终局赛在第 30 天，所以「还剩多少」是要一直看得见的。 */}

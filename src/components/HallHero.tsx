@@ -42,7 +42,7 @@ export function HallHero({ fighter, onOpen, onMarket }: Props) {
     return (
       <button
         onClick={onMarket}
-        className="absolute left-14 top-40 z-10 w-80 text-left transition hover:translate-x-1"
+        className="absolute left-14 top-40 z-10 w-80 text-left transition hover:translate-x-1 max-md:relative max-md:left-auto max-md:top-auto max-md:order-2 max-md:mx-5 max-md:mt-10 max-md:w-auto"
       >
         <div className="kicker text-sm text-gold-400">{t('home.kicker.lead')}</div>
         <div className="title-hero mt-2 text-4xl">{t('home.leadEmpty')}</div>
@@ -65,7 +65,7 @@ export function HallHero({ fighter, onOpen, onMarket }: Props) {
       <button
         onClick={() => onOpen(fighter)}
         title={t('home.leadView')}
-        className="group absolute bottom-[150px] left-[24%] top-[86px] z-[5] w-[34%] min-w-[420px]"
+        className="group absolute bottom-[150px] left-[24%] top-[86px] z-[5] w-[34%] min-w-[420px] max-md:relative max-md:inset-auto max-md:order-2 max-md:h-[56vh] max-md:w-full max-md:min-w-0"
       >
         <div
           className="absolute inset-x-[8%] bottom-[6%] top-[12%] rounded-full blur-3xl transition group-hover:scale-105"
@@ -93,7 +93,7 @@ export function HallHero({ fighter, onOpen, onMarket }: Props) {
       </button>
 
       {/* 名号与属性 */}
-      <div className="absolute left-14 top-[132px] z-10 w-[min(26vw,360px)]">
+      <div className="absolute left-14 top-[132px] z-10 w-[min(26vw,360px)] max-md:relative max-md:left-auto max-md:top-auto max-md:order-3 max-md:-mt-4 max-md:w-auto max-md:px-5">
         <div className="kicker text-sm text-gold-400">{t('home.kicker.lead')}</div>
         <div className="mt-2">
           <RarityBadge rare={fighter.rare} />
@@ -101,7 +101,7 @@ export function HallHero({ fighter, onOpen, onMarket }: Props) {
         <div className="mt-3 text-lg font-bold text-verm-300">{i18n.nicknameQuoted(fighter)}</div>
         <button
           onClick={() => onOpen(fighter)}
-          className="title-hero block text-left text-[44px] leading-[1.1] hover:text-gold-200"
+          className="title-hero block text-left text-[44px] leading-[1.1] hover:text-gold-200 max-md:text-[32px]"
         >
           {i18n.fullName(fighter)}
         </button>

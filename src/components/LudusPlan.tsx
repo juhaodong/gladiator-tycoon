@@ -68,6 +68,51 @@ function keyOut(img: HTMLImageElement): HTMLCanvasElement {
   return c
 }
 
+/**
+ * 夜景调色（「夜幕金边」主题）：素材本身是白天的土黄色，整体乘一层夜蓝，
+ * 再在每栋建好的房子上点一盏暖色灯、四角压暗，院子就和其余界面是同一个夜晚。
+ */
+function nightGrade(
+  g: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  unit: number,
+  built: readonly { key: FacilityKey; level: number }[],
+) {
+  g.save()
+  g.globalCompositeOperation = 'multiply'
+  g.fillStyle = '#5a6aa8'
+  g.fillRect(0, 0, W, H)
+  // 灯火：建好的房子才亮
+  g.globalCompositeOperation = 'screen'
+  for (const b of built) {
+    if (b.level <= 0) continue
+    const l = PLOT_LAYOUT[b.key]
+    const r = unit * l.w * 0.75
+    const grad = g.createRadialGradient(W * l.x, H * l.y, 0, W * l.x, H * l.y, r)
+    grad.addColorStop(0, 'rgba(255,190,110,.42)')
+    grad.addColorStop(0.5, 'rgba(240,150,80,.16)')
+    grad.addColorStop(1, 'rgba(0,0,0,0)')
+    g.fillStyle = grad
+    g.fillRect(W * l.x - r, H * l.y - r, r * 2, r * 2)
+  }
+  // 四角压暗
+  g.globalCompositeOperation = 'source-over'
+  const v = g.createRadialGradient(
+    W / 2,
+    H / 2,
+    Math.min(W, H) * 0.3,
+    W / 2,
+    H / 2,
+    Math.max(W, H) * 0.75,
+  )
+  v.addColorStop(0, 'rgba(8,12,32,0)')
+  v.addColorStop(1, 'rgba(8,12,32,.8)')
+  g.fillStyle = v
+  g.fillRect(0, 0, W, H)
+  g.restore()
+}
+
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
@@ -180,6 +225,8 @@ export function LudusPlan({ facilities, plots, onPick }: Props) {
         const h = w * (arena.height / arena.width)
         g.drawImage(arena, W * layout.x - w / 2, H * layout.y - h / 2, w, h)
       }
+
+      nightGrade(g, W, H, unit, built)
     }
 
     draw()
@@ -204,29 +251,25 @@ export function LudusPlan({ facilities, plots, onPick }: Props) {
           key={p.key}
           onClick={() => onPick(p.key)}
           style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }}
-          className="group absolute -translate-x-1/2 -translate-y-1/2 rounded-sm px-2 py-1 text-center leading-tight transition hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-bronze-400"
+          className="cut group absolute -translate-x-1/2 -translate-y-1/2 border-b-2 border-gold-400/70 bg-night-950/75 px-3 py-1 text-center leading-tight backdrop-blur-[2px] transition [--cut:8px] hover:scale-105 hover:bg-cobalt-700/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold-400"
         >
           <div
-            className={`font-serif text-[13px] drop-shadow-[0_1px_3px_rgba(0,0,0,.95)] ${
+            className={`text-[13px] font-bold ${
               p.level > 0 ? 'text-parchment-50' : 'text-ink-300'
             }`}
           >
             {p.name}
           </div>
           <span
-            className={`mt-0.5 inline-block rounded-[1px] border px-1 text-[10px] tracking-wider ${
-              p.level > 0
-                ? 'border-bronze-400/50 bg-sand-950/70 text-bronze-400'
-                : 'border-ink-300/30 bg-sand-950/60 text-ink-300'
+            className={`num mt-0.5 inline-block px-1 text-[11px] tracking-wider ${
+              p.level > 0 ? 'text-gold-400' : 'text-ink-300'
             }`}
           >
             {p.level > 0 ? `L${p.level}` : t('ludus.unbuilt')}
           </span>
           {p.status && (
             <div
-              className={`mt-0.5 text-[10px] drop-shadow-[0_1px_3px_rgba(0,0,0,.95)] ${
-                p.alert ? 'text-blood-400' : 'text-parchment-200'
-              }`}
+              className={`mt-0.5 text-[10px] ${p.alert ? 'text-verm-300' : 'text-parchment-200'}`}
             >
               {p.status}
             </div>

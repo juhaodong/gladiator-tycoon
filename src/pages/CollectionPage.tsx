@@ -13,7 +13,7 @@ export function CollectionPage() {
   const fighters = save.fighters
 
   return (
-    <div className="mx-auto max-w-[92rem] space-y-6 px-10 py-6">
+    <div className="mx-auto max-w-[92rem] space-y-6 px-10 py-6 max-md:space-y-4 max-md:px-3 max-md:py-4">
       <PageHeader
         kicker={t('kicker.roster')}
         title={t('collection.title')}
