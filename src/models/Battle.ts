@@ -1,6 +1,7 @@
 // 战斗运行时与回放的持久化结构。详见 docs/02-combat-system.md / docs/08-llm-agent-system.md §7-8。
 
 import type { TicketPriceId } from '../data/audience'
+import type { TacticId } from '../data/tactics'
 import type { TerrainKind } from '../data/terrain'
 import type { MatchTier } from '../data/tournaments'
 import type { Fighter } from './Fighter'
@@ -48,6 +49,8 @@ export type BattleEvent =
       redPositions: { id: string; pos: Pos }[]
       /** 这一场的地形（老回放里没有 = 光秃秃的沙地） */
       terrain?: TerrainCell[]
+      /** 战前军令（只记不是「照常」的人）；老回放里没有 */
+      tactics?: Record<string, TacticId>
     }
   | { type: 'round-begin'; round: number }
   | { type: 'turn-begin'; turn: number; round: number; fighterId: string; side: Side }

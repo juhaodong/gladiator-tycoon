@@ -3,6 +3,7 @@
 // 详见 docs/08-llm-agent-system.md §4。
 
 import { getCulture } from '../../../data/cultures'
+import type { TacticId } from '../../../data/tactics'
 import { WEAPONS } from '../../../data/weapons'
 import type { Fighter } from '../../../models/Fighter'
 import { chebyshev } from '../grid'
@@ -35,6 +36,18 @@ export function buildAliasMap(
 export interface SystemPromptOpts {
   /** reasoning 的输出语言（如 'English'）；缺省 = 中文。提示词本身始终是中文 */
   replyLanguage?: string
+  /** 主人战前下的军令（docs/02 §9.1）；缺 = 照常 */
+  tactic?: TacticId
+}
+
+/** 军令写给 LLM 的那一句。死斗的「不许投降」引擎也会兜底驳回。 */
+const TACTIC_BRIEF: Record<TacticId, string> = {
+  standard: '照常打，自己拿主意。',
+  deathmatch: '死斗：不许投降（你投降也不算数），打到一方倒下为止；放手进攻。',
+  aggressive: '强攻：只管往前压、抢先出手，别轻易后退，血很少了才考虑认输。',
+  defensive: '稳守：敌人没到跟前就原地等他上门，宁可少打一下也别冒进。',
+  skirmish: '游斗：绕着打、拉开距离，能边退边打就别硬碰硬。',
+  cautious: '见好就收：命比输赢要紧，血掉到一半左右、局面不利就投降。',
 }
 
 export function buildSystemPrompt(
@@ -81,7 +94,14 @@ ${cfg.width}×${cfg.height} 网格。坐标 (0,0) 在左上。蓝方布在左侧
 - 当前距离不在主武器 [rear, far] 区间内，但副武器的射程能覆盖 — 果断换手
 - 远程主武器弹药将尽（≤1）且副武器是近战 — 提前切，避免最后一击空挥
 - 切换消耗 5 体力且该 turn 不能再做其他事；只在确实有收益时切
-
+${
+    opts.tactic && opts.tactic !== 'standard'
+      ? `
+【主人的军令】
+${TACTIC_BRIEF[opts.tactic]}
+`
+      : ''
+  }
 请用你的人设说话。${culture.name}人会${culture.flavor.split('、').join('、会')}。不要解释规则，不要复述战况，只给战术意图。${
     opts.replyLanguage
       ? `

@@ -160,6 +160,7 @@ export const ARENA_GLOSSARY: Record<Foreign, ArenaGlossary> = {
       death: 'Our dead ×{n}',
       hostCost: '{tier}: hosting fee',
       tickets: 'Gate share ({attendance} × {price} g, you keep {share}%)',
+      tactic: 'Battle orders ({pct}%)',
     },
     eligibility: {
       played: 'Already fought today',
@@ -285,6 +286,7 @@ export const ARENA_GLOSSARY: Record<Foreign, ArenaGlossary> = {
       death: 'Eigene Gefallene ×{n}',
       hostCost: '{tier}: Ausrichtungskosten',
       tickets: 'Ticketanteil ({attendance} × {price} g, davon {share} % für dich)',
+      tactic: 'Kampfbefehl ({pct} %)',
     },
     eligibility: {
       played: 'Heute schon ausgetragen',

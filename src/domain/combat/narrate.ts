@@ -123,6 +123,17 @@ export function narrateBattle(
           text: fill(L.battleBegin, { w: `${e.width}`, h: `${e.height}` }),
           tone: 'bronze',
         })
+        // 宣读军令：只念不是「照常」的人（docs/02 §9.1）
+        for (const [id, tactic] of Object.entries(e.tactics ?? {})) {
+          const tpl = L.tactic[tactic]
+          if (!tpl) continue
+          const name = nameOf(id)
+          push({
+            kind: 'meta',
+            text: fill(tpl, { name, 名: name }),
+            tone: actors.get(id)?.side === 'blue' ? 'blue' : 'blood',
+          })
+        }
         break
 
       case 'round-begin':

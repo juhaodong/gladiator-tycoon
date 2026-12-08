@@ -1,6 +1,7 @@
 // 攻击解算。详见 docs/02-combat-system.md §5 / docs/07-data-tables.md §3。
 
 import { GAME_CONSTANTS } from '../../data/constants'
+import { getTactic } from '../../data/tactics'
 import { TERRAIN } from '../../data/terrain'
 import { WEAPONS } from '../../data/weapons'
 import type { BattleEvent } from '../../models/Battle'
@@ -291,6 +292,8 @@ function rollHit(
   // 网格修正（docs/02 §5.1）：居高临下更准；站在沙坑里更难躲
   if (highGround(attacker, defender, terrain)) hitProb += TERRAIN.platform.hit
   if (terrain?.pit.has(posKey(defender.pos))) dodgeProb += TERRAIN.pit.dodge
+  // 战前军令：稳守 / 游斗更难打中，强攻 / 死斗门户大开（docs/02 §9.1）
+  dodgeProb += getTactic(defender.tactic).evade
 
   return { hit: hitProb > dodgeProb, hitProb, dodgeProb }
 }
@@ -416,7 +419,18 @@ function autoSwitchToFallback(f: FighterBattleState, events: BattleEvent[]): voi
 
 // 与意志相关的投降检定（rule-based）—— 见 docs/02 §9。
 export function shouldSurrender(f: FighterBattleState, rng: Rng): boolean {
-  if (f.hp >= f.maxHp * GAME_CONSTANTS.SURRENDER_HP_THRESHOLD) return false
-  // 原型: Random(0, 50) > 意志 × 2
-  return rng.float(0, 50) > propAt(f, 5) * 2
+  const order = getTactic(f.tactic)
+  // 死斗：不许投降 —— 连骰子都不掷
+  if (order.surrender === 'never') return false
+  // 照常的门槛仍读 GAME_CONSTANTS（docs/07 §3 那一行）；别的令用自己的
+  const threshold =
+    f.tactic && f.tactic !== 'standard' ? order.surrenderHp : GAME_CONSTANTS.SURRENDER_HP_THRESHOLD
+  if (f.hp >= f.maxHp * threshold) return false
+  // 原型: Random(0, 50) > 意志 × 2；见好就收的人更容易松口
+  return rng.float(0, 50) + order.surrenderEase > propAt(f, 5) * 2
+}
+
+/** 这道令许不许投降 —— 引擎拿它驳回 LLM 的投降 */
+export function maySurrender(f: FighterBattleState): boolean {
+  return getTactic(f.tactic).surrender !== 'never'
 }

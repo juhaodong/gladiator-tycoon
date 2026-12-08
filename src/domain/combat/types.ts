@@ -1,6 +1,7 @@
 // 战斗运行时类型 — 与 models/Battle.ts 的持久化类型相区分。
 
 import type { ProficiencyIndex } from '../../data/proficiencies'
+import type { TacticId } from '../../data/tactics'
 import type { WeaponType } from '../../data/weapons'
 import type {
   Pos,
@@ -86,6 +87,11 @@ export interface FighterBattleState {
   skip: boolean
   alive: boolean
   surrendered: boolean
+
+  /** 战前军令（data/tactics.ts）。不填 = 照常 */
+  tactic?: TacticId
+  /** 稳守连着原地等了几次（见 TACTIC_HOLD.max）；出手或走动就清零 */
+  holdCount?: number
 
   // per-fight 技能标志（如跳跃攻击只能用一次）
   usedSkillFlags: Record<string, boolean>
