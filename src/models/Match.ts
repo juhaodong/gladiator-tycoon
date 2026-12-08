@@ -4,6 +4,7 @@
 // 玩家在名帖上看到的预估，就是他最后拿到的钱。详见 docs/05 §2.4.1。
 
 import type { TicketPriceId } from '../data/audience'
+import type { TacticId } from '../data/tactics'
 import type { ScheduledMatch } from '../domain/progression'
 import type { Fighter } from './Fighter'
 
@@ -18,4 +19,9 @@ export interface MatchPlan {
   ticket: TicketPriceId
   /** 预计到场 = 实际到场 */
   attendance: number
+  /**
+   * 战前军令，按斗士 id（蓝方玩家挑，红方报名时按 seed 抽好、名帖上给玩家看过）。
+   * 缺 = 照常。docs/02 §9.1
+   */
+  tactics?: Readonly<Record<string, TacticId>>
 }

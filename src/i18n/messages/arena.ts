@@ -190,6 +190,31 @@ export const arena = defineMessages({
       accept: '应 战',
       locked: '够不着',
     },
+    tactic: {
+      label: '军令',
+      hint: '开打前给每个人下一道令，整场有效。',
+      foe: '军令：{name}',
+      names: {
+        standard: '照常',
+        deathmatch: '死斗',
+        aggressive: '强攻',
+        defensive: '稳守',
+        skirmish: '游斗',
+        cautious: '见好就收',
+      },
+      desc: {
+        standard: '平常的打法，血掉得很低才会考虑认输。',
+        deathmatch: '不许投降，打到一方倒下。看台沸腾、赢了名声大噪，但死伤风险最高。',
+        aggressive: '只管往前压，下手更狠，门户也大开，更晚才肯认输。观众爱看。',
+        defensive: '更难被打中，下手轻一些；敌人没到跟前就原地等。看台嫌闷。',
+        skirmish: '脚下更快、略难被打中，远程会边退边打；下手略轻。',
+        cautious: '血掉到一半就容易认输：保命、少受重伤。但每次投降照扣声望，看台不爱看。',
+      },
+      stats:
+        '伤害 {dmg} · 闪避 {evade} · 步数 {move} · {yield} · 看台 {mood} · 胜利声望 ×{prestige}',
+      never: '不许投降',
+      yieldAt: '血 < {n}% 考虑投降',
+    },
     matchDlg: {
       header: '派 {n} 人 · 第 {day} 日',
       gateYours: '门票归你',
@@ -498,6 +523,36 @@ export const arena = defineMessages({
       prestige: 'Prestige +{n}',
       accept: 'Fight',
       locked: 'Locked',
+    },
+    tactic: {
+      label: 'Orders',
+      hint: 'Give each fighter one order before the fight. It holds for the whole bout.',
+      foe: 'Orders: {name}',
+      names: {
+        standard: 'As usual',
+        deathmatch: 'To the death',
+        aggressive: 'Attack',
+        defensive: 'Hold',
+        skirmish: 'Skirmish',
+        cautious: 'Play it safe',
+      },
+      desc: {
+        standard: 'The normal way: only thinks of yielding when badly hurt.',
+        deathmatch:
+          'No yielding — fight until one falls. The stands roar and a win makes your name, but the risk of death is highest.',
+        aggressive:
+          'Press forward and hit harder, but wide open, and slow to yield. Crowds love it.',
+        defensive:
+          'Harder to hit, hits softer; waits in place until the enemy comes close. The stands find it dull.',
+        skirmish:
+          'Quicker on the feet, a bit harder to hit; ranged fighters fall back while shooting. Hits a little softer.',
+        cautious:
+          'Yields easily once below half health: stays alive, avoids bad wounds. Each surrender still costs prestige, and crowds dislike it.',
+      },
+      stats:
+        'Damage {dmg} · Evasion {evade} · Steps {move} · {yield} · Crowd {mood} · Win prestige ×{prestige}',
+      never: 'Never yields',
+      yieldAt: 'May yield below {n}% health',
     },
     matchDlg: {
       header: '{n} {n|fighter|fighters} · Day {day}',
@@ -813,6 +868,36 @@ export const arena = defineMessages({
       prestige: 'Ansehen +{n}',
       accept: 'Antreten',
       locked: 'Gesperrt',
+    },
+    tactic: {
+      label: 'Befehl',
+      hint: 'Gib jedem Kämpfer vor dem Kampf einen Befehl. Er gilt den ganzen Kampf.',
+      foe: 'Befehl: {name}',
+      names: {
+        standard: 'Wie gewohnt',
+        deathmatch: 'Auf Leben und Tod',
+        aggressive: 'Angriff',
+        defensive: 'Halten',
+        skirmish: 'Plänkeln',
+        cautious: 'Auf Nummer sicher',
+      },
+      desc: {
+        standard: 'Die normale Art: denkt erst bei schweren Wunden ans Aufgeben.',
+        deathmatch:
+          'Keine Aufgabe – Kampf, bis einer fällt. Die Ränge toben, ein Sieg macht dich berühmt, aber das Todesrisiko ist am höchsten.',
+        aggressive:
+          'Nach vorn drängen und härter zuschlagen, aber offene Deckung und spät aufgeben. Das Publikum liebt es.',
+        defensive:
+          'Schwerer zu treffen, schlägt weicher; wartet, bis der Gegner nah ist. Den Rängen ist das zu zäh.',
+        skirmish:
+          'Schneller auf den Beinen, etwas schwerer zu treffen; Fernkämpfer weichen schießend zurück. Schlägt etwas weicher.',
+        cautious:
+          'Gibt unter halbem Leben leicht auf: bleibt am Leben, vermeidet schwere Wunden. Jede Aufgabe kostet trotzdem Ansehen, und das Publikum mag es nicht.',
+      },
+      stats:
+        'Schaden {dmg} · Ausweichen {evade} · Schritte {move} · {yield} · Publikum {mood} · Siegesansehen ×{prestige}',
+      never: 'Gibt nie auf',
+      yieldAt: 'Gibt evtl. unter {n} % Leben auf',
     },
     matchDlg: {
       header: '{n} Kämpfer · Tag {day}',

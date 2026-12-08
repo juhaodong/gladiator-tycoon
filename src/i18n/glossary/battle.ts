@@ -46,6 +46,11 @@ const INTENT_EN: IntentTable = {
   rest: ['Catch my breath.', 'Winded — ease off a moment.', 'Steady the breathing.'],
   idle: ['The sand is still quiet.', 'Let them move first.'],
   stuck: ['Boxed in — wait it out.', 'No way through. Wait.'],
+  hold: [
+    'Stand firm — let them come to me.',
+    'No rush. Let them strike first.',
+    'Hold this ground.',
+  ],
   getup: ['Up.', 'Push off the sand and rise.'],
   rebalance: ['Find my footing.', 'Get my balance back.'],
   switchRange: ['Change weapons for this range.', 'Wrong weapon for this. Switch.'],
@@ -78,6 +83,11 @@ const INTENT_DE: IntentTable = {
   rest: ['Kurz durchatmen.', 'Die Luft wird knapp – kurz verschnaufen.', 'Den Atem beruhigen.'],
   idle: ['Noch ist es still im Sand.', 'Abwarten, wer sich zuerst rührt.'],
   stuck: ['Eingekeilt – erst mal abwarten.', 'Kein Durchkommen. Warten.'],
+  hold: [
+    'Stehen bleiben – soll er doch kommen.',
+    'Keine Eile. Er soll zuerst zuschlagen.',
+    'Diesen Platz halten.',
+  ],
   getup: ['Hoch.', 'Vom Sand hochstemmen.'],
   rebalance: ['Wieder Stand finden.', 'Das Gleichgewicht zurückholen.'],
   switchRange: ['Waffe wechseln für diese Distanz.', 'Falsche Waffe dafür. Wechseln.'],

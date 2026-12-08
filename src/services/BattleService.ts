@@ -17,6 +17,7 @@ import {
   injuryDaysFor,
   seasonOf,
   settleBattle,
+  tacticPrestigeMult,
   tallyBattle,
   type BattleSettlement,
 } from '../domain/progression'
@@ -91,6 +92,7 @@ export class BattleService {
       input.save,
       cfg,
       input.replyLanguage,
+      plan.tactics,
     )
 
     const output = await runBattle({
@@ -100,6 +102,7 @@ export class BattleService {
       config: cfg,
       strategists,
       onEvent: input.onEvent,
+      tactics: plan.tactics,
     })
 
     // 看台：把事件流折成一条情绪曲线。只读派生，不回头影响任何一次掷骰。
@@ -120,6 +123,7 @@ export class BattleService {
       blueDeaths: blueFinal.filter((f) => !f.alive).length,
       blueSurrenders: blueFinal.filter((f) => f.alive && f.surrendered).length,
       rng: new Rng(hashSeed(`reward:${seed}`)),
+      tacticPrestigeMult: tacticPrestigeMult(plan.tactics, plan.blueIds),
       show: {
         hosted: plan.hosted,
         attendance: plan.attendance,
@@ -179,6 +183,9 @@ export class BattleService {
       // 不能写 `record: undefined` —— Firestore 拒收 undefined 字段值
       const patch: Partial<Fighter> = {}
       if (archived) patch.record = bumpRecord(archived, won, share)
+      // 记住这次下的令，下回点将默认还是它
+      const order = plan.tactics?.[f.id]
+      if (order && order !== archived?.lastTactic) patch.lastTactic = order
       if (f.hp < f.maxHp * GAME_CONSTANTS.INJURY_HP_THRESHOLD) {
         patch.status = 'injured'
         patch.injuryDaysLeft = injuryDaysFor(
@@ -273,6 +280,7 @@ function buildStrategists(
   save: Save,
   cfg: { width: number; height: number; roundLimit: number; seed: number },
   replyLanguage?: string,
+  tactics?: MatchPlan['tactics'],
 ): Map<string, Strategist> {
   const map = new Map<string, Strategist>()
 
@@ -289,7 +297,7 @@ function buildStrategists(
       f.id,
       new LLMStrategist({
         client,
-        systemPrompt: buildSystemPrompt(f, cfg, { replyLanguage }),
+        systemPrompt: buildSystemPrompt(f, cfg, { replyLanguage, tactic: tactics?.[f.id] }),
         fallback,
       }),
     )

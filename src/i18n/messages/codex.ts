@@ -12,6 +12,8 @@ export const codex = defineMessages({
     codex: {
       open: '百科',
       hint: '技能 · 天赋 · 武器 · 设施',
+      talentTip:
+        '性格词条：写进生平，也写进 AI 指挥官的提示词，影响交给 AI 指挥时的打法。不直接改数值。',
       kicker: 'CODEX',
       title: '角斗百科',
       sub: '技能、天赋、出身、武器、地形、设施，一页查清',
@@ -29,6 +31,7 @@ export const codex = defineMessages({
         rarity: '稀有度',
         terrain: '地形',
         facilities: '设施',
+        tactics: '军令',
         terms: '战斗术语',
       },
       blurb: {
@@ -44,6 +47,8 @@ export const codex = defineMessages({
         rarity: '稀有度决定技能数和属性、熟练度的基线，也决定身价。',
         terrain: '场地够大（优秀竞技场 2 级起）时，场上会摆出左右对称的地形。',
         facilities: '训练所里的七块地。每块 1–3 级；越高效果越好，维护费也越高。',
+        tactics:
+          '点将时给每个出战的人下一道令，整场有效。电脑对手也会领令，名帖上看得见。每道令都是取舍：死斗不许投降、看台沸腾、赢了声望最多，也死得最多；见好就收保命，但名声打折。',
         terms: '战斗纪事里常见的几个说法。',
       },
       skill: {
@@ -196,6 +201,8 @@ export const codex = defineMessages({
     codex: {
       open: 'Codex',
       hint: 'Skills · traits · weapons · facilities',
+      talentTip:
+        'A personality word: part of the life story and of the AI commander’s prompt, so it shapes how the fighter plays under AI command. It changes no numbers directly.',
       kicker: 'CODEX',
       title: 'Arena Codex',
       sub: 'Skills, traits, origins, weapons, terrain and facilities in one place',
@@ -213,6 +220,7 @@ export const codex = defineMessages({
         rarity: 'Rarity',
         terrain: 'Terrain',
         facilities: 'Facilities',
+        tactics: 'Orders',
         terms: 'Combat terms',
       },
       blurb: {
@@ -232,6 +240,8 @@ export const codex = defineMessages({
           'Once the arena is big enough (Arena level 2+), mirrored terrain is laid out on both halves.',
         facilities:
           'The seven plots of your school. Each has levels 1–3; higher levels do more and cost more to keep.',
+        tactics:
+          'When you pick your squad, give each fighter one order for the whole bout. Opponents get orders too, shown on the match card. Every order is a trade-off: to the death means no yielding, a roaring crowd and the most prestige, but also the most deaths; playing it safe keeps them alive at a cost to your name.',
         terms: 'Words you will keep meeting in the battle chronicle.',
       },
       skill: {
@@ -397,6 +407,8 @@ export const codex = defineMessages({
     codex: {
       open: 'Lexikon',
       hint: 'Fertigkeiten · Wesenszüge · Waffen · Gebäude',
+      talentTip:
+        'Ein Charakterwort: Teil der Lebensgeschichte und des KI-Prompts, prägt also den Kampfstil unter KI-Befehl. Zahlen ändert es nicht direkt.',
       kicker: 'CODEX',
       title: 'Arena-Lexikon',
       sub: 'Fertigkeiten, Wesenszüge, Herkunft, Waffen, Gelände und Gebäude auf einen Blick',
@@ -414,6 +426,7 @@ export const codex = defineMessages({
         rarity: 'Seltenheit',
         terrain: 'Gelände',
         facilities: 'Gebäude',
+        tactics: 'Befehle',
         terms: 'Kampfbegriffe',
       },
       blurb: {
@@ -432,6 +445,8 @@ export const codex = defineMessages({
           'Ist die Arena groß genug (Arena ab Stufe 2), wird gespiegeltes Gelände auf beiden Hälften verteilt.',
         facilities:
           'Die sieben Bauplätze deiner Schule. Jeder hat Stufe 1–3; höhere Stufen leisten mehr und kosten mehr Unterhalt.',
+        tactics:
+          'Beim Aufstellen gibst du jedem Kämpfer einen Befehl für den ganzen Kampf. Auch Gegner bekommen Befehle, sichtbar auf der Ankündigung. Jeder Befehl ist ein Tausch: Auf Leben und Tod heißt keine Aufgabe, tobende Ränge und das meiste Ansehen, aber auch die meisten Toten; Auf Nummer sicher hält sie am Leben, kostet aber Ruf.',
         terms: 'Begriffe, die in der Kampfchronik immer wieder auftauchen.',
       },
       skill: {

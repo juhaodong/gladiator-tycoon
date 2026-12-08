@@ -367,6 +367,14 @@ export const NARRATION_LINES: Record<Foreign, NarrationLines> = {
     blueWins: 'Blue side victorious',
     redWins: 'Red side victorious',
     withMvp: '{verdict} — bravest of the day: {name}',
+    tactic: {
+      standard: '{name} fights as usual',
+      deathmatch: '{name} is ordered to fight to the death — no yielding, until one falls',
+      aggressive: '{name} is ordered to attack — press forward, nothing else',
+      defensive: '{name} is ordered to hold — stand firm and let them come',
+      skirmish: '{name} is ordered to skirmish — circle and strike, never trade blows',
+      cautious: '{name} is ordered to play it safe — yield if it goes badly, life comes first',
+    },
   },
   de: {
     battleBegin: 'Die Arena ist bereit · {w}×{h}',
@@ -400,6 +408,14 @@ export const NARRATION_LINES: Record<Foreign, NarrationLines> = {
     blueWins: 'Blau siegt',
     redWins: 'Rot siegt',
     withMvp: '{verdict} – Ehre des Tages: {name}',
+    tactic: {
+      standard: '{name} kämpft wie gewohnt',
+      deathmatch: '{name} hat Befehl zum Kampf auf Leben und Tod – keine Aufgabe, bis einer fällt',
+      aggressive: '{name} hat Befehl zum Angriff – nur nach vorn',
+      defensive: '{name} hat Befehl zu halten – fest stehen und kommen lassen',
+      skirmish: '{name} hat Befehl zum Plänkeln – umkreisen und zustechen, nie Schlag um Schlag',
+      cautious: '{name} hat Befehl, vorsichtig zu sein – lieber aufgeben als sterben',
+    },
   },
 }
 

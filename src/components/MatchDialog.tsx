@@ -29,6 +29,9 @@ import { matchService } from '../services'
 import { Button } from './Button'
 import { Bust } from './hero/Bust'
 import { RarityBadge } from './ui/RarityBadge'
+import { TacticPicker, TacticTag } from './ui/Tactic'
+import type { TacticId } from '../data/tactics'
+import { SkillTipText } from './SkillBadge'
 
 interface Props {
   /** 日历给的那一场；自办时是 hostedMatch() 造出来的一场 */
@@ -54,6 +57,8 @@ export function MatchDialog({
   const [tier, setTier] = useState<MatchTier>(initialMatch.tier)
   const [ticket, setTicket] = useState<TicketPriceId>('standard')
   const [seed, setSeed] = useState(() => matchService.newSeed())
+  /** 每个出战者的军令；点上一个人时默认沿用他上一场的令 */
+  const [orders, setOrders] = useState<Record<string, TacticId>>({})
   const i18n = useI18n()
   const { t, locale } = i18n
 
@@ -82,12 +87,17 @@ export function MatchDialog({
     busyFighterIds(save),
   )
 
-  const toggle = (id: string) =>
+  const toggle = (id: string) => {
+    if (!picked.includes(id) && picked.length < size && !orders[id]) {
+      const last = save.fighters.find((f) => f.id === id)?.lastTactic
+      setOrders((o) => ({ ...o, [id]: last ?? 'standard' }))
+    }
     setPicked((prev) => {
       if (prev.includes(id)) return prev.filter((x) => x !== id)
       if (prev.length >= size) return prev
       return [...prev, id]
     })
+  }
 
   // 点满阵容才去物色对手 —— 对手是按你的阵容强度匹配出来的
   const preview = useMemo(
@@ -100,11 +110,12 @@ export function MatchDialog({
             hosted,
             ticket,
             seed,
+            blueTactics: orders,
           })
         : null,
     // match 每次渲染都是新对象，用它的 id 当依赖
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [save, match.id, picked, hosted, ticket, seed, size],
+    [save, match.id, picked, hosted, ticket, seed, size, orders],
   )
 
   const ready = picked.length === size && el.ok && affordable && !!preview && !starting
@@ -243,6 +254,8 @@ export function MatchDialog({
                   picked={picked.includes(f.id)}
                   full={!picked.includes(f.id) && picked.length >= size}
                   onClick={() => toggle(f.id)}
+                  order={orders[f.id] ?? f.lastTactic ?? 'standard'}
+                  onOrder={(id) => setOrders((o) => ({ ...o, [f.id]: id }))}
                 />
               ))}
             </div>
@@ -298,7 +311,12 @@ export function MatchDialog({
 
               <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
                 {preview.plan.redRoster.map((f) => (
-                  <Foe key={f.id} i18n={i18n} f={f} />
+                  <Foe
+                    key={f.id}
+                    i18n={i18n}
+                    f={f}
+                    order={preview.plan.tactics?.[f.id] ?? 'standard'}
+                  />
                 ))}
               </div>
 
@@ -425,15 +443,19 @@ function Chip({
   picked,
   full,
   onClick,
+  order,
+  onOrder,
 }: {
   i18n: I18n
   f: Fighter
   picked: boolean
   full: boolean
   onClick(): void
+  order: TacticId
+  onOrder(id: TacticId): void
 }) {
   const top = f.properties.reduce((b, v, i, arr) => (v > arr[b] ? i : b), 0)
-  return (
+  const card = (
     <button
       onClick={full ? undefined : onClick}
       disabled={full}
@@ -464,6 +486,19 @@ function Chip({
         )}
       </span>
     </button>
+  )
+  if (!picked) return card
+  // 点上了：底下摊开军令（docs/02 §9.1）
+  return (
+    <div className="flex flex-col">
+      {card}
+      <div className="cut-card -mt-px bg-night-950/55 px-3 pb-2 pt-1.5 shadow-[inset_0_0_0_1px_rgba(91,140,255,.3)] [--cut:8px]">
+        <div className="mb-1 text-[12px] font-black tracking-widest text-gold-400">
+          {i18n.t('tactic.label')}
+        </div>
+        <TacticPicker i18n={i18n} value={order} onPick={onOrder} />
+      </div>
+    </div>
   )
 }
 
@@ -534,7 +569,7 @@ function PowerBar({ i18n, blue, red }: { i18n: I18n; blue: number; red: number }
 }
 
 /** 对手小卡：脸 + 关键数字 + 技能。开赛前把该看的都摊开。 */
-function Foe({ i18n, f }: { i18n: I18n; f: Fighter }) {
+function Foe({ i18n, f, order }: { i18n: I18n; f: Fighter; order: TacticId }) {
   const top = f.properties.reduce((b, v, i, arr) => (v > arr[b] ? i : b), 0)
   return (
     <div className="cut-card flex w-60 shrink-0 items-center gap-2 bg-verm-700/15 py-1.5 pl-1.5 pr-2 shadow-[inset_0_0_0_1px_rgba(232,52,58,.45)] [--cut:8px]">
@@ -544,6 +579,7 @@ function Foe({ i18n, f }: { i18n: I18n; f: Fighter }) {
           <span className="truncate text-sm font-black text-ink-900">{i18n.fullName(f)}</span>
           <RarityBadge rare={f.rare} className="!px-1.5 !text-[11px]" />
         </div>
+        <TacticTag i18n={i18n} id={order} className="my-0.5" />
         <div className="truncate text-[12px] text-ink-500">
           {i18n.culture(f.cultureName)} · {i18n.proficiency(f.preferredWeapon)}{' '}
           {f.proficiencies[f.preferredWeapon]}
@@ -552,10 +588,12 @@ function Foe({ i18n, f }: { i18n: I18n; f: Fighter }) {
           {i18n.property(top)} {f.properties[top]}
           <span className="ml-1 text-ink-500">
             ·{' '}
-            {f.skills
-              .slice(0, 2)
-              .map((s) => i18n.skill(s))
-              .join(i18n.t('matchDlg.skillSep'))}
+            {f.skills.slice(0, 2).map((s, i) => (
+              <span key={s}>
+                {i > 0 && i18n.t('matchDlg.skillSep')}
+                <SkillTipText name={s} />
+              </span>
+            ))}
           </span>
         </div>
       </div>

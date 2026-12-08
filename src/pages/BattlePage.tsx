@@ -39,6 +39,7 @@ import { canAffordFuneral } from '../services/SaveService'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
 import { useGraphicsStore } from '../store/graphics'
+import { SkillTipText } from '../components/SkillBadge'
 
 // 3D 沙场按需加载：three.js 和底模只在真要用时才下
 const Battle3D = lazy(() =>
@@ -710,7 +711,7 @@ function Strip({
                   : 'border-gold-400/50 text-gold-400'
               }`}
             >
-              {i18n.skill(m.source)}
+              <SkillTipText name={m.source} />
               {m.props ? ` ${m.props > 0 ? '+' : ''}${m.props}` : ''}
               {m.damageMult && m.damageMult !== 1 ? ` ×${m.damageMult}` : ''}
               {m.move ? ` ${i18n.t('battle.moveShort')}${m.move > 0 ? '+' : ''}${m.move}` : ''}

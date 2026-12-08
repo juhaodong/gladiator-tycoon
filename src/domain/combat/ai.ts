@@ -2,11 +2,12 @@
 
 import { RULE_INTENT_PHRASES, type RuleIntentKey } from '../../data/combatNarration'
 import { GAME_CONSTANTS } from '../../data/constants'
+import { POSITION_AI, TACTIC_HOLD, getTactic } from '../../data/tactics'
 import { TERRAIN_AI } from '../../data/terrain'
 import type { GameAction } from '../../models/Battle'
 import type { Rng } from '../rng'
 import { chebyshev, occupiedSet, posKey, reachableTiles, stepAway, stepToward } from './grid'
-import { inRange, losClear, shouldSurrender } from './resolver'
+import { inRange, losClear, maySurrender, shouldSurrender } from './resolver'
 import type { FighterBattleState, Strategist, TurnDecision, TurnDecisionInput } from './types'
 
 export function makeRuleBasedStrategist(rng: Rng): Strategist {
@@ -80,8 +81,45 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
     }
   }
 
-  // 1. 距离 < rear → 后退
+  const order = getTactic(self.tactic)
+
+  /** 站在 pos 会被几个敌人的当前兵器够得着（卡死角 / 别被卡死角） */
+  const threatAt = (pos: typeof self.pos) => {
+    let n = 0
+    for (const e of aliveEnemies) {
+      const d = chebyshev(pos, e.pos)
+      if (d >= e.weapon.rear && d <= e.weapon.far) n++
+    }
+    return n * POSITION_AI.threatCost
+  }
+
+  // 1. 距离 < rear（被贴进自己的死角）→ 后退：一步退到「我射得着、他够不着」最好，
+  //    退不到就尽量退远；都没有再按老办法退一格
   if (dist < self.weapon.rear) {
+    const spots = reachableTiles(
+      self.pos,
+      context.config.width,
+      context.config.height,
+      context.wallSet,
+      occupied,
+      self.movePointsRemaining,
+      context.terrain,
+    )
+    let fire: { pos: typeof self.pos; score: number } | null = null
+    let far: { pos: typeof self.pos; d: number; score: number } | null = null
+    for (const t of spots) {
+      const d = chebyshev(t.pos, target.pos)
+      const score = t.cost + threatAt(t.pos)
+      if (d >= self.weapon.rear && d <= self.weapon.far) {
+        if (!fire || score < fire.score) fire = { pos: t.pos, score }
+      } else if (d > dist && (!far || d > far.d || (d === far.d && score < far.score))) {
+        far = { pos: t.pos, d, score }
+      }
+    }
+    const pick = fire ?? far
+    if (pick) {
+      return { action: { type: 'move', to: pick.pos }, reasoning: say(rng, 'retreat') }
+    }
     const next = stepAway(
       self.pos,
       target.pos,
@@ -96,7 +134,7 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
   }
 
   // 2. 远程 + 有"灵活脚步" + 已在 far 范围内 → 试图风筝
-  const hasKite = self.skills.includes('灵活脚步')
+  const hasKite = self.skills.includes('灵活脚步') || order.kite
   if (hasKite && self.weapon.far > 3 && dist <= self.weapon.far && dist <= self.weapon.rear + 2) {
     const back = stepAway(
       self.pos,
@@ -155,8 +193,16 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
 
   // 3. 在射程内且 LoS 通畅 → 攻击
   if (inRange(self, target) && losClear(self, target, context.wallSet, context.terrain)) {
+    self.holdCount = 0
     return { action: { type: 'attack', targetId: target.id }, reasoning: say(rng, 'attack') }
   }
+
+  // 3.5 稳守：人已经快到跟前了，原地等他上来（连等有上限，免得两边都稳守干耗到鸣金）
+  if (order.hold && dist <= TACTIC_HOLD.radius && (self.holdCount ?? 0) < TACTIC_HOLD.max) {
+    self.holdCount = (self.holdCount ?? 0) + 1
+    return { action: { type: 'rest' }, reasoning: say(rng, 'hold') }
+  }
+  self.holdCount = 0
 
   // 4. 否则前进
   // 在可达格里挑两个候选：
@@ -172,23 +218,26 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
     context.terrain,
   )
   const currentDist = chebyshev(self.pos, target.pos)
-  let inRangeMove: { pos: typeof self.pos; cost: number; dist: number } | null = null
+  let inRangeMove: { pos: typeof self.pos; cost: number; dist: number; score: number } | null = null
   let approach: { pos: typeof self.pos; cost: number; dist: number } | null = null
 
   for (const t of tiles) {
     const d = chebyshev(t.pos, target.pos)
     if (d >= self.weapon.rear && d <= self.weapon.far) {
-      // 同样够得着：挑「路费 + 地形」最划算的格子（高台值得多走几步，沙坑能不站就不站）
-      if (!inRangeMove || t.cost + ground(t.pos) < inRangeMove.cost + ground(inRangeMove.pos)) {
-        inRangeMove = { pos: t.pos, cost: t.cost, dist: d }
+      // 同样够得着：挑「路费 + 地形 + 挨打」最划算的格子 —— 高台值得多走几步，沙坑能不站就不站，
+      // 对手兵器够不着的死角最值钱（拳斗士贴住投枪手、长枪隔两格戳剑手）
+      const score = t.cost + ground(t.pos) + threatAt(t.pos)
+      if (!inRangeMove || score < inRangeMove.score) {
+        inRangeMove = { pos: t.pos, cost: t.cost, dist: d, score }
       }
     }
     if (d < currentDist) {
       // 偏好 d 最小（最逼近 target）；同距时偏好 cost 最大 —— 把 movePoints 跑满，
       // 不要原地踏步。修复"近战面对弓箭手只挪一格"的体验问题。
       // 同距、地形也一样时才比谁跑得远；同距时先避开沙坑
-      const g = Math.max(0, ground(t.pos))
-      const ag = approach ? Math.max(0, ground(approach.pos)) : 0
+      // 同距时把「站那儿会挨几下」也算进去：先挑对手的死角（弓手 2 格内拉不开弓）
+      const g = Math.max(0, ground(t.pos)) + threatAt(t.pos)
+      const ag = approach ? Math.max(0, ground(approach.pos)) + threatAt(approach.pos) : 0
       if (
         !approach ||
         d < approach.dist ||
@@ -243,7 +292,8 @@ export function isLegalAction(
     case 'reblance':
       return self.skip
     case 'surrender':
-      return true
+      // 死斗：主人下了不许投降的令，LLM 想认输也不算数
+      return maySurrender(self)
     case 'switch_weapon':
       return self.secondWeapon !== undefined
     case 'attack': {
