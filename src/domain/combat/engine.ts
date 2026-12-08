@@ -3,7 +3,7 @@
 
 import { GAME_CONSTANTS } from '../../data/constants'
 import { moveMaxOf, tickModifiers } from './stats'
-import { WEAPONS } from '../../data/weapons'
+import { loadoutOf, raisedShieldHp, weaponState } from './loadout'
 import type { Fighter } from '../../models/Fighter'
 import type { BattleEvent, BattleResult, Pos, Side } from '../../models/Battle'
 import { Rng } from '../rng'
@@ -14,13 +14,7 @@ import { arenaWalls } from './shape'
 import { generateTerrain, pillarsOf, terrainSets } from './terrain'
 import { trySkillsAtTiming } from './skills'
 import { fallbackDecide, isLegalAction, makeRuleBasedStrategist } from './ai'
-import type {
-  BattleConfig,
-  BattleContext,
-  FighterBattleState,
-  Strategist,
-  WeaponState,
-} from './types'
+import type { BattleConfig, BattleContext, FighterBattleState, Strategist } from './types'
 
 // ============ 公开接口 ============
 
@@ -322,7 +316,7 @@ async function runTurn(
           fighterId: self.id,
           toWeapon: self.weapon.name,
           ammo: self.weapon.ammo,
-          shieldHp: self.weapon.hp,
+          shieldHp: raisedShieldHp(self),
         })
       }
       break
@@ -363,36 +357,11 @@ export function deriveVitals(f: Fighter) {
 function initFighterState(f: Fighter, side: Side): FighterBattleState {
   const { maxHp, maxSt, movePoints } = deriveVitals(f)
 
-  const wDef = WEAPONS[f.preferredWeapon]
-  const weapon: WeaponState = {
-    proficiency: wDef.proficiency,
-    name: wDef.name,
-    type: wDef.type,
-    rear: wDef.rear,
-    far: wDef.far,
-    toughness: wDef.toughness,
-    damage: wDef.damage,
-    ammo: wDef.count,
-    hp: wDef.hp,
-  }
-
-  // 副武器 = proficiencies 第二高的类别（避开主类）
-  const second = pickSecondaryWeapon(f.proficiencies, f.preferredWeapon)
-  const sw = WEAPONS[second]
-  const secondWeapon: WeaponState | undefined =
-    second === f.preferredWeapon
-      ? undefined
-      : {
-          proficiency: sw.proficiency,
-          name: sw.name,
-          type: sw.type,
-          rear: sw.rear,
-          far: sw.far,
-          toughness: sw.toughness,
-          damage: sw.damage,
-          ammo: sw.count,
-          hp: sw.hp,
-        }
+  // 右手主兵器 + 腰间副兵器 + 左臂的盾（鱼盔）。规则见 loadout.ts
+  const kit = loadoutOf(f.proficiencies, f.preferredWeapon)
+  const weapon = weaponState(kit.main)
+  const secondWeapon = kit.second !== undefined ? weaponState(kit.second) : undefined
+  const offhand = kit.offhand !== undefined ? weaponState(kit.offhand) : undefined
 
   return {
     id: f.id,
@@ -410,6 +379,7 @@ function initFighterState(f: Fighter, side: Side): FighterBattleState {
     movePointsRemaining: movePoints,
     weapon,
     secondWeapon,
+    offhand,
     modifiers: [],
     combo: 0,
     stun: false,
@@ -418,19 +388,6 @@ function initFighterState(f: Fighter, side: Side): FighterBattleState {
     surrendered: false,
     usedSkillFlags: {},
   }
-}
-
-function pickSecondaryWeapon(profs: readonly number[], primary: number): number {
-  let bestIdx = primary
-  let bestVal = -1
-  for (let i = 0; i < profs.length; i++) {
-    if (i === primary) continue
-    if (profs[i] > bestVal) {
-      bestVal = profs[i]
-      bestIdx = i
-    }
-  }
-  return bestIdx
 }
 
 function placeFighters(

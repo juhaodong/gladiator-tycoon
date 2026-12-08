@@ -2,13 +2,13 @@
 
 import { GAME_CONSTANTS } from '../../data/constants'
 import { TERRAIN } from '../../data/terrain'
-import { WEAPONS } from '../../data/weapons'
 import type { BattleEvent } from '../../models/Battle'
 import type { Rng } from '../rng'
 import { chebyshev, lineOfSight, posKey } from './grid'
 import { adjustStamina } from './stamina'
 import { attackOf, damageMultOf, propAt } from './stats'
-import type { FighterBattleState, BattleContext, TerrainSets, WeaponState } from './types'
+import type { FighterBattleState, BattleContext, TerrainSets } from './types'
+import { guardToughness, raisedShieldHp, shieldUp, weaponState } from './loadout'
 import { trySkillsAtTiming } from './skills'
 
 // ---------- 公开 ----------
@@ -131,7 +131,7 @@ export function resolveAttack(input: AttackInput): void {
 
   // 4. 防御检定
   const damageDetail = computeDamage(attacker, defender, rng, ctx.terrain)
-  const hasShield = defender.weapon.type === 'Shield' && (defender.weapon.hp ?? 0) > 0
+  const hasShield = shieldUp(defender)
 
   let absorbed = false
   let dodged = false
@@ -168,25 +168,23 @@ export function resolveAttack(input: AttackInput): void {
   }
 
   if (absorbed) {
-    const shieldHp = (defender.weapon.hp ?? 0) - damageDetail.total
-    defender.weapon.hp = Math.max(0, shieldHp)
+    const shield = defender.offhand!
+    shield.hp = Math.max(0, (shield.hp ?? 0) - damageDetail.total)
     ctx.events.push({
       type: 'block',
       attackerId: attacker.id,
       targetId: defender.id,
-      shieldHp: defender.weapon.hp,
+      shieldHp: shield.hp,
       damage: damageDetail.total,
     })
     ctx.events.push({
       type: 'weapon-state',
       fighterId: defender.id,
-      shieldHp: defender.weapon.hp,
+      shieldHp: shield.hp,
     })
     attacker.combo += 1
     adjustStamina(defender, -GAME_CONSTANTS.STAMINA_COST_BLOCK, ctx.events)
-    if (defender.weapon.hp <= 0) {
-      autoSwitchToFallback(defender, ctx.events)
-    }
+    // 盾碎了：右手的兵器照拿，只是从此只能靠闪避（weapon-state 的 shieldHp = 0 就是「碎了」）
     trySkillsAtTiming('Blocked', {
       self: defender,
       attacker,
@@ -325,7 +323,7 @@ function computeDamage(
   const con = propAt(attacker, 0)
   const wis = propAt(attacker, 3)
   const ba = attackOf(attacker)
-  const armourDiff = attacker.weapon.toughness - defender.weapon.toughness
+  const armourDiff = attacker.weapon.toughness - guardToughness(defender)
   const weaponPart = attacker.weapon.damage * (1 + armourDiff * 0.01)
 
   const randomPart = rng.range(-con + wis * 0.1, con + wis * 0.4)
@@ -393,24 +391,14 @@ function autoSwitchToFallback(f: FighterBattleState, events: BattleEvent[]): voi
     f.weapon = f.secondWeapon
     f.secondWeapon = tmp
   } else {
-    const bare = WEAPONS[0]
-    const bareState: WeaponState = {
-      proficiency: bare.proficiency,
-      name: bare.name,
-      type: bare.type,
-      rear: bare.rear,
-      far: bare.far,
-      toughness: bare.toughness,
-      damage: bare.damage,
-    }
-    f.weapon = bareState
+    f.weapon = weaponState(0)
   }
   events.push({
     type: 'weapon-switch',
     fighterId: f.id,
     toWeapon: f.weapon.name,
     ammo: f.weapon.ammo,
-    shieldHp: f.weapon.hp,
+    shieldHp: raisedShieldHp(f),
   })
 }
 

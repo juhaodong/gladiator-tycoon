@@ -209,11 +209,19 @@ export function CodexPage() {
       const school = tk(`codex.weapon.schools.${w.type}.name`)
       const desc = tk(`codex.weapon.schools.${w.type}.desc`)
       const wname = i18n.weapon(w.name)
-      const stats: [string, string | number][] = [
-        [t('codex.weapon.range'), t('codex.weapon.rangeValue', { a: w.rear, b: w.far })],
-        [t('codex.weapon.damage'), w.damage],
-        [t('codex.weapon.toughness'), w.toughness],
-      ]
+      // 盾是副手：不拿来砍人，只列韧性和耐久（出手用右手那件兵器的数值）
+      const stats: [string, string | number][] =
+        w.grip === 'off'
+          ? [
+              [t('codex.weapon.grip'), t('codex.weapon.gripValue.off')],
+              [t('codex.weapon.toughness'), w.toughness],
+            ]
+          : [
+              [t('codex.weapon.grip'), t(`codex.weapon.gripValue.${w.grip}`)],
+              [t('codex.weapon.range'), t('codex.weapon.rangeValue', { a: w.rear, b: w.far })],
+              [t('codex.weapon.damage'), w.damage],
+              [t('codex.weapon.toughness'), w.toughness],
+            ]
       if (w.count) stats.push([t('codex.weapon.ammo'), w.count])
       if (w.hp) stats.push([t('codex.weapon.shield'), w.hp])
       return {
@@ -240,10 +248,16 @@ export function CodexPage() {
     })
     weapons.push({
       id: 'weapon-rules',
-      hay: hay(t('codex.weapon.armour'), t('codex.weapon.falloff'), t('codex.weapon.toughness')),
+      hay: hay(
+        t('codex.weapon.hands'),
+        t('codex.weapon.armour'),
+        t('codex.weapon.falloff'),
+        t('codex.weapon.toughness'),
+      ),
       node: (
         <Card key="weapon-rules" tone="note">
-          <p className="text-[15px] leading-7 text-ink-900">{t('codex.weapon.armour')}</p>
+          <p className="text-[15px] leading-7 text-ink-900">{t('codex.weapon.hands')}</p>
+          <p className="mt-2 text-[15px] leading-7 text-ink-900">{t('codex.weapon.armour')}</p>
           <p className="mt-2 text-[15px] leading-7 text-ink-900">{t('codex.weapon.falloff')}</p>
         </Card>
       ),

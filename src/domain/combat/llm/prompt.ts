@@ -6,6 +6,7 @@ import { getCulture } from '../../../data/cultures'
 import { WEAPONS } from '../../../data/weapons'
 import type { Fighter } from '../../../models/Fighter'
 import { chebyshev } from '../grid'
+import { loadoutOf, shieldUp } from '../loadout'
 import type { BattleConfig, FighterBattleState, GameAction, TurnDecisionInput } from '../types'
 
 export interface AliasMap {
@@ -43,7 +44,9 @@ export function buildSystemPrompt(
   opts: SystemPromptOpts = {},
 ): string {
   const culture = getCulture(fighter.cultureName)
-  const w = WEAPONS[fighter.preferredWeapon]
+  const kit = loadoutOf(fighter.proficiencies, fighter.preferredWeapon)
+  const w = WEAPONS[kit.main]
+  const shield = kit.offhand !== undefined ? WEAPONS[kit.offhand] : undefined
   return `你正在扮演一名罗马时代的角斗士「${fighter.name}·${fighter.familyName}」，在 ${cfg.width}×${cfg.height} 方格竞技场中战斗。每 turn 由你决定下一步动作。
 
 【你的身份】
@@ -58,7 +61,11 @@ export function buildSystemPrompt(
 【你的属性】
 - 体${fighter.properties[0]} 敏${fighter.properties[1]} 魅${fighter.properties[2]} 智${fighter.properties[3]} 直${fighter.properties[4]} 意${fighter.properties[5]}
 - 已知技能：${fighter.skills.join('、')}
-- 偏好武器：${w.name}，射程 [${w.rear}, ${w.far}] 格，伤害 ${w.damage}，韧性 ${w.toughness}${w.count !== undefined ? `，初始弹药 ${w.count}` : ''}${w.hp !== undefined ? `，盾耐久 ${w.hp}` : ''}
+- 主武器：${w.name}（${w.grip === 'two' ? '双手' : '单手'}），射程 [${w.rear}, ${w.far}] 格，伤害 ${w.damage}，韧性 ${w.toughness}${w.count !== undefined ? `，初始弹药 ${w.count}` : ''}${
+    shield
+      ? `\n- 左臂：${shield.name}，耐久 ${shield.hp}，韧性 ${shield.toughness}。右手拿单手兵器时它替你挡刀；拿双手兵器时盾背在身后、不挡`
+      : ''
+  }
 
 【场地骨架】
 ${cfg.width}×${cfg.height} 网格。坐标 (0,0) 在左上。蓝方布在左侧、红方在右侧。同一格只能有一个斗士。
@@ -159,7 +166,16 @@ ${grid}
 你的状态：
 - HP ${Math.round(self.hp)}/${self.maxHp}，体力 ${Math.round(self.st)}/${self.maxSt}
 - 位置 (${self.pos[0]},${self.pos[1]})，combo ${self.combo}
-- 当前武器：${w.name}（射程 [${w.rear},${w.far}]，伤害 ${w.damage}${w.ammo !== undefined ? `，弹药 ${w.ammo}` : ''}${w.hp !== undefined ? `，盾耐久 ${w.hp}` : ''}）
+- 当前武器：${w.name}（${w.grip === 'two' ? '双手' : '单手'}，射程 [${w.rear},${w.far}]，伤害 ${w.damage}${w.ammo !== undefined ? `，弹药 ${w.ammo}` : ''}）
+- 盾：${
+    !self.offhand
+      ? '无'
+      : (self.offhand.hp ?? 0) <= 0
+        ? '已碎'
+        : shieldUp(self)
+          ? `举着，耐久 ${self.offhand.hp}`
+          : `背在身后（手里是双手兵器），耐久 ${self.offhand.hp}`
+  }
 - 副武器：${
     self.secondWeapon
       ? `${self.secondWeapon.name}（射程 [${self.secondWeapon.rear},${self.secondWeapon.far}]，伤害 ${self.secondWeapon.damage}${self.secondWeapon.ammo !== undefined ? `，弹药 ${self.secondWeapon.ammo}` : ''}）— 可 switch_weapon 切换（消耗 5 体力且该 turn 不能再做其他动作）`

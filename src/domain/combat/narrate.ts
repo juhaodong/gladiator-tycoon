@@ -343,6 +343,12 @@ export function narrateBattle(
             .filter(Boolean)
             .join(L.statSep),
         })
+        if (e.shieldHp === 0)
+          push({
+            kind: 'prose',
+            text: fill(L.shieldBroken, { name: nameOf(e.fighterId) }),
+            tone: 'blood',
+          })
         break
 
       case 'death': {

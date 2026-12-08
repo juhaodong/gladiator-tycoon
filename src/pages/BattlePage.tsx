@@ -12,6 +12,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { REACTION_STYLES, getTicketPrice, moodBand } from '../data/audience'
 import { WEAPONS } from '../data/weapons'
 import { deriveVitals } from '../domain/combat'
+import { loadoutOf, lookOf } from '../domain/combat/loadout'
 import { insideArena } from '../domain/combat/shape'
 import { BattleArena } from '../components/BattleArena'
 import { BattleEndModal } from '../components/BattleEndModal'
@@ -251,7 +252,7 @@ export function BattlePage() {
   const fighters3d = session.fighters.map((f) => ({
     id: f.id,
     side: f.side,
-    weapon: WEAPONS.find((w) => w.name === f.weaponName)?.type ?? ('BareHand' as const),
+    weapon: lookOf(f.weaponName, f.mainWeaponShieldHp),
     name: i18n.givenName(f.name),
     maxHp: f.maxHp,
   }))
@@ -629,7 +630,7 @@ function Strip({
   // 六维的增减来自身上挂着的 modifier
   const delta = f.modifiers.reduce((sum, m) => sum + (m.props ?? 0), 0)
   const teamHex = f.side === 'blue' ? '#2F6BFF' : '#E8343A'
-  const weapon = WEAPONS.find((w) => w.name === f.weaponName)?.type ?? 'BareHand'
+  const weapon = lookOf(f.weaponName, f.mainWeaponShieldHp)
   return (
     <button
       onClick={onClick}
@@ -828,6 +829,7 @@ function toSimpleFighter(f: FighterMark) {
 function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
   // battle-begin 到达之前的占位。公式与武器都从 domain 拿 —— 别在这儿抄。
   const { maxHp, maxSt } = deriveVitals(f)
+  const kit = loadoutOf(f.proficiencies, f.preferredWeapon)
   return {
     id: f.id,
     name: f.name,
@@ -842,9 +844,13 @@ function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
     st: maxSt,
     maxSt,
     combo: 0,
-    // 引擎装备的就是 preferredWeapon（engine.ts initFighterState）。
-    // 这里必须一致，否则沙场上会先画错兵器的小人。
-    weaponName: WEAPONS[f.preferredWeapon].name,
+    // 和引擎上场时的装备一致（engine.ts initFighterState → loadout.ts），
+    // 否则沙场上会先画错兵器的小人。鱼盔斗士右手短剑、左臂举盾。
+    weaponName: WEAPONS[kit.main].name,
+    mainWeaponShieldHp:
+      kit.offhand !== undefined && WEAPONS[kit.main].grip !== 'two'
+        ? WEAPONS[kit.offhand].hp
+        : undefined,
     stun: false,
     skip: false,
     alive: true,
@@ -855,7 +861,9 @@ function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
     preferredWeapon: f.preferredWeapon,
     skills: f.skills,
     giftedSkills: [],
-    mainWeaponProf: f.proficiencies[f.preferredWeapon],
+    mainWeaponProf: f.proficiencies[kit.main],
+    secondWeaponName: kit.second !== undefined ? WEAPONS[kit.second].name : undefined,
+    secondWeaponProf: kit.second !== undefined ? f.proficiencies[kit.second] : undefined,
   }
 }
 

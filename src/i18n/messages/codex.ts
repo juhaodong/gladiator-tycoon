@@ -99,6 +99,10 @@ export const codex = defineMessages({
         ammo: '弹药',
         shield: '盾耐久',
         school: '流派',
+        grip: '握法',
+        gripValue: { one: '单手', two: '双手', off: '副手' },
+        hands:
+          '单手兵器（短剑、投枪、拳头）可以左臂配盾，双手兵器（双手剑、长枪、弓）不行。盾牌掌握最高的是鱼盔斗士：短剑 + 大盾。盾牌掌握排第二的人也带盾 —— 主兵器是单手的就一开场举着；是双手的就背在身后，换到腰间的短剑时再举起来。',
         armour: '韧性差会改伤害：每比对手的兵器高 1 点，伤害 +1%；低 1 点则 −1%。',
         falloff: '射程超过 3 格的武器，每隔 5 格伤害 ×0.95。',
         schools: {
@@ -106,11 +110,14 @@ export const codex = defineMessages({
             name: '拳斗士',
             desc: '两只头那么大的拳套。只能打贴身的人，但不怕被缴械。',
           },
-          Single: { name: '色雷斯斗士', desc: '弯刃短剑，近战里最均衡的选择。' },
+          Single: {
+            name: '色雷斯斗士',
+            desc: '弯刃短剑，近战里最均衡的选择。单手兵器，盾牌掌握够好的人左臂还能再配一面盾。',
+          },
           Double: { name: '蛮族勇士', desc: '比人还宽的大剑，能隔一格砍到人，韧性高。' },
           Shield: {
             name: '鱼盔斗士',
-            desc: '半人高的大盾：挨打时先比一次命中，挡住就由盾吃下伤害，盾碎了才靠闪避。腰间另有副武器。',
+            desc: '左臂半人高的大盾、右手短剑，两样同时在手：出手用短剑的数值，挨打时先比一次命中，挡住就由盾吃下伤害。盾碎了短剑照拿，只能靠闪避。换成双手兵器时盾背到身后，不挡。',
           },
           Long: { name: '重装枪斗士', desc: '超长的枪，1 到 3 格都能刺到，韧性最高之一。' },
           Spire: {
@@ -285,6 +292,10 @@ export const codex = defineMessages({
         ammo: 'Ammo',
         shield: 'Shield HP',
         school: 'School',
+        grip: 'Grip',
+        gripValue: { one: 'One-handed', two: 'Two-handed', off: 'Off-hand' },
+        hands:
+          'One-handed weapons (short sword, javelin, fists) can take a shield on the left arm; two-handed ones (greatsword, spear, bow) cannot. A fighter whose best skill is the shield is a murmillo: short sword + scutum. If the shield is their second-best skill they carry one too — raised from the start with a one-handed main weapon, or slung on the back behind a two-handed one and raised once they switch to the short sword at their belt.',
         armour:
           'Toughness difference changes damage: each point above the opponent’s weapon adds 1%, each point below takes 1% off.',
         falloff:
@@ -296,7 +307,7 @@ export const codex = defineMessages({
           },
           Single: {
             name: 'Thraex',
-            desc: 'A curved short sword — the most balanced melee choice.',
+            desc: 'A curved short sword — the most balanced melee choice. One-handed, so a fighter good enough with a shield carries one on the other arm.',
           },
           Double: {
             name: 'Barbarian',
@@ -304,7 +315,7 @@ export const codex = defineMessages({
           },
           Shield: {
             name: 'Murmillo',
-            desc: 'A half-height scutum: incoming blows roll to hit a second time, and a block puts the damage on the shield. Only a broken shield leaves dodging. Carries a sidearm.',
+            desc: 'A half-height scutum on the left arm and a short sword in the right, both at once: attacks use the sword’s numbers; incoming blows roll to hit a second time and a block puts the damage on the shield. A broken shield leaves the sword and only dodging. With a two-handed weapon the shield is slung on the back and blocks nothing.',
           },
           Long: {
             name: 'Hoplomachus',
@@ -481,6 +492,10 @@ export const codex = defineMessages({
         ammo: 'Munition',
         shield: 'Schild-LP',
         school: 'Schule',
+        grip: 'Griff',
+        gripValue: { one: 'Einhändig', two: 'Zweihändig', off: 'Nebenhand' },
+        hands:
+          'Einhandwaffen (Kurzschwert, Wurfspeer, Fäuste) lassen den linken Arm für einen Schild frei, Zweihandwaffen (Bidenhänder, Speer, Bogen) nicht. Wer den Schild am besten beherrscht, ist Murmillo: Kurzschwert + Scutum. Ist der Schild die zweitbeste Fertigkeit, trägt man ihn ebenfalls – mit einer Einhandwaffe von Anfang an erhoben, hinter einer Zweihandwaffe auf dem Rücken, bis man zum Kurzschwert am Gürtel wechselt.',
         armour:
           'Der Härteunterschied ändert den Schaden: Jeder Punkt über der gegnerischen Waffe gibt +1 %, jeder darunter −1 %.',
         falloff:
@@ -492,7 +507,7 @@ export const codex = defineMessages({
           },
           Single: {
             name: 'Thraex',
-            desc: 'Ein gebogenes Kurzschwert – die ausgewogenste Nahkampfwahl.',
+            desc: 'Ein gebogenes Kurzschwert – die ausgewogenste Nahkampfwahl. Einhändig, wer gut genug mit dem Schild ist, trägt am anderen Arm noch einen.',
           },
           Double: {
             name: 'Barbar',
@@ -500,7 +515,7 @@ export const codex = defineMessages({
           },
           Shield: {
             name: 'Murmillo',
-            desc: 'Ein mannshoher Schild: Eingehende Hiebe würfeln ein zweites Mal auf Treffer, ein Block geht auf den Schild. Erst ein zerbrochener Schild lässt nur noch Ausweichen. Trägt eine Zweitwaffe.',
+            desc: 'Links ein mannshoher Schild, rechts ein Kurzschwert, beides zugleich: Angriffe nutzen die Werte des Schwerts, eingehende Hiebe würfeln ein zweites Mal auf Treffer, ein Block geht auf den Schild. Ist er zerbrochen, bleibt das Schwert und nur noch Ausweichen. Mit einer Zweihandwaffe hängt der Schild auf dem Rücken und blockt nichts.',
           },
           Long: {
             name: 'Hoplomachus',

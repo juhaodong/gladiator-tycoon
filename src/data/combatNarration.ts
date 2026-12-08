@@ -225,6 +225,8 @@ export const ZH_NARRATION_LINES = {
   staminaStat: '体力 {cur} / {max}',
   ammoStat: '余矢 {n}',
   shieldStat: '盾余 {n}',
+  /** 盾耐久打到 0：右手的兵器照拿，从此只能靠闪避 */
+  shieldBroken: '{name} 的盾碎了，往后只能靠闪避',
   statSep: ' · ',
   draw: '鸣金，和局',
   blueWins: '蓝方得胜',
