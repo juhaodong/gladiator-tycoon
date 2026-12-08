@@ -128,6 +128,11 @@ export const ludus = defineMessages({
     ludus: {
       unbuilt: '未建',
       artFailed: '院子的图没读到 —— 检查 public/art/',
+      build: '建造 · {cost} 金',
+      upgrade: '升到 L{level} · {cost} 金',
+      maxed: '已满级',
+      loading: '院子正在点灯…',
+      hint: '点房子建造或升级 · 拖动可转视角',
     },
   },
   en: {
@@ -251,6 +256,11 @@ export const ludus = defineMessages({
     ludus: {
       unbuilt: 'Unbuilt',
       artFailed: 'Could not load the yard artwork — check public/art/',
+      build: 'Build · {cost} g',
+      upgrade: 'To L{level} · {cost} g',
+      maxed: 'Max level',
+      loading: 'Lighting the torches…',
+      hint: 'Click a building to build or upgrade · drag to turn the view',
     },
   },
   de: {
@@ -374,6 +384,11 @@ export const ludus = defineMessages({
     ludus: {
       unbuilt: 'Unbebaut',
       artFailed: 'Die Hofgrafik konnte nicht geladen werden – public/art/ prüfen',
+      build: 'Bauen · {cost} G',
+      upgrade: 'Auf St. {level} · {cost} G',
+      maxed: 'Höchststufe',
+      loading: 'Die Fackeln werden entzündet…',
+      hint: 'Gebäude anklicken zum Bauen oder Ausbauen · ziehen dreht die Ansicht',
     },
   },
 })

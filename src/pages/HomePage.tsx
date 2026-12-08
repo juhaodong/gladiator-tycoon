@@ -135,6 +135,12 @@ export function HomePage() {
     [save],
   )
   const injured = useMemo(() => save?.fighters.filter((f) => f.status === 'injured') ?? [], [save])
+  // 今天在院子里的人：3D 训练所里走动、练剑（出征的、养伤的不在）
+  const homeFighters = useMemo(() => {
+    if (!save) return []
+    const out = awayFighterIds(save.expeditions)
+    return alive.filter((f) => f.status !== 'injured' && !out.has(f.id))
+  }, [save, alive])
   const stock = useMemo(
     () => (save ? marketStock(save.ownerId, save.manager.dayIndex) : []),
     [save],
@@ -164,7 +170,11 @@ export function HomePage() {
           status = t('home.plot.roster', { n: alive.length })
         }
         const name = ludusText(locale, 'facility', key, FACILITIES[key].name)
-        return { key, name, level, status, alert, ...POS[key] }
+        const tier = level < 3 ? FACILITIES[key].tiers[level as 0 | 1 | 2] : undefined
+        const next = tier
+          ? { cost: tier.cost, affordable: save.manager.gold >= tier.cost }
+          : undefined
+        return { key, name, level, status, alert, next, ...POS[key] }
       },
     )
   }, [save, injured.length, alive.length, t, locale])
@@ -265,10 +275,15 @@ export function HomePage() {
     >
       {view === 'ludus' ? (
         <>
-          <LudusPlan facilities={save.facilities} plots={plots} onPick={setOpenFacility} />
+          <LudusPlan
+            facilities={save.facilities}
+            plots={plots}
+            onPick={setOpenFacility}
+            fighters={homeFighters}
+          />
           <button
             onClick={() => setView('hall')}
-            className="cut absolute left-5 top-[100px] z-20 bg-night-900/90 max-md:top-[176px] px-5 py-2 text-sm font-black text-white shadow-[inset_0_0_0_1px_rgba(91,140,255,.6)] transition hover:bg-cobalt-500"
+            className="cut absolute left-5 top-[100px] z-20 bg-night-900/90 max-md:top-[236px] px-5 py-2 text-sm font-black text-white shadow-[inset_0_0_0_1px_rgba(91,140,255,.6)] transition hover:bg-cobalt-500"
           >
             ‹ {t('home.backHall')}
           </button>
