@@ -23,3 +23,8 @@ export const useUIStore = create<UIState>((set) => ({
     })
   },
 }))
+
+// ?offline 沙盒：截图脚本要直接跳页
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  ;(window as unknown as { __uiStore?: typeof useUIStore }).__uiStore = useUIStore
+}

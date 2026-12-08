@@ -1,13 +1,18 @@
-// 主界面 = 一块游戏画面，不是一份会滚动的文档。
+// 主界面 = 一块游戏画面，不是一份会滚动的文档。JRPG 大厅的排法：
 //
-//   中间   角斗士学校的俯视平面图，点房子开对话框
-//   四边   经理徽记、资源、招募/名册/日历、床位、收工
-//   下沿   今日赛程的名帖
-//   细节   全部折进对话框
+//   背景   竞技场全景（3D 截图），压一层夜幕蓝
+//   左     当家斗士的名号与属性；中间是他的大立绘
+//   右     菜单：市场 / 名册 / 训练所 / 庄园 / 远征 / 赛历
+//   顶     经理徽记、日子、资源
+//   下沿   今日赛程的名帖 + 收工
+//   训练所 切到角斗士学校的俯视平面图，点房子开对话框（以前它就是主界面）
 //
 // 页面本身不滚动 —— 滚动只发生在对话框与赛程抽屉内部。
 
 import { useMemo, useState } from 'react'
+
+import { HallHero } from '../components/HallHero'
+import { MenuTile } from '../components/ui/MenuTile'
 
 import { BankruptScreen } from '../components/BankruptScreen'
 import { Button } from '../components/Button'
@@ -102,6 +107,8 @@ export function HomePage() {
   const [showLedger, setShowLedger] = useState(false)
   const [showEstate, setShowEstate] = useState(false)
   const [showExpedition, setShowExpedition] = useState(false)
+  /** 大厅 / 训练所平面图 */
+  const [view, setView] = useState<'hall' | 'ludus'>('hall')
 
   const alive = useMemo(
     () => save?.fighters.filter((f) => f.status !== 'dead' && f.status !== 'retired') ?? [],
@@ -172,6 +179,17 @@ export function HomePage() {
       !b || RARE_ORDER.indexOf(s.fighter.rare) > RARE_ORDER.indexOf(b.fighter.rare) ? s : b,
     undefined,
   )
+  // 当家斗士：在家的人里稀有度最高、同档看属性总和
+  const lead = alive
+    .filter((f) => !away.has(f.id))
+    .reduce<(typeof alive)[number] | undefined>((b, f) => {
+      if (!b) return f
+      const d = RARE_ORDER.indexOf(f.rare) - RARE_ORDER.indexOf(b.rare)
+      if (d !== 0) return d > 0 ? f : b
+      const sum = (x: typeof f) => x.properties.reduce((a, v) => a + v, 0)
+      return sum(f) > sum(b) ? f : b
+    }, undefined)
+  const plotsToBuild = plots.filter((p) => p.level === 0).length
   const marketHint = best
     ? t('home.marketBest', { rare: i18n.rare(best.fighter.rare), price: best.price })
     : t('home.marketEmpty')
@@ -199,141 +217,214 @@ export function HomePage() {
   }
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden">
-      <LudusPlan facilities={save.facilities} plots={plots} onPick={setOpenFacility} />
+    // 手机竖屏（< md）：大厅改成一列往下滚，桌面那些绝对定位的块各自 max-md: 回到文档流里按 order 排
+    <div
+      className={`relative h-screen w-screen overflow-hidden ${
+        view === 'hall'
+          ? 'max-md:flex max-md:h-auto max-md:min-h-screen max-md:flex-col max-md:overflow-x-hidden max-md:pb-8'
+          : ''
+      }`}
+    >
+      {view === 'ludus' ? (
+        <>
+          <LudusPlan facilities={save.facilities} plots={plots} onPick={setOpenFacility} />
+          <button
+            onClick={() => setView('hall')}
+            className="cut absolute left-5 top-[100px] z-20 bg-night-900/90 max-md:top-[176px] px-5 py-2 text-sm font-black text-white shadow-[inset_0_0_0_1px_rgba(91,140,255,.6)] transition hover:bg-cobalt-500"
+          >
+            ‹ {t('home.backHall')}
+          </button>
+        </>
+      ) : (
+        <>
+          {/* 竞技场全景当底，左右两边和下沿压暗，人和菜单才立得住 */}
+          <div
+            className="absolute inset-0 bg-cover bg-center max-md:fixed"
+            style={{ backgroundImage: `url(${import.meta.env.BASE_URL}ui/arena-backdrop.webp)` }}
+          />
+          <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(5,10,30,.94)_0%,rgba(5,10,30,.6)_30%,rgba(5,10,30,.15)_52%,rgba(5,10,30,.62)_74%,rgba(5,10,30,.95)_100%),linear-gradient(0deg,rgba(5,10,30,.96)_0%,rgba(5,10,30,0)_40%),linear-gradient(180deg,rgba(5,10,30,.85)_0%,rgba(5,10,30,0)_18%)]" />
+          <div className="pointer-events-none absolute inset-0 bg-[repeating-linear-gradient(-60deg,transparent_0_34px,rgba(255,255,255,.025)_34px_36px)]" />
+          <HallHero
+            fighter={lead}
+            onOpen={(f) => navigate('fighter-detail', { fighterId: f.id })}
+            onMarket={() => navigate('recruit')}
+          />
+        </>
+      )}
 
-      {/* ── 左上：经理徽记 ─────────────────────────── */}
-      <button
-        onClick={() => navigate('collection')}
-        className="absolute left-5 top-5 z-20 flex items-center gap-3 rounded-sm border border-bronze-600/40 bg-sand-950/85 px-4 py-2.5 text-left backdrop-blur-sm transition hover:border-bronze-400"
-      >
-        <span className="grid h-10 w-10 place-items-center rounded-full bg-gradient-to-br from-bronze-400 to-bronze-600 font-serif text-lg text-sand-950 shadow-[inset_0_-2px_4px_rgba(0,0,0,.45)]">
-          {t('home.badge')}
-        </span>
-        <span>
-          <span className="block font-serif text-base text-parchment-100">{manager.name}</span>
-          <span className="block text-[11px] text-ink-300">
-            {t('home.statusLine', {
-              title: statusTitle(
-                locale,
-                manager.socialStatus,
-                socialStatusTitle(manager.socialStatus),
-              ),
-              n: manager.socialStatus,
-            })}
-          </span>
-        </span>
-      </button>
+      {/* 顶上一条深色带，徽记、日子、资源都压在它上面 */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[84px] bg-gradient-to-b from-night-950/95 to-night-950/0" />
 
-      {/* 语言切换：挂在经理徽记下面 */}
-      <LanguageSwitcher className="absolute left-5 top-[90px] z-20 bg-sand-950/85" />
-
-      {/* ── 右上：资源 ─────────────────────────────── */}
-      <StatusBar
-        gold={manager.gold}
-        prestige={manager.prestige}
-        influence={manager.influence}
-        lifestock={manager.lifestock}
-        toNextStatus={toNext}
-        email={user?.email ?? undefined}
-        onSignOut={() => void signOut()}
-        onOpenLedger={() => setShowLedger(true)}
-      />
-
-      {/* ── 顶中：日子，同时就是日历入口 ───────────── */}
-      <CalendarStamp
-        seasonDay={seasonDay(manager.dayIndex)}
-        season={seasonOf(manager.dayIndex)}
-        seasonDays={SEASON_DAYS}
-        onOpen={() => navigate('calendar')}
-      />
-
-      {/* ── 左中：去处 ─────────────────────────────── */}
-      <div className="absolute left-5 top-1/2 z-20 -translate-y-1/2 space-y-2">
-        <Stud
-          onClick={() => navigate('recruit')}
-          label={t('home.market')}
-          hint={beds.full ? t('home.noBeds') : marketHint}
-          warn={beds.full}
-        />
-        <Stud
+      {/* 顶栏：桌面上各块各自绝对定位（contents 不占位）；手机上排成一行 + 一排资源 */}
+      <div className="contents max-md:relative max-md:z-20 max-md:order-1 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:px-3 max-md:pt-3">
+        {/* ── 左上：经理徽记 ─────────────────────────── */}
+        <button
           onClick={() => navigate('collection')}
-          label={t('home.roster')}
-          hint={`${t('home.rosterCount', { n: alive.length })}${
-            injured.length ? t('home.rosterInjured', { n: injured.length }) : ''
-          }${listedCount ? t('home.rosterListed', { n: listedCount }) : ''}${
-            awayCount ? t('home.rosterAway', { n: awayCount }) : ''
-          }`}
+          className="group absolute left-5 top-4 z-20 flex items-center gap-3 text-left max-md:static max-md:gap-2"
+        >
+          <span className="cut grid h-12 w-14 place-items-center bg-gradient-to-br from-gold-400 to-gold-600 text-xl font-black text-[#201300] [--cut:12px] transition group-hover:brightness-110">
+            {t('home.badge')}
+          </span>
+          <span>
+            <span className="block text-lg font-black text-white">{manager.name}</span>
+            <span className="block text-[11px] text-ink-500">
+              {t('home.statusLine', {
+                title: statusTitle(
+                  locale,
+                  manager.socialStatus,
+                  socialStatusTitle(manager.socialStatus),
+                ),
+                n: manager.socialStatus,
+              })}
+            </span>
+          </span>
+        </button>
+
+        {/* 语言切换：挂在经理徽记下面 */}
+        <LanguageSwitcher className="absolute left-[260px] top-[26px] z-20 bg-night-900/80 max-md:static max-md:order-last" />
+
+        {/* ── 右上：资源 ─────────────────────────────── */}
+        <StatusBar
+          gold={manager.gold}
+          prestige={manager.prestige}
+          influence={manager.influence}
+          lifestock={manager.lifestock}
+          toNextStatus={toNext}
+          email={user?.email ?? undefined}
+          onSignOut={() => void signOut()}
+          onOpenLedger={() => setShowLedger(true)}
         />
-        <Stud
-          onClick={() => setShowEstate(true)}
-          label={t('home.estate')}
-          hint={
-            estate.lifestock > 0
-              ? t('home.estateYield', { n: estate.lifestock })
-              : t('home.estateNone')
-          }
-          warn={estate.lifestock === 0}
-        />
-        <Stud
-          onClick={() => setShowExpedition(true)}
-          label={t('home.expedition')}
-          hint={
-            outCount > 0
-              ? `${t('home.expeditionOut', { n: outCount })}${
-                  nextReturn !== null ? t('home.expeditionBack', { n: nextReturn }) : ''
-                }`
-              : t('home.expeditionIdle')
-          }
+
+        {/* ── 顶中：日子，同时就是日历入口 ───────────── */}
+        <CalendarStamp
+          seasonDay={seasonDay(manager.dayIndex)}
+          season={seasonOf(manager.dayIndex)}
+          seasonDays={SEASON_DAYS}
+          onOpen={() => navigate('calendar')}
         />
       </div>
+
+      {/* ── 右侧：菜单（训练所平面图里收起，免得盖住房子） ── */}
+      {view === 'hall' && (
+        <nav className="absolute right-8 top-[96px] z-20 flex w-[min(25vw,340px)] flex-col gap-2 max-md:relative max-md:right-auto max-md:top-auto max-md:order-4 max-md:mx-3 max-md:mt-5 max-md:grid max-md:w-auto max-md:grid-cols-2">
+          <MenuTile
+            featured
+            onClick={() => navigate('recruit')}
+            kicker={t('home.kicker.market')}
+            label={t('home.market')}
+            hint={beds.full ? t('home.noBeds') : marketHint}
+            warn={beds.full}
+          />
+          <MenuTile
+            onClick={() => navigate('collection')}
+            kicker={t('home.kicker.roster')}
+            label={t('home.roster')}
+            hint={`${t('home.rosterCount', { n: alive.length })} · ${beds.used} / ${beds.beds}${
+              injured.length ? t('home.rosterInjured', { n: injured.length }) : ''
+            }${listedCount ? t('home.rosterListed', { n: listedCount }) : ''}${
+              awayCount ? t('home.rosterAway', { n: awayCount }) : ''
+            }`}
+          />
+          <MenuTile
+            onClick={() => setView('ludus')}
+            kicker={t('home.kicker.ludus')}
+            label={t('home.ludus')}
+            hint={
+              plotsToBuild > 0
+                ? t('home.ludusHint', { n: plotsToBuild })
+                : t('home.ludusBuilt', { n: plots.length })
+            }
+          />
+          <MenuTile
+            onClick={() => setShowEstate(true)}
+            kicker={t('home.kicker.estate')}
+            label={t('home.estate')}
+            hint={
+              estate.lifestock > 0
+                ? t('home.estateYield', { n: estate.lifestock })
+                : t('home.estateNone')
+            }
+            warn={estate.lifestock === 0}
+          />
+          <MenuTile
+            onClick={() => setShowExpedition(true)}
+            kicker={t('home.kicker.expedition')}
+            label={t('home.expedition')}
+            hint={
+              outCount > 0
+                ? `${t('home.expeditionOut', { n: outCount })}${
+                    nextReturn !== null ? t('home.expeditionBack', { n: nextReturn }) : ''
+                  }`
+                : t('home.expeditionIdle')
+            }
+          />
+          <MenuTile
+            onClick={() => navigate('calendar')}
+            kicker={t('home.kicker.calendar')}
+            label={t('home.calendar')}
+            hint={t('home.calendarHint', {
+              day: seasonDay(manager.dayIndex),
+              days: SEASON_DAYS,
+            })}
+          />
+        </nav>
+      )}
 
       {/* ── 右中：床位 ─────────────────────────────── */}
-      <div className="absolute right-5 top-1/2 z-20 -translate-y-1/2 rounded-sm border border-bronze-600/30 bg-sand-950/85 px-4 py-3 text-right backdrop-blur-sm">
-        <div className="text-[10px] tracking-[0.2em] text-parchment-200/80">
-          {t('home.barracks')}
+      {view === 'ludus' && (
+        <div className="tablet absolute right-5 top-1/2 z-20 -translate-y-1/2 px-4 py-3 text-right max-md:bottom-4 max-md:right-3 max-md:top-auto max-md:translate-y-0">
+          <div className="text-[10px] tracking-[0.2em] text-parchment-200/80">
+            {t('home.barracks')}
+          </div>
+          <div className="mt-1 flex justify-end gap-0.5">
+            {Array.from({ length: Math.max(beds.beds, beds.used) }, (_, i) => (
+              <span
+                key={i}
+                className={`h-3 w-2 rounded-[1px] ${
+                  i >= beds.beds
+                    ? 'bg-blood-600'
+                    : i < beds.used
+                      ? 'bg-bronze-600'
+                      : 'border border-bronze-600/40'
+                }`}
+              />
+            ))}
+          </div>
+          <div className="mt-1 font-serif text-sm tabular-nums text-parchment-100">
+            {beds.used} / {beds.beds}
+          </div>
+          {beds.over && <div className="text-[10px] text-blood-400">{t('home.overfull')}</div>}
+          {beds.nextTier && (
+            <button
+              onClick={() => void expandBarracks()}
+              disabled={manager.gold < beds.nextTier.cost}
+              className="mt-1 text-[10px] text-bronze-400 underline decoration-dotted hover:text-bronze-300 disabled:text-ink-300 disabled:no-underline"
+            >
+              {t('home.expand', { cost: beds.nextTier.cost })}
+            </button>
+          )}
         </div>
-        <div className="mt-1 flex justify-end gap-0.5">
-          {Array.from({ length: Math.max(beds.beds, beds.used) }, (_, i) => (
-            <span
-              key={i}
-              className={`h-3 w-2 rounded-[1px] ${
-                i >= beds.beds
-                  ? 'bg-blood-600'
-                  : i < beds.used
-                    ? 'bg-bronze-600'
-                    : 'border border-bronze-600/40'
-              }`}
-            />
-          ))}
-        </div>
-        <div className="mt-1 font-serif text-sm tabular-nums text-parchment-100">
-          {beds.used} / {beds.beds}
-        </div>
-        {beds.over && <div className="text-[10px] text-blood-400">{t('home.overfull')}</div>}
-        {beds.nextTier && (
-          <button
-            onClick={() => void expandBarracks()}
-            disabled={manager.gold < beds.nextTier.cost}
-            className="mt-1 text-[10px] text-bronze-400 underline decoration-dotted hover:text-bronze-300 disabled:text-ink-300 disabled:no-underline"
-          >
-            {t('home.expand', { cost: beds.nextTier.cost })}
-          </button>
-        )}
-      </div>
+      )}
 
       {/* ── 右下：收工 ─────────────────────────────── */}
-      <div className="absolute bottom-6 right-6 z-30 text-center">
+      <div
+        className={`absolute bottom-5 right-8 z-30 text-center max-md:relative max-md:bottom-auto max-md:right-auto max-md:order-6 max-md:mx-3 max-md:mt-5 ${
+          view === 'ludus' ? 'max-md:hidden' : ''
+        }`}
+      >
         <button
           onClick={() => void advanceDay()}
           disabled={advancingDay}
-          className={`grid h-20 w-20 place-items-center rounded-full border-2 border-parchment-50/20 bg-[radial-gradient(circle_at_35%_30%,#d8a457,#8a5a1f_62%,#5d3c13)] px-2 text-center font-serif leading-tight text-[#2a1c07] shadow-[0_0_28px_rgba(192,138,62,.35),inset_0_-5px_10px_rgba(0,0,0,.5)] transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50 ${
-            locale === 'zh' ? 'text-lg' : 'text-sm'
-          }`}
+          className="cut btn-cobalt flex h-[118px] w-[164px] max-md:h-20 max-md:w-full flex-col items-center justify-center shadow-[inset_0_-3px_0_var(--color-gold-400)] [--cut:18px] disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {advancingDay ? '…' : t('home.endDay')}
+          <span
+            className={`font-black tracking-[0.12em] ${locale === 'zh' ? 'text-4xl' : 'text-2xl'}`}
+          >
+            {advancingDay ? '…' : t('home.endDay')}
+          </span>
+          <span className="kicker mt-1 text-xs text-[#dce6ff]">END DAY</span>
         </button>
-        <div className="mt-1.5 text-[10px] text-ink-300">
+        <div className="mt-1.5 text-[11px] text-ink-500">
           {openMatches > 0 ? t('home.boutsLeft', { n: openMatches }) : t('home.boutsDone')}
         </div>
         {/* 调试用的钱袋只在本地开发时出现 ——
@@ -403,16 +494,23 @@ export function HomePage() {
       )}
 
       {/* ── 下沿：今日赛程 ─────────────────────────── */}
-      <div className="absolute bottom-0 left-0 right-36 z-20">
+      <div
+        className={`absolute bottom-0 left-0 right-[210px] z-20 max-md:relative max-md:bottom-auto max-md:right-auto max-md:order-5 max-md:mt-12 ${
+          view === 'ludus' ? 'max-md:hidden' : ''
+        }`}
+      >
         <button
           onClick={() => setShowSchedule((v) => !v)}
-          className="absolute -top-7 left-6 rounded-t-sm border border-b-0 border-bronze-600/40 bg-sand-950/90 px-3 py-1 font-serif text-xs text-bronze-400 backdrop-blur-sm"
+          className="absolute -top-8 left-14 flex items-baseline gap-3 max-md:left-3"
         >
-          {t('home.scheduleTab', { n: openMatches })} {showSchedule ? '▾' : '▴'}
+          <span className="kicker text-lg text-gold-400">{t('home.kicker.today')}</span>
+          <span className="text-sm font-bold text-ink-700">
+            {t('home.scheduleTab', { n: openMatches })} {showSchedule ? '▾' : '▴'}
+          </span>
         </button>
         {showSchedule && (
-          <div className="bg-gradient-to-t from-sand-950 via-sand-950/92 to-transparent px-6 pb-5 pt-8">
-            <div className="flex items-stretch gap-3 overflow-x-auto pb-1">
+          <div className="px-14 pb-5 pt-2 max-md:px-3 max-md:pb-0">
+            <div className="flex h-[176px] items-stretch gap-3 overflow-x-auto pb-1">
               {!guideOff && (
                 <GuideScroll
                   progress={guide}
@@ -428,18 +526,16 @@ export function HomePage() {
                   setHostingTier('daily')
                   setOpenMatch(hostedMatch('daily', manager.dayIndex))
                 }}
-                className="parchment flex w-52 shrink-0 flex-col justify-between rounded-sm px-4 py-3 text-left transition hover:-translate-y-0.5"
+                className="cut-card flex w-60 shrink-0 flex-col justify-between bg-gradient-to-br from-night-700/95 to-night-900/95 px-5 py-3 text-left shadow-[inset_0_2px_0_var(--color-gold-400)] transition [--cut:12px] hover:-translate-y-0.5"
               >
                 <div>
                   <div className="flex flex-wrap items-baseline gap-x-2">
-                    <h3 className="font-serif text-base tracking-wide text-ink-900">
+                    <h3 className="text-lg font-black tracking-wide text-gold-200">
                       {t('home.host.title')}
                     </h3>
                     <span className="text-xs text-ink-500">{t('home.host.tag')}</span>
                   </div>
-                  <p className="mt-1 font-serif text-[11px] leading-5 text-ink-700">
-                    {t('home.host.desc')}
-                  </p>
+                  <p className="mt-1 text-[11px] leading-5 text-ink-700">{t('home.host.desc')}</p>
                 </div>
                 <div className="mt-2 text-xs tabular-nums text-ink-500">
                   {t('home.host.footer', {
@@ -780,31 +876,5 @@ export function HomePage() {
         </div>
       )}
     </div>
-  )
-}
-
-function Stud({
-  label,
-  hint,
-  warn,
-  onClick,
-}: {
-  label: string
-  hint: string
-  warn?: boolean
-  onClick: () => void
-}) {
-  return (
-    <button
-      onClick={onClick}
-      title={hint}
-      className="block w-40 rounded-sm border border-bronze-600/35 bg-sand-950/85 px-3 py-2 text-left backdrop-blur-sm transition hover:border-bronze-400 hover:bg-bronze-600/15"
-    >
-      <span className="block font-serif text-sm text-parchment-100">{label}</span>
-      {/* 单行截断：英 / 德提示更长，换行会把这一列顶到下方的赛程开关上 */}
-      <span className={`block truncate text-[10px] ${warn ? 'text-blood-400' : 'text-ink-300'}`}>
-        {hint}
-      </span>
-    </button>
   )
 }

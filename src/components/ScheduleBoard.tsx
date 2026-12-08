@@ -1,8 +1,7 @@
 // 今日赛程。玩家每天打开游戏第一眼看的东西 —— docs/05 §4.1 把它叫「收件箱」。
 //
-// 每一场做成一张递到你手上的**名帖**：羊皮纸、火漆封、墨字。
-// 打过的盖一个血红的「已」章。docs/00 §美术与基调 把羊皮纸留给
-// 「被人书写的物件」—— 赛事邀约正是其一。
+// 每一场做成一张斜切角的名帖：菱形档次徽、金色奖金、朱红「应战」。
+// 打过的盖一个朱红的「已」章。
 
 import { awayFighterIds, checkEligibility, type ScheduledMatch } from '../domain/progression'
 import type { MatchTier } from '../data/tournaments'
@@ -12,11 +11,11 @@ import type { Save } from '../models/Save'
 
 /** 火漆封的颜色 —— 档次越高越像回事。 */
 const SEAL: Record<MatchTier, { wax: string; ring: string }> = {
-  daily: { wax: 'bg-ink-500', ring: 'ring-ink-500/30' },
+  daily: { wax: 'bg-[#3a4670]', ring: 'ring-ink-500/30' },
   weekly: { wax: 'bg-bronze-600', ring: 'ring-bronze-600/40' },
-  monthly: { wax: 'bg-bronze-400', ring: 'ring-bronze-400/50' },
+  monthly: { wax: 'bg-gold-600', ring: 'ring-bronze-400/50' },
   invitational: { wax: 'bg-blood-600', ring: 'ring-blood-600/50' },
-  finale: { wax: 'bg-blood-700', ring: 'ring-blood-700/60' },
+  finale: { wax: 'bg-gradient-to-br from-verm-500 to-gold-400', ring: 'ring-blood-700/60' },
 }
 
 interface Props {
@@ -39,7 +38,7 @@ export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
     <div
       className={
         compact
-          ? 'flex items-stretch gap-3 overflow-x-auto pb-1'
+          ? 'flex items-stretch gap-3 overflow-x-auto pb-1 max-md:shrink-0 max-md:overflow-visible'
           : 'grid grid-cols-1 gap-4 lg:grid-cols-2'
       }
     >
@@ -54,13 +53,13 @@ export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
         return (
           <article
             key={m.id}
-            className={`parchment relative overflow-hidden rounded-sm transition ${
-              compact ? 'flex w-64 shrink-0 flex-col px-4 py-3' : 'px-5 py-4'
+            className={`cut-card relative overflow-hidden bg-gradient-to-br from-night-700/95 to-night-900/95 shadow-[inset_0_2px_0_var(--color-cobalt-500),inset_0_-1px_0_rgba(245,184,46,.4)] transition [--cut:12px] ${
+              compact ? 'flex w-72 shrink-0 flex-col px-5 py-3' : 'px-6 py-4'
             } ${done ? 'saturate-[.55]' : el.ok ? 'hover:-translate-y-0.5' : ''}`}
           >
             {/* 打过的盖章 */}
             {done && (
-              <div className="stamp pointer-events-none absolute -right-1 top-8 px-3 py-1 font-serif text-2xl">
+              <div className="stamp pointer-events-none absolute -right-1 top-8 px-3 py-1 text-2xl font-black">
                 {t('schedule.done')}
               </div>
             )}
@@ -68,10 +67,9 @@ export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
             <div className={`flex items-start ${compact ? 'gap-2.5' : 'gap-4'}`}>
               {/* 火漆封 */}
               <div
-                className={`mt-0.5 flex shrink-0 items-center justify-center rounded-full font-serif text-parchment-50 ring-4 ${
-                  compact ? 'h-8 w-8 text-sm ring-2' : 'h-11 w-11 text-lg'
-                } ${seal.wax} ${seal.ring}`}
-                style={{ boxShadow: 'inset 0 -2px 4px rgba(0,0,0,.35)' }}
+                className={`mt-0.5 flex shrink-0 items-center justify-center font-black text-white [clip-path:polygon(50%_0,100%_50%,50%_100%,0_50%)] ${
+                  compact ? 'h-10 w-10 text-sm' : 'h-12 w-12 text-lg'
+                } ${seal.wax}`}
               >
                 {t(`schedule.seal.${m.tier}`)}
               </div>
@@ -79,8 +77,8 @@ export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
               <div className={`min-w-0 flex-1 ${done ? 'pr-24' : ''}`}>
                 <div className="flex items-baseline gap-2">
                   <h3
-                    className={`font-serif tracking-wide text-ink-900 ${
-                      compact ? 'min-w-0 truncate text-base' : big ? 'text-2xl' : 'text-xl'
+                    className={`font-black tracking-wide text-white ${
+                      compact ? 'min-w-0 truncate text-lg' : big ? 'text-2xl' : 'text-xl'
                     }`}
                   >
                     {arenaText(locale, 'tournament', m.tier, m.def.label)}
@@ -90,7 +88,7 @@ export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
                   </span>
                 </div>
                 {!compact && (
-                  <p className="mt-1 font-serif text-sm leading-6 text-ink-700">
+                  <p className="mt-1 text-sm leading-6 text-ink-700">
                     {arenaText(locale, 'tournament', m.tier, m.def.blurb, 'blurb')}
                   </p>
                 )}
@@ -101,11 +99,11 @@ export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
 
             <div className="mt-auto flex flex-wrap items-end justify-between gap-3">
               <div className="space-y-0.5">
-                <div
-                  className={`font-serif tabular-nums text-ink-900 ${compact ? 'text-base' : 'text-lg'}`}
-                >
+                <div className={`num text-gold-400 ${compact ? 'text-xl' : 'text-2xl'}`}>
                   {m.def.goldWinMin.toLocaleString()}–{m.def.goldWinMax.toLocaleString()}
-                  <span className="ml-1 text-sm text-ink-500">{t('common.gold')}</span>
+                  <span className="ml-1 text-sm not-italic font-normal font-sans text-ink-500">
+                    {t('common.gold')}
+                  </span>
                 </div>
                 <div className="text-xs tabular-nums text-ink-500">
                   {t('schedule.prestige', { n: m.def.prestigeWin })}
@@ -124,10 +122,10 @@ export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
                 <button
                   onClick={() => onEnter(m)}
                   disabled={!el.ok}
-                  className={`shrink-0 rounded-sm px-5 py-2 font-serif text-base tracking-widest transition ${
+                  className={`cut shrink-0 px-6 py-2 text-base font-black tracking-widest transition ${
                     el.ok
-                      ? 'bg-blood-700 text-parchment-50 shadow-md shadow-black/30 hover:bg-blood-600'
-                      : 'cursor-not-allowed border border-ink-900/20 text-ink-300'
+                      ? 'btn-verm'
+                      : 'cursor-not-allowed bg-night-950/60 text-ink-300 shadow-[inset_0_0_0_1px_rgba(147,163,207,.3)]'
                   }`}
                 >
                   {el.ok ? t('schedule.accept') : t('schedule.locked')}

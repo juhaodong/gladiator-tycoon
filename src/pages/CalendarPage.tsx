@@ -18,32 +18,33 @@ import { useI18n } from '../hooks/useI18n'
 import { eligibilityText, tierName } from '../i18n/glossary/arena'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
+import { PageHeader } from '../components/ui/PageHeader'
 
 /** 值得在格子里占一行的档次；小赛天天有，只报个数。 */
 const HEADLINE_TIERS: readonly MatchTier[] = ['weekly', 'monthly', 'invitational', 'finale']
 
-// 告示贴在羊皮纸上，所以配色是「墨 + 朱砂 + 赭石」，不是屏幕上的亮色。
+// 档次配色与主页名帖的菱形徽一致：周赛钴蓝、月度金、邀请赛朱红、终局朱红到金。
 const TIER_STYLE: Record<MatchTier, { dot: string; text: string; cell: string }> = {
   daily: { dot: 'bg-ink-500', text: 'text-ink-500', cell: '' },
   weekly: {
-    dot: 'bg-bronze-600',
-    text: 'text-bronze-600',
-    cell: 'border-bronze-600/45 bg-bronze-600/10',
+    dot: 'bg-cobalt-400',
+    text: 'text-cobalt-300',
+    cell: 'border-cobalt-500/60 bg-cobalt-500/15',
   },
   monthly: {
-    dot: 'bg-bronze-600',
-    text: 'text-bronze-600',
-    cell: 'border-bronze-600/70 bg-bronze-600/20',
+    dot: 'bg-gold-400',
+    text: 'text-gold-400',
+    cell: 'border-gold-400/70 bg-gold-400/12',
   },
   invitational: {
-    dot: 'bg-blood-600',
-    text: 'text-blood-700',
-    cell: 'border-blood-600/50 bg-blood-600/12',
+    dot: 'bg-verm-500',
+    text: 'text-verm-300',
+    cell: 'border-verm-500/60 bg-verm-500/12',
   },
   finale: {
-    dot: 'bg-blood-700',
-    text: 'text-blood-700',
-    cell: 'border-blood-700/80 bg-blood-600/20',
+    dot: 'bg-gradient-to-br from-verm-500 to-gold-400',
+    text: 'text-gold-200',
+    cell: 'border-gold-400/80 bg-gradient-to-br from-verm-500/25 to-gold-400/15',
   },
 }
 
@@ -91,29 +92,21 @@ export function CalendarPage() {
     .flatMap((c) => c.headline.map((m) => ({ ...c, match: m })))
 
   return (
-    <div className="mx-auto max-w-[100rem] space-y-6 px-8 py-8">
-      <header className="flex items-center justify-between">
-        <button
-          onClick={() => navigate('home')}
-          className="font-serif text-sm text-ink-300 hover:text-bronze-400"
-        >
-          {t('common.back')}
-        </button>
-        <div className="text-center">
-          <h1 className="font-serif text-4xl tracking-[0.15em] text-bronze-400">
-            {t('calendar.title')}
-          </h1>
-          <p className="mt-1 text-[11px] uppercase tracking-[0.4em] text-ink-300/70">
-            {t('calendar.subtitle', { season, day: sd, days: SEASON_DAYS })}
-          </p>
-        </div>
-        <Button variant="secondary" onClick={() => navigate('home')}>
-          {t('calendar.today')}
-        </Button>
-      </header>
+    <div className="mx-auto max-w-[100rem] space-y-6 px-10 py-6 max-md:space-y-4 max-md:px-3 max-md:py-4">
+      <PageHeader
+        kicker={t('kicker.calendar')}
+        title={t('calendar.title')}
+        sub={t('calendar.subtitle', { season, day: sd, days: SEASON_DAYS })}
+        onBack={() => navigate('home')}
+        right={
+          <Button variant="secondary" onClick={() => navigate('home')}>
+            {t('calendar.today')}
+          </Button>
+        }
+      />
 
       {/* 一整张贴出来的告示 */}
-      <div className="parchment rounded-sm px-6 py-5">
+      <div className="parchment cut-card px-6 py-5 [--cut:18px] max-md:px-2 max-md:py-3">
         {/* 图例 */}
         <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs">
           {HEADLINE_TIERS.map((tier) => (
@@ -134,7 +127,7 @@ export function CalendarPage() {
 
         {/* 月历网格 */}
         <div
-          className="grid gap-2"
+          className="grid gap-2 max-md:gap-1"
           style={{ gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))` }}
         >
           {cells.map((c) => {
@@ -145,17 +138,17 @@ export function CalendarPage() {
             return (
               <div
                 key={c.dayIndex}
-                className={`flex min-h-[9rem] flex-col rounded-sm border p-3 transition ${
+                className={`flex min-h-[9rem] flex-col border p-3 transition max-md:min-h-[4.25rem] max-md:p-1 ${
                   c.isToday
-                    ? 'border-blood-700 bg-blood-600/15 shadow-[inset_0_0_0_1px_rgba(110,20,20,.35)]'
+                    ? 'border-verm-500 bg-verm-500/15 shadow-[0_0_24px_-4px_rgba(232,52,58,.6)]'
                     : cellTint
                 } ${c.isPast ? 'opacity-40' : ''}`}
               >
                 <div className="flex items-baseline justify-between">
                   <span
-                    className={`font-serif text-3xl leading-none tabular-nums ${
+                    className={`num text-4xl leading-none max-md:text-xl ${
                       c.isToday
-                        ? 'text-blood-700'
+                        ? 'text-verm-300'
                         : c.headline.length
                           ? 'text-ink-900'
                           : 'text-ink-300'
@@ -164,13 +157,13 @@ export function CalendarPage() {
                     {c.seasonDay}
                   </span>
                   {c.isToday && (
-                    <span className="rounded-sm bg-blood-700 px-1.5 py-0.5 text-[10px] tracking-wider text-parchment-50">
+                    <span className="cut bg-verm-500 px-2 py-0.5 text-[10px] font-black tracking-wider text-white [--cut:4px] max-md:hidden">
                       {t('calendar.todayBadge')}
                     </span>
                   )}
                 </div>
 
-                <div className="mt-1.5 flex-1 space-y-1">
+                <div className="mt-1.5 flex-1 space-y-1 max-md:mt-1 max-md:flex max-md:flex-wrap max-md:gap-1 max-md:space-y-0">
                   {c.headline.map((m) => {
                     const g = gateOf(m, c.isToday)
                     const st = TIER_STYLE[m.tier]
@@ -189,14 +182,14 @@ export function CalendarPage() {
                             g.open ? st.dot : 'bg-ink-500/50'
                           }`}
                         />
-                        <span className="truncate">{tierName(locale, m.tier)}</span>
-                        {!g.open && <span className="shrink-0 opacity-60">🔒</span>}
+                        <span className="truncate max-md:hidden">{tierName(locale, m.tier)}</span>
+                        {!g.open && <span className="shrink-0 opacity-60 max-md:hidden">🔒</span>}
                       </div>
                     )
                   })}
                 </div>
 
-                <div className="mt-1 flex items-center justify-between text-[11px] text-ink-500">
+                <div className="mt-1 flex items-center justify-between text-[11px] text-ink-500 max-md:hidden">
                   <span>
                     {t('calendar.dailies', { tier: tierName(locale, 'daily'), n: c.dailies })}
                   </span>
@@ -218,7 +211,7 @@ export function CalendarPage() {
       {/* 备战清单 */}
       {upcomingHeadline.length > 0 && (
         <section>
-          <h2 className="mb-3 font-serif text-2xl tracking-wide text-bronze-400">
+          <h2 className="mb-3 text-2xl font-black tracking-wide text-white">
             {t('calendar.upcoming')}
           </h2>
           <div className="space-y-2">
@@ -229,7 +222,7 @@ export function CalendarPage() {
               return (
                 <div
                   key={m.id}
-                  className="tablet flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md px-5 py-3"
+                  className="cut tablet flex flex-wrap items-center gap-x-4 gap-y-1 px-7 py-3 [--cut:12px]"
                 >
                   <span className={`flex shrink-0 items-center gap-2 ${zh ? 'w-32' : 'w-56'}`}>
                     <span className={`inline-block h-2 w-2 rounded-full ${st.dot}`} />

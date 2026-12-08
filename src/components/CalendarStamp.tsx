@@ -22,41 +22,24 @@ export function CalendarStamp({ seasonDay, season, seasonDays, onOpen }: Props) 
     <button
       onClick={onOpen}
       title={t('stamp.title', { season, day: seasonDay, days: seasonDays })}
-      className="group absolute left-1/2 top-4 z-20 -translate-x-1/2 rounded-sm px-4 pb-1.5 pt-1 text-center transition hover:bg-sand-950/60"
+      className="group absolute left-1/2 top-3 z-20 -translate-x-1/2 px-4 pb-1.5 pt-1 text-center max-md:static max-md:ml-auto max-md:translate-x-0 max-md:p-0"
     >
-      <div className="flex items-center justify-center gap-2">
-        <span className="text-bronze-400/55 transition group-hover:text-bronze-400">
-          <FastiGlyph />
-        </span>
-        <span className="font-serif text-3xl tracking-wider text-bronze-400 drop-shadow-[0_2px_6px_rgba(0,0,0,.95)]">
-          {t('stamp.day', { n: seasonDay })}
+      <div className="flex items-baseline justify-center gap-2">
+        <span className="kicker text-xl text-gold-400">DAY</span>
+        <span className="num text-5xl max-md:text-3xl font-extrabold leading-none text-white drop-shadow-[0_0_18px_rgba(47,107,255,.85)] transition group-hover:text-gold-200">
+          {String(seasonDay).padStart(2, '0')}
         </span>
       </div>
-      <div className="text-[10px] uppercase tracking-[0.3em] text-ink-300/70">
+      <div className="mt-0.5 text-[11px] tracking-[0.2em] text-ink-500 max-md:hidden">
         {t('stamp.season', { season, days: seasonDays })}
       </div>
       {/* 赛季进度。终局赛在第 30 天，所以「还剩多少」是要一直看得见的。 */}
-      <div className="mx-auto mt-1 h-px w-28 bg-bronze-600/25">
-        <div className="h-px bg-bronze-400/70" style={{ width: `${pct}%` }} />
+      <div className="cut mx-auto mt-1 h-1.5 w-32 bg-night-700 [--cut:3px]">
+        <div
+          className="h-full bg-gradient-to-r from-cobalt-500 to-gold-400"
+          style={{ width: `${pct}%` }}
+        />
       </div>
     </button>
-  )
-}
-
-/** 罗马历板（fasti）：一块刻着格子的石板。 */
-function FastiGlyph() {
-  const stroke = {
-    stroke: 'currentColor',
-    strokeWidth: 1.8,
-    strokeLinecap: 'round' as const,
-    strokeLinejoin: 'round' as const,
-  }
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect x="3.5" y="5" width="17" height="15.5" rx="1.5" {...stroke} />
-      <path d="M3.5 9.5h17" {...stroke} />
-      <path d="M8 3.5V6M16 3.5V6" {...stroke} />
-      <path d="M8 13h.01M12 13h.01M16 13h.01M8 16.5h.01M12 16.5h.01" {...stroke} />
-    </svg>
   )
 }

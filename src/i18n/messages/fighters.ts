@@ -44,6 +44,7 @@ export const fighters = defineMessages({
       goRecruit: '去招募一个',
     },
     detail: {
+      story: '生平',
       back: '← 返回收藏',
       title: '斗士档案',
       proficiency: '武器熟练度',
@@ -117,6 +118,7 @@ export const fighters = defineMessages({
       goRecruit: 'Go recruit one',
     },
     detail: {
+      story: 'Story',
       back: '← Back to fighters',
       title: 'Fighter Dossier',
       proficiency: 'Weapon proficiency',
@@ -192,6 +194,7 @@ export const fighters = defineMessages({
       goRecruit: 'Jetzt anwerben',
     },
     detail: {
+      story: 'Lebenslauf',
       back: '← Zurück zu den Kämpfern',
       title: 'Kämpferakte',
       proficiency: 'Waffenfertigkeit',

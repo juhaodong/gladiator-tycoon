@@ -4,8 +4,13 @@ import { lazy, Suspense } from 'react'
 // 两边各自按需加载 —— 进游戏不下载 three.js 工坊，进工坊不初始化 Firebase。
 const App = lazy(() => import('./App.tsx'))
 const WorkshopPage = lazy(() => import('./pages/WorkshopPage'))
+// #portraits：立绘摄影棚，开发时拍 public/portraits/ 用
+const PortraitStudio = lazy(() => import('./pages/PortraitStudio'))
 
-
-export function Root({ workshop }: { workshop: boolean }) {
-  return <Suspense fallback={null}>{workshop ? <WorkshopPage /> : <App />}</Suspense>
+export function Root({ workshop, portraits }: { workshop: boolean; portraits?: boolean }) {
+  return (
+    <Suspense fallback={null}>
+      {portraits ? <PortraitStudio /> : workshop ? <WorkshopPage /> : <App />}
+    </Suspense>
+  )
 }

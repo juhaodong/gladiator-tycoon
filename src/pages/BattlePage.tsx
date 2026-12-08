@@ -15,7 +15,7 @@ import { deriveVitals } from '../domain/combat'
 import { insideArena } from '../domain/combat/shape'
 import { BattleArena } from '../components/BattleArena'
 import { BattleEndModal } from '../components/BattleEndModal'
-import { FighterAvatar } from '../components/FighterAvatar'
+import { BustFrame } from '../components/hero/Bust'
 import { BattleLog, type CrowdLogLine } from '../components/BattleLog'
 import { CompactBattleLog } from '../components/CompactBattleLog'
 import { DeathLetterModal } from '../components/DeathLetterModal'
@@ -270,8 +270,8 @@ export function BattlePage() {
 
       {!compact && (
         <>
-          {/* ── 顶部：两侧状态 ───────────────────── */}
-          <div className="pointer-events-none absolute left-4 top-4 z-20 flex flex-col gap-1.5">
+          {/* ── 底部两角：两队状态（顶部留给交锋画面的血条） ───── */}
+          <div className="pointer-events-none absolute bottom-4 left-4 z-20 flex flex-col gap-1.5">
             {blue.map((f) => (
               <Strip
                 key={f.id}
@@ -283,7 +283,7 @@ export function BattlePage() {
               />
             ))}
           </div>
-          <div className="pointer-events-none absolute right-[26rem] top-4 z-20 flex flex-col items-end gap-1.5">
+          <div className="pointer-events-none absolute bottom-4 right-[26rem] z-20 flex flex-col items-end gap-1.5">
             {red.map((f) => (
               <Strip
                 key={f.id}
@@ -297,20 +297,24 @@ export function BattlePage() {
             ))}
           </div>
 
-          <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2 text-center">
-            <div className="font-serif text-lg tracking-widest text-bronze-400 drop-shadow-[0_2px_5px_rgba(0,0,0,.95)]">
-              {match ? tierName(locale, match.def.tier) : i18n.t('battle.arena')}
-            </div>
-            <div className="text-[10px] uppercase tracking-[0.3em] text-ink-300/70">
+          <div
+            className="cut pointer-events-none absolute top-0 z-20 -translate-x-1/2 bg-gradient-to-b from-night-950/90 to-night-950/70 px-8 pb-2 pt-2 text-center [--cut:14px]"
+            style={{ left: 'calc((100% - 25rem) / 2)' }}
+          >
+            <div className="kicker text-[10px] text-gold-400/80">
               {i18n.t('battle.roundGrid', { n: session.round || 1, w: gridW, h: gridH })}
             </div>
+            <div className="title-hero text-xl text-parchment-50 drop-shadow-[0_2px_6px_rgba(0,0,0,.95)]">
+              {match ? tierName(locale, match.def.tier) : i18n.t('battle.arena')}
+            </div>
+            <div className="mx-auto mt-1 h-px w-40 bg-gradient-to-r from-transparent via-gold-400/70 to-transparent" />
             {/* 看台的数字跟着标题走一行小字就够了 —— 观众本体在沙场边上，不在仪表盘里 */}
-            <div className="mt-0.5 text-[11px] tracking-wider text-ink-300/80">
+            <div className="mt-1 text-[11px] tracking-wider text-ink-300/90 drop-shadow-[0_1px_3px_rgba(0,0,0,.9)]">
               {i18n.t('battle.watching', { n: battle.plan.attendance.toLocaleString() })}{' '}
               <span className={band.cls}>
                 {arenaText(locale, 'audience', band.label, band.label)}
               </span>
-              <span className="ml-1 text-ink-300/50">
+              <span className="ml-1 text-ink-300/60">
                 {battle.plan.hosted
                   ? i18n.t('battle.hosted', {
                       ticket: arenaText(
@@ -326,17 +330,20 @@ export function BattlePage() {
             {latestReaction && (
               <div
                 key={latestReaction.index}
-                className={`mt-1 animate-[fade-in_260ms_ease-out] font-serif text-xs italic ${REACTION_STYLES[latestReaction.kind].cls}`}
+                className={`mt-1 animate-[fade-in_260ms_ease-out] text-xs italic drop-shadow-[0_1px_3px_rgba(0,0,0,.9)] ${REACTION_STYLES[latestReaction.kind].cls}`}
               >
                 {crowdLineText(locale, latestReaction, nameOfId)}
               </div>
             )}
           </div>
 
-          {/* ── 右侧：纪事 ───────────────────────── */}
-          <aside className="absolute inset-y-0 right-0 z-20 flex w-[25rem] flex-col border-l border-bronze-600/25 bg-sand-950/92 backdrop-blur-sm">
-            <div className="border-b border-bronze-600/20 px-4 py-2.5 font-serif text-sm tracking-widest text-bronze-400">
-              {i18n.t('battle.chronicle')}
+          {/* ── 右侧：纪事 + 播放控制 ─────────────── */}
+          <aside className="absolute inset-y-0 right-0 z-20 flex w-[25rem] flex-col border-l border-cobalt-500/30 bg-night-950/92 shadow-[-12px_0_30px_rgba(0,0,0,.45)] backdrop-blur-sm">
+            <div className="flex items-baseline gap-2 border-b border-gold-400/25 bg-gradient-to-r from-cobalt-700/40 to-transparent px-4 py-2.5">
+              <span className="kicker text-[10px] text-gold-400">CHRONICLE</span>
+              <span className="text-sm font-bold tracking-widest text-parchment-50">
+                {i18n.t('battle.chronicle')}
+              </span>
             </div>
             <div className="min-h-0 flex-1">
               <BattleLog
@@ -347,66 +354,63 @@ export function BattlePage() {
                 heightClass="h-full"
               />
             </div>
-          </aside>
-
-          {/* ── 底部：播放控制 ───────────────────── */}
-          <div
-            className="absolute bottom-5 left-1/2 z-20 -translate-x-1/2"
-            style={{ marginLeft: '-12.5rem' }}
-          >
-            <div className="flex items-center gap-3 rounded-sm border border-bronze-600/35 bg-sand-950/92 px-4 py-2.5 backdrop-blur-sm">
-              {session.playing ? (
-                <Ctl onClick={session.pause} primary>
-                  {i18n.t('battle.pause')}
-                </Ctl>
-              ) : (
-                <Ctl onClick={session.play} disabled={ended} primary>
-                  {i18n.t('battle.play')}
-                </Ctl>
-              )}
-              <select
-                value={session.speed}
-                onChange={(e) => session.setSpeed(Number(e.target.value))}
-                className="rounded-sm border border-bronze-600/35 bg-transparent px-1.5 py-1 text-xs text-parchment-100"
-              >
-                <option value={0.5}>0.5×</option>
-                <option value={1}>1×</option>
-                <option value={2}>2×</option>
-                <option value={4}>4×</option>
-              </select>
-              <div className="relative h-1 w-48 rounded-sm bg-black/60">
-                <div
-                  className="absolute inset-y-0 left-0 rounded-sm bg-bronze-600"
-                  style={{
-                    width: `${session.total ? (session.currentIndex / session.total) * 100 : 0}%`,
-                  }}
-                />
+            <div className="space-y-2 border-t border-gold-400/25 bg-night-900/80 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <div className="relative h-1.5 flex-1 overflow-hidden bg-black/60">
+                  <div
+                    className="absolute inset-y-0 left-0 bg-gradient-to-r from-cobalt-500 to-gold-400"
+                    style={{
+                      width: `${session.total ? (session.currentIndex / session.total) * 100 : 0}%`,
+                    }}
+                  />
+                </div>
+                <span className="num text-xs text-ink-300">
+                  {session.currentIndex} / {session.total}
+                </span>
               </div>
-              <span className="font-serif text-xs tabular-nums text-ink-300">
-                {session.currentIndex} / {session.total}
-              </span>
-              <Ctl
-                onClick={() => {
-                  const next = !soundOn
-                  setSoundOn(next)
-                  setMuted(!next)
-                }}
-                title={soundOn ? i18n.t('battle.muteTitle') : i18n.t('battle.unmuteTitle')}
-              >
-                {soundOn ? i18n.t('battle.soundOn') : i18n.t('battle.soundOff')}
-              </Ctl>
-              {webgl && (
-                <Ctl
-                  onClick={() => setRenderer(renderer === '3d' ? '2d' : '3d')}
-                  title={i18n.t('battle.viewTitle')}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {session.playing ? (
+                  <Ctl onClick={session.pause} primary>
+                    {i18n.t('battle.pause')}
+                  </Ctl>
+                ) : (
+                  <Ctl onClick={session.play} disabled={ended} primary>
+                    {i18n.t('battle.play')}
+                  </Ctl>
+                )}
+                <select
+                  value={session.speed}
+                  onChange={(e) => session.setSpeed(Number(e.target.value))}
+                  className="num border border-cobalt-500/50 bg-night-950 px-1.5 py-1 text-xs text-parchment-100"
                 >
-                  {renderer === '3d' ? i18n.t('battle.view2d') : i18n.t('battle.view3d')}
+                  <option value={0.5}>0.5×</option>
+                  <option value={1}>1×</option>
+                  <option value={2}>2×</option>
+                  <option value={4}>4×</option>
+                </select>
+                <Ctl
+                  onClick={() => {
+                    const next = !soundOn
+                    setSoundOn(next)
+                    setMuted(!next)
+                  }}
+                  title={soundOn ? i18n.t('battle.muteTitle') : i18n.t('battle.unmuteTitle')}
+                >
+                  {soundOn ? i18n.t('battle.soundOn') : i18n.t('battle.soundOff')}
                 </Ctl>
-              )}
-              <Ctl onClick={session.skipToEnd}>{i18n.t('battle.skipToEnd')}</Ctl>
-              {ended && <Ctl onClick={session.reset}>{i18n.t('battle.replay')}</Ctl>}
+                {webgl && (
+                  <Ctl
+                    onClick={() => setRenderer(renderer === '3d' ? '2d' : '3d')}
+                    title={i18n.t('battle.viewTitle')}
+                  >
+                    {renderer === '3d' ? i18n.t('battle.view2d') : i18n.t('battle.view3d')}
+                  </Ctl>
+                )}
+                <Ctl onClick={session.skipToEnd}>{i18n.t('battle.skipToEnd')}</Ctl>
+                {ended && <Ctl onClick={session.reset}>{i18n.t('battle.replay')}</Ctl>}
+              </div>
             </div>
-          </div>
+          </aside>
         </>
       )}
 
@@ -551,52 +555,70 @@ function Strip({
   const dim = !f.alive || f.surrendered
   // 六维的增减来自身上挂着的 modifier
   const delta = f.modifiers.reduce((sum, m) => sum + (m.props ?? 0), 0)
+  const teamHex = f.side === 'blue' ? '#2F6BFF' : '#E8343A'
+  const weapon = WEAPONS.find((w) => w.name === f.weaponName)?.type ?? 'BareHand'
   return (
     <button
       onClick={onClick}
-      className={`pointer-events-auto block rounded-sm border bg-sand-950/85 px-2.5 py-1.5 text-left backdrop-blur-sm transition ${
-        active
-          ? 'border-bronze-400'
-          : f.side === 'blue'
-            ? 'border-blue-800/60'
-            : 'border-blood-700/60'
-      } ${dim ? 'opacity-45' : 'hover:border-bronze-400'}`}
+      className={`cut-card pointer-events-auto block border-gold-400 bg-night-950/88 px-2.5 py-1.5 text-left backdrop-blur-sm transition [--cut:10px] ${
+        mirror ? 'border-r-[3px]' : 'border-l-[3px]'
+      } ${active ? 'shadow-[0_0_0_1px_rgba(240,200,110,.9),0_0_18px_rgba(240,200,110,.35)]' : ''} ${
+        dim ? 'opacity-45' : 'hover:bg-night-800/90'
+      }`}
+      style={{ borderColor: active ? '#F0C86E' : teamHex }}
     >
       <span className={`flex items-center gap-2 ${mirror ? 'flex-row-reverse' : ''}`}>
-        {/* 脸放在阵营色环里：一眼认出是谁，也一眼看出是哪边的 */}
-        <span
-          className="flex shrink-0 rounded-full p-[1.5px]"
-          style={{ background: f.side === 'blue' ? '#5b7fbf' : '#a13a30' }}
-        >
-          <FighterAvatar
-            portrait={f.portrait}
-            label={i18n.givenName(f.name)}
-            size={26}
-            dead={!f.alive}
-          />
-        </span>
-        <span
-          className={`w-24 truncate font-serif text-xs text-parchment-100 ${mirror ? 'text-right' : ''}`}
-        >
-          {i18n.givenName(f.name)}
-        </span>
-        <span className="w-24 space-y-0.5">
-          <span className="block h-1.5 overflow-hidden rounded-sm bg-black/60">
-            <span
-              className="block h-full bg-gradient-to-r from-blood-600 to-blood-400"
-              style={{ width: `${hp * 100}%` }}
-            />
+        {/* 头像和 3D 里这个人同一套装备 —— 一眼认出是谁、哪边的 */}
+        <BustFrame
+          weapon={weapon}
+          rare={f.rare}
+          gender={f.gender}
+          portrait={f.portrait}
+          team={f.side}
+          size={36}
+          dead={!f.alive}
+        />
+        <span className={`w-36 ${mirror ? 'text-right' : ''}`}>
+          <span className={`flex items-baseline gap-1.5 ${mirror ? 'flex-row-reverse' : ''}`}>
+            <span className="truncate text-xs font-bold text-parchment-50">
+              {i18n.givenName(f.name)}
+            </span>
+            <span className="truncate text-[10px] text-ink-300">
+              {!f.alive
+                ? i18n.t('battle.state.dead')
+                : f.surrendered
+                  ? i18n.t('battle.state.surrendered')
+                  : i18n.weapon(f.weaponName)}
+            </span>
           </span>
-          <span className="block h-1 overflow-hidden rounded-sm bg-black/60">
-            <span className="block h-full bg-[#6e9a52]" style={{ width: `${st * 100}%` }} />
+          <span className={`mt-0.5 flex items-center gap-1.5 ${mirror ? 'flex-row-reverse' : ''}`}>
+            <span className="num w-5 text-[9px] text-gold-400">HP</span>
+            <span className="block h-2 flex-1 -skew-x-[20deg] overflow-hidden bg-black/70">
+              <span
+                className={`block h-full transition-[width] duration-300 ${mirror ? 'ml-auto' : ''}`}
+                style={{
+                  width: `${hp * 100}%`,
+                  background:
+                    f.side === 'blue'
+                      ? 'linear-gradient(90deg,#2F6BFF,#7FA6FF)'
+                      : 'linear-gradient(90deg,#E8343A,#FF8A7A)',
+                }}
+              />
+            </span>
+            <span className="num w-7 text-right text-[11px] text-parchment-50">
+              {Math.round(f.hp)}
+            </span>
           </span>
-        </span>
-        <span className="w-24 shrink-0 truncate text-[10px] tabular-nums text-ink-300">
-          {!f.alive
-            ? i18n.t('battle.state.dead')
-            : f.surrendered
-              ? i18n.t('battle.state.surrendered')
-              : `${Math.round(f.hp)} · ${i18n.weapon(f.weaponName)}`}
+          <span className={`mt-0.5 flex items-center gap-1.5 ${mirror ? 'flex-row-reverse' : ''}`}>
+            <span className="num w-5 text-[9px] text-gold-400">ST</span>
+            <span className="block h-1 flex-1 -skew-x-[20deg] overflow-hidden bg-black/70">
+              <span
+                className={`block h-full bg-gold-400 ${mirror ? 'ml-auto' : ''}`}
+                style={{ width: `${st * 100}%` }}
+              />
+            </span>
+            <span className="w-7" />
+          </span>
         </span>
       </span>
 
@@ -608,10 +630,10 @@ function Strip({
           {f.modifiers.map((m, i) => (
             <span
               key={i}
-              className={`rounded-[1px] border px-1 text-[9px] ${
+              className={`-skew-x-12 border px-1 text-[9px] ${
                 (m.props ?? 0) < 0
-                  ? 'border-blood-600/50 text-blood-400'
-                  : 'border-bronze-600/50 text-bronze-400'
+                  ? 'border-verm-500/60 text-verm-300'
+                  : 'border-gold-400/50 text-gold-400'
               }`}
             >
               {i18n.skill(m.source)}
@@ -640,20 +662,18 @@ function Props({
 }) {
   return (
     <div
-      className={`mt-1 flex gap-2 border-t border-bronze-600/20 pt-1 ${
-        mirror ? 'justify-end' : ''
-      }`}
+      className={`mt-1 flex gap-2 border-t border-gold-400/20 pt-1 ${mirror ? 'justify-end' : ''}`}
     >
       {f.properties.map((base, i) => {
         const v = Math.max(0, base + delta)
         return (
           <span key={i} className="text-center leading-tight">
-            <span className="block text-[8px] tracking-wider text-ink-500">
+            <span className="block text-[8px] tracking-wider text-ink-400">
               {i18n.locale === 'zh' ? i18n.property(i) : i18n.propertyShort(i)}
             </span>
             <span
-              className={`block font-serif text-[13px] tabular-nums ${
-                delta > 0 ? 'text-bronze-400' : delta < 0 ? 'text-blood-400' : 'text-parchment-100'
+              className={`num block text-[13px] ${
+                delta > 0 ? 'text-gold-400' : delta < 0 ? 'text-verm-300' : 'text-parchment-100'
               }`}
             >
               {v}
@@ -683,10 +703,8 @@ function Ctl({
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className={`whitespace-nowrap rounded-sm px-3 py-1 text-xs tracking-wider transition disabled:cursor-not-allowed disabled:opacity-40 ${
-        primary
-          ? 'bg-bronze-600 text-parchment-50 hover:bg-bronze-400'
-          : 'border border-bronze-600/40 text-parchment-100 hover:border-bronze-400'
+      className={`cut whitespace-nowrap px-3 py-1 text-xs font-bold tracking-wider transition [--cut:6px] disabled:cursor-not-allowed disabled:opacity-40 ${
+        primary ? 'btn-verm' : 'btn-gold-ghost'
       }`}
     >
       {children}
@@ -744,6 +762,7 @@ function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
     cultureName: f.cultureName,
     rare: f.rare,
     portrait: portraitOf(f),
+    gender: f.gender,
     pos: side === 'blue' ? [1, 1] : [2, 2],
     hp: maxHp,
     maxHp,

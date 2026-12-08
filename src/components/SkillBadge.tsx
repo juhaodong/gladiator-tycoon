@@ -60,13 +60,14 @@ export function SkillBadge({ name, size = 'sm', gifted = false }: Props) {
     setPinned((p) => !p)
   }
 
+  // 斜体小签：天赋技能金边金字，其余钴蓝底
   const base =
-    'inline-block rounded-sm border font-medium tracking-wide whitespace-nowrap cursor-help select-none'
-  const sz = size === 'sm' ? 'px-1.5 py-0.5 text-xs' : 'px-2 py-1 text-sm'
+    'inline-block -skew-x-12 font-bold tracking-wide whitespace-nowrap cursor-help select-none'
+  const sz = size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-1 text-sm'
   const color = gifted
-    ? 'border-bronze-400 bg-bronze-600/30 text-bronze-400'
-    : 'border-stone-600 bg-stone-800 text-stone-200'
-  const pinnedRing = pinned ? 'ring-1 ring-bronze-400' : ''
+    ? 'bg-gold-400/12 text-gold-200 shadow-[inset_0_0_0_1px_rgba(245,184,46,.8)]'
+    : 'bg-cobalt-500/22 text-[#dce6ff] shadow-[inset_0_0_0_1px_rgba(91,140,255,.55)]'
+  const pinnedRing = pinned ? 'ring-1 ring-gold-400' : ''
 
   return (
     <span
@@ -76,12 +77,12 @@ export function SkillBadge({ name, size = 'sm', gifted = false }: Props) {
       onMouseLeave={handleLeave}
     >
       <span className={`${base} ${sz} ${color} ${pinnedRing}`} onClick={handleClick}>
-        {i18n.skill(name)}
+        <span className="inline-block skew-x-12">{i18n.skill(name)}</span>
       </span>
       {visible && skill && (
         <span
           role="tooltip"
-          className="absolute bottom-full left-0 z-50 mb-1 w-56 rounded-md border border-stone-600 bg-stone-900/95 p-2.5 text-left text-xs font-normal normal-case tracking-normal text-stone-200 shadow-lg backdrop-blur-sm"
+          className="absolute bottom-full left-0 z-50 mb-1 w-56 border border-cobalt-500/60 bg-night-900/95 p-2.5 text-left text-xs font-normal normal-case tracking-normal text-stone-200 shadow-lg backdrop-blur-sm"
           onClick={(e) => e.stopPropagation()}
         >
           <span className="flex items-baseline justify-between gap-2">

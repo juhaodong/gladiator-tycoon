@@ -9,8 +9,11 @@ import {
 } from 'firebase/auth'
 import { initializeFirestore, type Firestore } from 'firebase/firestore'
 
+import { OFFLINE } from './offline'
+
 const config = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  // ?offline 沙盒没有密钥：给个占位值让 initializeAuth 不抛错，之后不会真连
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY ?? (OFFLINE ? 'offline-sandbox' : undefined),
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
   storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,

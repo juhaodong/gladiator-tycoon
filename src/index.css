@@ -1,27 +1,59 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-parchment-50: #faf6ec;
-  --color-parchment-100: #f1e8c8;
-  --color-parchment-200: #e6d59a;
-  --color-blood-600: #8a1c1c;
-  --color-blood-700: #6e1414;
-  /* 深底上的警示色。blood-600 在深棕上几乎读不出来，只适合压在羊皮纸上。 */
-  --color-blood-400: #c4574a;
-  --color-bronze-400: #c08a3e;
-  --color-bronze-600: #8a5a1f;
+  /* ─────────────────────────────────────────────────────────────
+     二次元 JRPG 界面（12-07 起，「夜幕金边」）。
+     旧的羊皮纸 / 青铜 / 血红色名沿用下来当语义名，值换成新配色：
+       sand-*      = 夜幕底色（深海军蓝）
+       ink-*       = 面板上的字（以前是棕墨，现在是浅蓝白，深浅顺序不变：900 最显眼）
+       parchment-* = 深底上的亮字
+       bronze-400  = 金（稀有度、强调数字）；bronze-600 = 钴蓝（主按钮、边框）
+       blood-*     = 朱红（应战、警告、死亡）
+     新代码优先用下面的 cobalt / verm / gold / night 新名。
+     ───────────────────────────────────────────────────────────── */
+  --color-cobalt-300: #7fa6ff;
+  --color-cobalt-400: #5b8cff;
+  --color-cobalt-500: #2f6bff;
+  --color-cobalt-700: #1c47c9;
+  --color-verm-300: #ff8a8e;
+  --color-verm-500: #e8343a;
+  --color-verm-700: #b81e2a;
+  --color-gold-200: #ffe3a0;
+  --color-gold-400: #f5b82e;
+  --color-gold-600: #c98a00;
+  --color-night-950: #050a1e;
+  --color-night-900: #0a1130;
+  --color-night-800: #0e1840;
+  --color-night-700: #14245c;
+  --color-night-600: #1d3480;
 
-  /* 羊皮纸上的字。stone-* 在米黄底上发灰发脏，得用真正的棕墨色。 */
-  --color-ink-900: #241a10;
-  --color-ink-700: #4a3826;
-  --color-ink-500: #7a6244;
-  --color-ink-300: #a89070;
+  --color-parchment-50: #f4f7ff;
+  --color-parchment-100: #dde6ff;
+  --color-parchment-200: #ffe3a0;
+  --color-blood-600: #ff4d53;
+  --color-blood-700: #e8343a;
+  --color-blood-400: #ff7a7e;
+  --color-bronze-300: #ffd978;
+  --color-bronze-400: #f5b82e;
+  --color-bronze-600: #2f6bff;
 
-  /* 暖调地色。Tailwind 的 stone-900 偏冷，衬不住青铜与血红。 */
-  --color-sand-950: #14100c;
-  --color-sand-900: #1d1712;
-  --color-sand-800: #2a2119;
-  --color-sand-700: #3b2f23;
+  --color-ink-900: #f2f5ff;
+  --color-ink-700: #c9d4f2;
+  --color-ink-500: #93a3cf;
+  --color-ink-300: #66759f;
+
+  --color-sand-950: #050a1e;
+  --color-sand-900: #0a1130;
+  --color-sand-800: #0e1840;
+  --color-sand-700: #1b2a5e;
+
+  --font-sans:
+    'Noto Sans SC Variable', ui-sans-serif, system-ui, -apple-system, 'PingFang SC',
+    'Microsoft YaHei', sans-serif;
+  /* 旧代码里的 font-serif（衬线标题）统一换成黑体：二次元界面不用衬线 */
+  --font-serif: var(--font-sans);
+  /* 数字：斜体窄体，JRPG 数值面板的味道 */
+  --font-num: 'Barlow Condensed', 'Noto Sans SC Variable', sans-serif;
 }
 
 html,
@@ -33,20 +65,14 @@ body,
 body {
   @apply text-parchment-50;
   margin: 0;
-  background-color: var(--color-sand-950);
-  /* 火把打在沙场上的光：顶上一圈暖光，底下一层血色 */
+  background-color: var(--color-night-950);
+  /* 夜幕：顶上一团钴蓝光，斜向细线压一层速度感 */
   background-image:
-    radial-gradient(ellipse 110% 70% at 50% -15%, rgba(192, 138, 62, 0.16), transparent 62%),
-    radial-gradient(ellipse 90% 50% at 50% 115%, rgba(110, 20, 20, 0.12), transparent 60%);
+    repeating-linear-gradient(-60deg, transparent 0 34px, rgba(255, 255, 255, 0.022) 34px 36px),
+    radial-gradient(ellipse 90% 70% at 50% -10%, rgba(47, 107, 255, 0.38), transparent 65%),
+    radial-gradient(ellipse 70% 50% at 100% 110%, rgba(232, 52, 58, 0.12), transparent 60%);
   background-attachment: fixed;
-  font-family:
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    'PingFang SC',
-    'Hiragino Sans GB',
-    'Microsoft YaHei',
-    sans-serif;
+  font-family: var(--font-sans);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -100,13 +126,13 @@ body {
 
 @keyframes skill-flash {
   0% {
-    box-shadow: 0 0 0 0 rgba(192, 138, 62, 0);
+    box-shadow: 0 0 0 0 rgba(47, 107, 255, 0);
   }
   40% {
-    box-shadow: 0 0 0 8px rgba(192, 138, 62, 0.55);
+    box-shadow: 0 0 0 8px rgba(47, 107, 255, 0.55);
   }
   100% {
-    box-shadow: 0 0 0 16px rgba(192, 138, 62, 0);
+    box-shadow: 0 0 0 16px rgba(47, 107, 255, 0);
   }
 }
 
@@ -132,53 +158,128 @@ body::after {
   z-index: 1;
 }
 
-/* 羊皮纸。米黄底 + 棕墨字 + 一点纤维纹理 + 压出来的投影。 */
+/* 面板（旧名 .parchment 沿用：名帖、告示、简报、讣告都用它）。
+   深海军蓝半透明底 + 顶上一道钴蓝亮边 + 底下一线金，压在任何背景上都立得住。 */
 .parchment {
   color: var(--color-ink-900);
-  background-color: var(--color-parchment-100);
+  background-color: rgba(12, 21, 56, 0.94);
   background-image:
-    repeating-linear-gradient(92deg, rgba(122, 98, 68, 0.05) 0 2px, transparent 2px 7px),
-    radial-gradient(ellipse 80% 60% at 20% 10%, rgba(255, 252, 240, 0.7), transparent 70%),
-    radial-gradient(ellipse 70% 70% at 88% 92%, rgba(150, 118, 70, 0.18), transparent 70%);
-  border: 1px solid rgba(90, 64, 30, 0.4);
+    linear-gradient(160deg, rgba(47, 107, 255, 0.16), transparent 45%),
+    repeating-linear-gradient(-60deg, transparent 0 22px, rgba(255, 255, 255, 0.018) 22px 24px);
+  border: 1px solid rgba(91, 140, 255, 0.35);
   box-shadow:
-    0 1px 0 rgba(255, 250, 235, 0.5) inset,
-    0 14px 34px -16px rgba(0, 0, 0, 0.85);
+    inset 0 2px 0 var(--color-cobalt-500),
+    inset 0 -1px 0 rgba(245, 184, 46, 0.35),
+    0 18px 40px -18px rgba(0, 0, 0, 0.9);
+  backdrop-filter: blur(6px);
 }
 
-/* 石板。经理面板与日历外框用它 —— 比羊皮纸沉，但比纯黑暖。 */
+/* 石板（经理面板、日历外框）：比 .parchment 更沉一档 */
 .tablet {
-  background-color: var(--color-sand-800);
-  background-image:
-    linear-gradient(180deg, rgba(192, 138, 62, 0.07), transparent 45%),
-    radial-gradient(ellipse 90% 70% at 50% 0%, rgba(255, 235, 200, 0.05), transparent 70%);
-  border: 1px solid rgba(138, 90, 31, 0.35);
+  background-color: rgba(8, 14, 40, 0.92);
+  background-image: linear-gradient(180deg, rgba(47, 107, 255, 0.1), transparent 50%);
+  border: 1px solid rgba(91, 140, 255, 0.25);
   box-shadow:
-    0 1px 0 rgba(192, 138, 62, 0.12) inset,
+    inset 0 1px 0 rgba(127, 166, 255, 0.25),
     0 18px 40px -22px rgba(0, 0, 0, 0.9);
+  backdrop-filter: blur(6px);
 }
 
-/* 青铜细线，用来分栏 */
+/* 分栏细线：钴蓝到金 */
 .rule-bronze {
   height: 1px;
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(192, 138, 62, 0.45) 15%,
-    rgba(192, 138, 62, 0.45) 85%,
+    rgba(91, 140, 255, 0.6) 15%,
+    rgba(245, 184, 46, 0.45) 85%,
     transparent
   );
 }
 
-/* 盖章。用在「已打过」这类既成事实上。 */
+/* 盖章（「已打过」这类既成事实）：斜着的朱红印 */
 .stamp {
-  color: var(--color-blood-600);
-  border: 2px solid var(--color-blood-600);
-  border-radius: 3px;
+  color: var(--color-verm-500);
+  border: 2px solid var(--color-verm-500);
+  border-radius: 2px;
   transform: rotate(-11deg);
-  opacity: 0.62;
+  opacity: 0.8;
   letter-spacing: 0.15em;
+  font-weight: 900;
+}
+
+/* ───────────── JRPG 零件 ───────────── */
+
+/* 平行四边形切角：按钮、药丸、菜单项。--cut 控制斜边宽度 */
+.cut {
+  --cut: 10px;
+  clip-path: polygon(var(--cut) 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%);
+}
+/* 卡片切角：左上、右下各削一刀 */
+.cut-card {
+  --cut: 16px;
+  clip-path: polygon(
+    var(--cut) 0,
+    100% 0,
+    100% calc(100% - var(--cut)),
+    calc(100% - var(--cut)) 100%,
+    0 100%,
+    0 var(--cut)
+  );
+}
+/* 数字：斜体窄体 */
+.num {
+  font-family: var(--font-num);
+  font-style: italic;
   font-weight: 700;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+/* 英文小标（MARKET / ROSTER …）：中文标题上方的点缀 */
+.kicker {
+  font-family: var(--font-num);
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+/* 大标题：粗黑体 + 钴蓝投影 */
+.title-hero {
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: #fff;
+  text-shadow:
+    0 2px 0 var(--color-cobalt-700),
+    0 0 24px rgba(47, 107, 255, 0.55);
+}
+/* 主按钮：朱红渐变 */
+.btn-verm {
+  color: #fff;
+  background: linear-gradient(180deg, #ff5a5f, var(--color-verm-500) 52%, var(--color-verm-700));
+}
+.btn-verm:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+/* 次按钮：钴蓝渐变 */
+.btn-cobalt {
+  color: #fff;
+  background: linear-gradient(
+    160deg,
+    var(--color-cobalt-400),
+    var(--color-cobalt-500) 48%,
+    var(--color-cobalt-700)
+  );
+}
+.btn-cobalt:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+/* 金边幽灵按钮 */
+.btn-gold-ghost {
+  color: var(--color-gold-400);
+  box-shadow: inset 0 0 0 2px var(--color-gold-400);
+}
+.btn-gold-ghost:hover:not(:disabled) {
+  background: rgba(245, 184, 46, 0.12);
 }
 
 /* 战报落下：纸先落，章后盖 —— 结算是这个游戏的高光时刻，值得一个动作。 */
@@ -229,10 +330,10 @@ body::after {
 @keyframes debt-throb {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(158, 42, 42, 0);
+    box-shadow: 0 0 0 0 rgba(232, 52, 58, 0);
   }
   50% {
-    box-shadow: 0 0 18px 3px rgba(158, 42, 42, 0.55);
+    box-shadow: 0 0 18px 3px rgba(232, 52, 58, 0.55);
   }
 }
 .debt-urgent {
@@ -241,7 +342,7 @@ body::after {
 @media (prefers-reduced-motion: reduce) {
   .debt-urgent {
     animation: none;
-    box-shadow: 0 0 14px 2px rgba(158, 42, 42, 0.45);
+    box-shadow: 0 0 14px 2px rgba(232, 52, 58, 0.45);
   }
 }
 

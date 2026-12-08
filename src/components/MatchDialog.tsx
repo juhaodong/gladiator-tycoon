@@ -25,14 +25,8 @@ import type { MatchPlan } from '../models/Match'
 import type { Save } from '../models/Save'
 import { matchService } from '../services'
 import { Button } from './Button'
-import { FighterAvatar } from './FighterAvatar'
-
-/** 稀有度配色，和卡册保持一致 */
-const RARE_STYLE: Record<string, string> = {
-  普通: 'bg-ink-500/20 text-ink-700 border-ink-500/40',
-  优秀: 'bg-blood-700/15 text-blood-700 border-blood-700/40',
-  天才: 'bg-bronze-600/20 text-bronze-600 border-bronze-600/50',
-}
+import { Bust } from './hero/Bust'
+import { RarityBadge } from './ui/RarityBadge'
 
 interface Props {
   /** 日历给的那一场；自办时是 hostedMatch() 造出来的一场 */
@@ -412,35 +406,32 @@ function Chip({
     <button
       onClick={full ? undefined : onClick}
       disabled={full}
-      className={`rounded-sm border px-3 py-2 text-left transition ${
+      className={`cut-card flex items-center gap-3 py-2 pl-2 pr-3 text-left transition [--cut:10px] ${
         picked
-          ? 'border-blood-700 bg-blood-700/10 shadow-sm'
-          : 'border-ink-900/18 hover:border-bronze-600'
+          ? 'bg-cobalt-500/30 shadow-[inset_0_0_0_2px_var(--color-cobalt-400)]'
+          : 'bg-night-950/40 shadow-[inset_0_0_0_1px_rgba(91,140,255,.3)] hover:bg-cobalt-500/15'
       } ${full ? 'cursor-not-allowed opacity-35' : ''}`}
     >
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="truncate font-serif text-sm text-ink-900">{i18n.fullName(f)}</span>
-        <span
-          className={`shrink-0 rounded-[1px] border px-1 text-[10px] ${
-            RARE_STYLE[f.rare] ?? RARE_STYLE['普通']
-          }`}
-        >
-          {i18n.rare(f.rare)}
-        </span>
-      </div>
-      <div className="mt-0.5 flex items-baseline justify-between gap-2 text-[11px] text-ink-500">
-        <span className="truncate">
-          {i18n.culture(f.cultureName)} · {i18n.proficiency(f.preferredWeapon)}
-        </span>
-        <span className="shrink-0 tabular-nums">
-          {i18n.property(top)} {f.properties[top]}
-        </span>
-      </div>
-      {picked && (
-        <div className="mt-1 text-[10px] tracking-widest text-blood-700">
-          {i18n.t('matchDlg.picked')}
+      <Bust fighter={f} size={52} />
+      <span className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="truncate text-sm font-black text-ink-900">{i18n.fullName(f)}</span>
+          <RarityBadge rare={f.rare} className="!px-2 !text-[10px]" />
         </div>
-      )}
+        <div className="mt-0.5 flex items-baseline justify-between gap-2 text-[11px] text-ink-500">
+          <span className="truncate">
+            {i18n.culture(f.cultureName)} · {i18n.proficiency(f.preferredWeapon)}
+          </span>
+          <span className="shrink-0 tabular-nums">
+            {i18n.property(top)} {f.properties[top]}
+          </span>
+        </div>
+        {picked && (
+          <div className="mt-1 text-[10px] font-black tracking-widest text-cobalt-300">
+            ✓ {i18n.t('matchDlg.picked')}
+          </div>
+        )}
+      </span>
     </button>
   )
 }
@@ -504,7 +495,7 @@ function PowerBar({ i18n, blue, red }: { i18n: I18n; blue: number; red: number }
         <span className="text-blood-700">{t('matchDlg.them', { n: red })}</span>
       </div>
       <div className="mt-0.5 flex h-1.5 overflow-hidden rounded-sm bg-ink-900/15">
-        <div className="bg-ink-700" style={{ width: `${(blue / total) * 100}%` }} />
+        <div className="bg-cobalt-500" style={{ width: `${(blue / total) * 100}%` }} />
         <div className="flex-1 bg-blood-700" />
       </div>
     </div>
@@ -515,18 +506,12 @@ function PowerBar({ i18n, blue, red }: { i18n: I18n; blue: number; red: number }
 function Foe({ i18n, f }: { i18n: I18n; f: Fighter }) {
   const top = f.properties.reduce((b, v, i, arr) => (v > arr[b] ? i : b), 0)
   return (
-    <div className="flex w-56 shrink-0 gap-2 rounded-sm border border-blood-700/30 bg-blood-700/[0.06] px-2 py-1.5">
-      <FighterAvatar fighter={f} size={40} />
+    <div className="cut-card flex w-60 shrink-0 items-center gap-2 bg-verm-700/15 py-1.5 pl-1.5 pr-2 shadow-[inset_0_0_0_1px_rgba(232,52,58,.45)] [--cut:8px]">
+      <Bust fighter={f} size={46} team="red" />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-1">
-          <span className="truncate font-serif text-sm text-ink-900">{i18n.fullName(f)}</span>
-          <span
-            className={`shrink-0 rounded-[1px] border px-1 text-[9px] ${
-              RARE_STYLE[f.rare] ?? RARE_STYLE['普通']
-            }`}
-          >
-            {i18n.rare(f.rare)}
-          </span>
+          <span className="truncate text-sm font-black text-ink-900">{i18n.fullName(f)}</span>
+          <RarityBadge rare={f.rare} className="!px-1.5 !text-[9px]" />
         </div>
         <div className="truncate text-[10px] text-ink-500">
           {i18n.culture(f.cultureName)} · {i18n.proficiency(f.preferredWeapon)}{' '}

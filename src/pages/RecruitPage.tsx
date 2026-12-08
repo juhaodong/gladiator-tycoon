@@ -13,9 +13,8 @@ import { useMemo, useState } from 'react'
 
 import { Button } from '../components/Button'
 import { FighterCard } from '../components/FighterCard'
+import { HeaderPill, PageHeader } from '../components/ui/PageHeader'
 import { GAME_CONSTANTS } from '../data/constants'
-import { getRare } from '../data/rares'
-import { WEAPONS } from '../data/weapons'
 import { marketStock, type MarketSlot } from '../domain/progression'
 import type { LudusIssue } from '../domain/progression/roster'
 import { useI18n, type I18n } from '../hooks/useI18n'
@@ -82,140 +81,89 @@ export function RecruitPage() {
   }
 
   return (
-    <div className="mx-auto max-w-[92rem] space-y-6 px-8 py-8">
-      <header className="flex items-center justify-between">
-        <button
-          onClick={() => {
-            clearLastRecruit()
-            navigate('home')
-          }}
-          className="font-serif text-sm text-ink-300 hover:text-bronze-400"
-        >
-          {t('common.back')}
-        </button>
-        <div className="text-center">
-          <h1 className="font-serif text-4xl tracking-[0.15em] text-bronze-400">
-            {t('recruit.title')}
-          </h1>
-          <p className="mt-1 text-[11px] uppercase tracking-[0.4em] text-ink-300/70">
-            {t('recruit.dayLine', { day: manager.dayIndex })}
-          </p>
-        </div>
-        <div className="text-right font-serif text-sm tabular-nums text-ink-300">
-          <div>
-            {i18n.rich('recruit.gold', {
-              gold: <span className="text-bronze-400">{manager.gold.toLocaleString()}</span>,
-            })}
-          </div>
-          <div className={beds.full ? 'text-blood-400' : ''}>
-            {t('recruit.beds', { free: beds.free, beds: beds.beds })}
-          </div>
-        </div>
-      </header>
+    <div className="mx-auto max-w-[92rem] space-y-6 px-10 py-6 max-md:space-y-4 max-md:px-3 max-md:py-4">
+      <PageHeader
+        kicker={t('kicker.market')}
+        title={t('recruit.title')}
+        sub={t('recruit.dayLine', { day: manager.dayIndex })}
+        onBack={() => {
+          clearLastRecruit()
+          navigate('home')
+        }}
+        right={
+          <>
+            <HeaderPill
+              label={t('common.gold')}
+              value={manager.gold.toLocaleString()}
+              tone="text-gold-400"
+            />
+            <HeaderPill
+              label={t('home.barracks')}
+              value={`${beds.free} / ${beds.beds}`}
+              tone={beds.full ? 'text-verm-300' : 'text-white'}
+            />
+          </>
+        }
+      />
 
       {/* ── 摊位 ──────────────────────────────────── */}
-      <section className="parchment rounded-sm px-6 py-5">
-        <div className="flex items-baseline justify-between">
-          <h2 className="font-serif text-xl text-ink-900">{t('recruit.stallTitle')}</h2>
-          <p className="font-serif text-xs text-ink-500">{t('recruit.stallHint')}</p>
+      <section>
+        <div className="mb-3 flex items-baseline justify-between">
+          <h2 className="text-xl font-black text-white">{t('recruit.stallTitle')}</h2>
+          <p className="text-xs text-ink-500">{t('recruit.stallHint')}</p>
         </div>
-        <div className="my-3 h-px bg-ink-900/15" />
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-4">
           {stock.map((slot) => {
-            const rare = getRare(slot.fighter.rare)
             const check = recruitService.checkBuy(save, slot)
             const sold = bought.includes(slot.id)
             const reasons = reasonTexts(i18n, check)
             return (
-              <div
+              <FighterCard
                 key={slot.id}
-                className={`flex flex-col rounded-sm border p-3 transition ${
-                  sold
-                    ? 'border-ink-900/15 opacity-45'
-                    : 'border-ink-900/25 hover:border-bronze-600'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setInspect(slot)}
-                  className="text-left"
-                  disabled={sold}
-                >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="font-serif text-lg text-ink-900">
-                      {i18n.fullName(slot.fighter)}
+                fighter={slot.fighter}
+                dim={sold}
+                onClick={sold ? undefined : () => setInspect(slot)}
+                corner={
+                  sold && (
+                    <span className="stamp absolute right-4 top-6 px-2 py-0.5 text-lg">
+                      {t('recruit.sold')}
                     </span>
-                    <span
-                      className={`shrink-0 rounded-sm px-1.5 py-0.5 text-[11px] ${rare.badgeClass}`}
-                    >
-                      {i18n.rare(slot.fighter.rare)}
-                    </span>
-                  </div>
-                  <div className="text-xs text-blood-700">{i18n.nicknameQuoted(slot.fighter)}</div>
-                  <div className="mt-0.5 text-xs text-ink-500">
-                    {t('recruit.prefers', {
-                      culture: i18n.culture(slot.fighter.cultureName),
-                      weapon: i18n.weapon(WEAPONS[slot.fighter.preferredWeapon].name),
-                    })}
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1">
-                    {slot.fighter.skills.slice(0, 3).map((s) => (
-                      <span
-                        key={s}
-                        className="rounded-sm border border-bronze-600/40 px-1.5 py-0.5 text-[11px] text-ink-700"
-                      >
-                        {i18n.skill(s)}
+                  )
+                }
+                footer={
+                  <div>
+                    <div className="flex items-center justify-between gap-2 border-t border-cobalt-500/25 pt-2">
+                      <span className="num text-3xl text-gold-400">
+                        {slot.price.toLocaleString()}
+                        <span className="ml-1 font-sans text-xs not-italic text-ink-500">g</span>
                       </span>
-                    ))}
+                      {!sold && (
+                        <Button
+                          className="px-6 py-1.5"
+                          disabled={!check.ok || busy}
+                          title={reasons.join(t('recruit.reasonSep'))}
+                          onClick={() => void run(() => buyFromMarket(slot))}
+                        >
+                          {t('recruit.buy')}
+                        </Button>
+                      )}
+                    </div>
+                    {!check.ok && !sold && (
+                      <p className="mt-1 truncate text-[11px] text-verm-300">{reasons[0]}</p>
+                    )}
                   </div>
-                  {/* 六维带头一个字的标签。光排六个数字是读不出来的 ——
-                      哪个是体质哪个是意志，玩家没有义务背下顺序。 */}
-                  <div className="mt-2 grid grid-cols-6 gap-px text-center">
-                    {slot.fighter.properties.map((p, i) => (
-                      <span key={i} className="bg-ink-900/5 py-1" title={i18n.property(i)}>
-                        <span className="block text-[9px] leading-none text-ink-500">
-                          {i18n.propertyShort(i)}
-                        </span>
-                        <span className="block text-[11px] leading-tight tabular-nums text-ink-900">
-                          {p}
-                        </span>
-                      </span>
-                    ))}
-                  </div>
-                </button>
-
-                <div className="mt-3 flex items-end justify-between gap-2 border-t border-ink-900/10 pt-2">
-                  <span className="font-serif text-xl tabular-nums text-ink-900">
-                    {slot.price.toLocaleString()}
-                    <span className="ml-0.5 text-xs text-ink-500">g</span>
-                  </span>
-                  {sold ? (
-                    <span className="stamp px-2 py-0.5 text-[11px]">{t('recruit.sold')}</span>
-                  ) : (
-                    <Button
-                      className="px-3 py-1 text-sm"
-                      disabled={!check.ok || busy}
-                      title={reasons.join(t('recruit.reasonSep'))}
-                      onClick={() => void run(() => buyFromMarket(slot))}
-                    >
-                      {t('recruit.buy')}
-                    </Button>
-                  )}
-                </div>
-                {!check.ok && !sold && (
-                  <p className="mt-1 text-[11px] text-blood-700">{reasons[0]}</p>
-                )}
-              </div>
+                }
+              />
             )
           })}
         </div>
       </section>
 
       {/* ── 船货（盲抽） ──────────────────────────── */}
-      <section className="tablet flex flex-col items-center gap-3 rounded-sm px-6 py-6 text-center sm:flex-row sm:justify-between sm:text-left">
+      <section className="cut-card flex flex-col items-center gap-3 bg-gradient-to-r from-night-700/95 via-night-800/95 to-verm-700/40 px-8 py-6 text-center shadow-[inset_0_2px_0_var(--color-verm-500)] sm:flex-row sm:justify-between sm:text-left">
         <div>
-          <h2 className="font-serif text-xl text-parchment-100">{t('recruit.shipTitle')}</h2>
+          <h2 className="text-2xl font-black text-white">{t('recruit.shipTitle')}</h2>
           <p className="mt-1 max-w-xl font-serif text-sm leading-6 text-ink-300">
             {t('recruit.shipBody', { cost: GAME_CONSTANTS.RECRUIT_COST })}
             <span className="text-ink-500">{t('recruit.shipNote')}</span>

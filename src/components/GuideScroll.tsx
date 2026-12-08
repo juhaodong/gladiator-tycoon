@@ -26,14 +26,14 @@ export function GuideScroll({ progress, onDismiss }: Props) {
 
   return (
     // 摆在今日赛程那一排里，和名帖并列 —— 玩家找"今天该干嘛"就是在看这一排
-    <div className="flex w-60 shrink-0 flex-col overflow-hidden rounded-sm bg-parchment-100/95 shadow-lg shadow-black/50 backdrop-blur-sm">
+    <div className="flex w-60 shrink-0 flex-col overflow-hidden parchment cut-card [--cut:12px]">
       <div className="h-1 bg-gradient-to-r from-bronze-600 via-bronze-400 to-bronze-600" />
 
       <button
         onClick={() => setOpen((v) => !v)}
         className="flex w-full items-baseline justify-between px-3 py-2 text-left"
       >
-        <span className="font-serif text-sm tracking-wide text-ink-900">
+        <span className="text-sm font-black tracking-wide text-ink-900">
           {allDone ? t('guide.doneTitle') : t('guide.title')}
         </span>
         <span className="text-[10px] tabular-nums text-ink-500">
@@ -43,7 +43,7 @@ export function GuideScroll({ progress, onDismiss }: Props) {
 
       {/* 限高：英 / 德的步骤说明更长，撑高这一行会把上面的赛程开关顶到左侧去处栏上 */}
       {open && (
-        <div className="max-h-48 overflow-y-auto px-3 pb-3">
+        <div className="max-h-[128px] overflow-y-auto px-3 pb-3">
           {allDone ? (
             <p className="font-serif text-[12px] leading-5 text-ink-700">{t('guide.doneText')}</p>
           ) : (
