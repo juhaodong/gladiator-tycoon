@@ -1,5 +1,5 @@
 // 赛季循环：流水累加、落幕结算、评级、传奇墙、赛季奖赏、新一季的场子变大。
-// 纯函数。数字在 data/season.ts，文档 docs/06 §6、docs/99 §7.27。
+// 纯函数。数字在 data/season.ts，文档 docs/06 §6、docs/99 §7.30。
 
 import {
   LEGEND_WALL_MAX,

@@ -150,7 +150,7 @@ describe('一整季照常玩', () => {
   }, 120000)
 })
 
-describe('两季照常玩（赛季循环，docs/99 §7.28）', () => {
+describe('两季照常玩（赛季循环，docs/99 §7.30）', () => {
   it('第二季场子变大也不破产；第一季落幕记了一条，评级不全是 F', async () => {
     const ratings: string[] = []
     for (const owner of ['season-a', 'season-c']) {
