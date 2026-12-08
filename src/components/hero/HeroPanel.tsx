@@ -1,4 +1,7 @@
 // 档案页左栏：实时 3D 立绘站在一块斜切的展台上，名号、稀有度、六维压在下面。
+import { heroLookOf } from './look'
+import { usePortrait } from './bake'
+import { portraitOf } from '../../domain/avatar/portrait'
 import { lazy, Suspense } from 'react'
 
 import { getCulture } from '../../data/cultures'
@@ -9,7 +12,7 @@ import type { Fighter } from '../../models/Fighter'
 import { SkillBadge } from '../SkillBadge'
 import { rarityStyle } from '../ui/rarity'
 import { RarityBadge } from '../ui/RarityBadge'
-import { gearOfWeapon, portraitUrl } from './portrait'
+import { gearOfWeapon } from './portrait'
 
 const HeroStage = lazy(() => import('./HeroStage').then((m) => ({ default: m.HeroStage })))
 
@@ -17,6 +20,12 @@ export function HeroPanel({ fighter }: { fighter: Fighter }) {
   const i18n = useI18n()
   const { t } = i18n
   const weapon = WEAPONS[fighter.preferredWeapon]
+  const look = heroLookOf(fighter)
+  const pic = usePortrait({
+    weapon: weapon.type,
+    gender: fighter.gender,
+    portrait: portraitOf(fighter),
+  })
   const culture = getCulture(fighter.cultureName)
   const gifted = new Set(culture.giftedSkills)
   const st = rarityStyle(fighter.rare)
@@ -39,7 +48,7 @@ export function HeroPanel({ fighter }: { fighter: Fighter }) {
         <Suspense
           fallback={
             <img
-              src={portraitUrl(weapon.type)}
+              src={pic.src}
               alt=""
               className="absolute inset-0 h-full w-full object-contain object-bottom"
             />
@@ -49,6 +58,8 @@ export function HeroPanel({ fighter }: { fighter: Fighter }) {
             <HeroStage
               key={fighter.id}
               gear={gearOfWeapon(weapon.type)}
+              female={look.female}
+              look={look.look}
               className="!absolute inset-0"
             />
           )}

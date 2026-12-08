@@ -234,6 +234,11 @@ export interface VrmFighterProps {
   expression?: Partial<Record<string, number>>
   gear?: VrmGear
   /**
+   * 按个人覆盖长相（不给就按流派默认）：skin 是乘到底模皮肤上的颜色，hair 是发色。
+   * 换长相要配一个自己的 instance —— 染色是改在材质上的，同一份模型只染一次。
+   */
+  look?: { skin?: string; hair?: string }
+  /**
    * 循环出招（工坊用）：每 cycle 秒出一招，offset 错开几个人；impact = 这个人的命中管冲击帧和推镜。
    * 时间读 time()（秒）：工坊逐帧截图时钉在 window.__wsTime。
    */
@@ -496,6 +501,7 @@ export function VrmFighter({
   hideWeapon,
   clip,
   clipAt,
+  look,
 }: VrmFighterProps) {
   const bodyRef = useRef<THREE.Group>(null)
   const [vrm, setVrm] = useState<VRM | null>(null)
@@ -529,8 +535,9 @@ export function VrmFighter({
     let live = true
     loadVrm(url, instance ?? gear).then((v) => {
       if (!live) return
-      tintSkin(v, SKIN_TONE[LOOK[gear].skin])
-      if (LOOK[gear].hair) dyeHair(v, LOOK[gear].hair!)
+      tintSkin(v, look?.skin ? new THREE.Color(look.skin) : SKIN_TONE[LOOK[gear].skin])
+      const hair = look?.hair ?? LOOK[gear].hair
+      if (hair) dyeHair(v, hair)
       addFclParts(v)
       // 眼睛看镜头
       if (v.lookAt) v.lookAt.target = camera
@@ -549,6 +556,8 @@ export function VrmFighter({
     return () => {
       live = false
     }
+    // look 只在换 instance 时才生效（见上面的说明），不进依赖
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, team, camera, gear, instance])
   // 出招时：拟声字躲这个人的脸；自动取景框住整招的包围盒（整招采样一遍，镜头不跟着晃）
   useEffect(() => {

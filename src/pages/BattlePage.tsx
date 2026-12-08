@@ -569,7 +569,15 @@ function Strip({
     >
       <span className={`flex items-center gap-2 ${mirror ? 'flex-row-reverse' : ''}`}>
         {/* 头像和 3D 里这个人同一套装备 —— 一眼认出是谁、哪边的 */}
-        <BustFrame weapon={weapon} rare={f.rare} team={f.side} size={36} dead={!f.alive} />
+        <BustFrame
+          weapon={weapon}
+          rare={f.rare}
+          gender={f.gender}
+          portrait={f.portrait}
+          team={f.side}
+          size={36}
+          dead={!f.alive}
+        />
         <span className={`w-36 ${mirror ? 'text-right' : ''}`}>
           <span className={`flex items-baseline gap-1.5 ${mirror ? 'flex-row-reverse' : ''}`}>
             <span className="truncate text-xs font-bold text-parchment-50">
@@ -754,6 +762,7 @@ function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
     cultureName: f.cultureName,
     rare: f.rare,
     portrait: portraitOf(f),
+    gender: f.gender,
     pos: side === 'blue' ? [1, 1] : [2, 2],
     hp: maxHp,
     maxHp,

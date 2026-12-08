@@ -1,6 +1,6 @@
 // 立绘图：public/portraits/{流派}-{队}.webp —— 用 #portraits 摄影棚、透明底拍的 3D 亮相。
-// 现在 3D 斗士的外观只随流派变（肤色、发色也按流派定，见 scene/vrm/VrmFighter 的 LOOK），
-// 所以七流派 × 两队 14 张图就够了。哪天每人长得不一样了，再换成按人实时渲染。
+// 这 14 张（七流派 × 两队）是通用图：每个人自己的立绘由 bake.ts 在浏览器里按性别、肤色、发色现拍，
+// 拍好之前、或者没有 WebGL 时，用这里的顶着。
 
 import type React from 'react'
 
@@ -42,8 +42,13 @@ const FACE: Record<Gear, { x: number; y: number }> = {
  * 半身裁切：图放大到框高的 zoom 倍，脸摆在框里 (50%, faceAt)。
  * 返回给 <img> 的 style（框要 position: relative; overflow: hidden）。
  */
-export function bustStyle(weapon: WeaponType, zoom = 2, faceAt = 0.28): React.CSSProperties {
-  const f = FACE[GEAR_OF[weapon]]
+export function bustStyle(
+  weapon: WeaponType,
+  zoom = 2,
+  faceAt = 0.28,
+  face?: { x: number; y: number },
+): React.CSSProperties {
+  const f = face ?? FACE[GEAR_OF[weapon]]
   return {
     position: 'absolute',
     height: `${zoom * 100}%`,

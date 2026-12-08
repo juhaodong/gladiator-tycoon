@@ -8,7 +8,9 @@ import { PROPERTY_NAMES } from '../data/properties'
 import { WEAPONS } from '../data/weapons'
 import { useI18n } from '../hooks/useI18n'
 import type { Fighter } from '../models/Fighter'
-import { bustStyle, portraitUrl } from './hero/portrait'
+import { usePortrait } from './hero/bake'
+import { portraitOf } from '../domain/avatar/portrait'
+import { bustStyle } from './hero/portrait'
 import { SkillBadge } from './SkillBadge'
 import { rarityStyle } from './ui/rarity'
 import { RarityBadge } from './ui/RarityBadge'
@@ -27,6 +29,11 @@ interface Props {
 
 export function FighterCard({ fighter, onClick, compact = false, footer, dim, corner }: Props) {
   const weapon = WEAPONS[fighter.preferredWeapon]
+  const pic = usePortrait({
+    weapon: weapon.type,
+    gender: fighter.gender,
+    portrait: portraitOf(fighter),
+  })
   const culture = getCulture(fighter.cultureName)
   const giftedSet = new Set(culture.giftedSkills)
   const i18n = useI18n()
@@ -54,11 +61,11 @@ export function FighterCard({ fighter, onClick, compact = false, footer, dim, co
         />
         <div className="absolute inset-0 bg-[repeating-linear-gradient(-60deg,transparent_0_14px,rgba(255,255,255,.04)_14px_16px)]" />
         <img
-          src={portraitUrl(weapon.type)}
+          src={pic.src}
           alt=""
           draggable={false}
           loading="lazy"
-          style={bustStyle(weapon.type)}
+          style={bustStyle(weapon.type, 2, 0.28, pic.face)}
           className={`transition duration-300 ${onClick ? 'group-hover:brightness-110' : ''} ${
             dead ? 'grayscale' : ''
           }`}

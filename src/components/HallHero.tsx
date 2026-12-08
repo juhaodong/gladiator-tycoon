@@ -1,6 +1,9 @@
 // 大厅的当家斗士：左边一列名号与属性，中间一张大立绘（3D 渲染的透明底亮相图）。
 // 院里没人时换成一个剪影，告诉玩家去市场。
 
+import { heroLookOf } from './hero/look'
+import { usePortrait } from './hero/bake'
+import { portraitOf } from '../domain/avatar/portrait'
 import { lazy, Suspense } from 'react'
 
 import { getCulture } from '../data/cultures'
@@ -8,7 +11,7 @@ import { PROPERTY_NAMES } from '../data/properties'
 import { WEAPONS } from '../data/weapons'
 import { useI18n } from '../hooks/useI18n'
 import type { Fighter } from '../models/Fighter'
-import { gearOfWeapon, portraitUrl } from './hero/portrait'
+import { gearOfWeapon } from './hero/portrait'
 import { SkillBadge } from './SkillBadge'
 import { rarityStyle } from './ui/rarity'
 import { RarityBadge } from './ui/RarityBadge'
@@ -25,6 +28,15 @@ interface Props {
 export function HallHero({ fighter, onOpen, onMarket }: Props) {
   const i18n = useI18n()
   const { t } = i18n
+  const pic = usePortrait(
+    fighter
+      ? {
+          weapon: WEAPONS[fighter.preferredWeapon].type,
+          gender: fighter.gender,
+          portrait: portraitOf(fighter),
+        }
+      : { weapon: 'Shield' },
+  )
 
   if (!fighter) {
     return (
@@ -44,6 +56,7 @@ export function HallHero({ fighter, onOpen, onMarket }: Props) {
   const culture = getCulture(fighter.cultureName)
   const gifted = new Set(culture.giftedSkills)
   const weapon = WEAPONS[fighter.preferredWeapon]
+  const look = heroLookOf(fighter)
   const st = rarityStyle(fighter.rare)
 
   return (
@@ -62,7 +75,7 @@ export function HallHero({ fighter, onOpen, onMarket }: Props) {
         <Suspense
           fallback={
             <img
-              src={portraitUrl(weapon.type)}
+              src={pic.src}
               alt=""
               draggable={false}
               className="relative h-full w-full object-contain object-bottom"
@@ -72,6 +85,8 @@ export function HallHero({ fighter, onOpen, onMarket }: Props) {
           <HeroStage
             key={fighter.id}
             gear={gearOfWeapon(weapon.type)}
+            female={look.female}
+            look={look.look}
             className="!absolute inset-0"
           />
         </Suspense>
