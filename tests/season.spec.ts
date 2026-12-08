@@ -248,3 +248,19 @@ describe('第二、三季的剧情', () => {
     expect(pendingBeat(s)).toBeUndefined()
   })
 })
+
+describe('经理手册的往事', () => {
+  it('结局成对记进 seen，手册里只列真演了的那个', async () => {
+    const { seenBeats } = await import('../src/domain/progression')
+    const s = emptySave('o', '测试')
+    s.story = {
+      seen: ['endingWon', 'endingLost', 's2EndingWon', 's2EndingLost'],
+      finale: 'lost',
+      finales: { '2': 'won' },
+    }
+    const ids = seenBeats(s).map((b) => b.id)
+    expect(ids).toEqual(expect.arrayContaining(['endingLost', 's2EndingWon']))
+    expect(ids).not.toContain('endingWon')
+    expect(ids).not.toContain('s2EndingLost')
+  })
+})

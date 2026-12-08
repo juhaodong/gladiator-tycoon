@@ -128,6 +128,13 @@ export function pendingBeat(save: Save): StoryBeatDef | undefined {
 /** 已经演过的段落（经理手册里能翻回去看） */
 export function seenBeats(save: Save): StoryBeatDef[] {
   const seen = new Set(save.story?.seen ?? [])
+  // 结局成对记进 seen（演一个、另一个当演过了），手册里只列真演了的那个
+  for (const [won, lost] of ENDING_PAIRS) {
+    const season = storyBeat(won).season ?? 1
+    const r = season === 1 ? save.story?.finale : finaleIn(save, season)
+    seen.delete(r === 'won' ? lost : won)
+    if (r === undefined) seen.delete(lost)
+  }
   return STORY_BEATS.filter((b) => seen.has(b.id))
 }
 
