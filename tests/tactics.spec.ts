@@ -122,6 +122,7 @@ function weaponState(name: string) {
     proficiency: w.proficiency,
     name: w.name,
     type: w.type,
+    grip: w.grip,
     rear: w.rear,
     far: w.far,
     toughness: w.toughness,

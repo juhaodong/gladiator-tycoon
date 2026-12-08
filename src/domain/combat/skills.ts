@@ -10,6 +10,7 @@ import type { BattleEvent, SkillTextParams } from '../../models/Battle'
 import type { FighterBattleState, Modifier } from './types'
 import type { Rng } from '../rng'
 import { adjustStamina } from './stamina'
+import { raisedShieldHp, shieldUp, weaponState } from './loadout'
 
 export interface SkillContext {
   self: FighterBattleState // 技能持有者
@@ -76,19 +77,12 @@ function isRanged(t: WeaponType): boolean {
 function dropWeapon(ctx: SkillContext, f: FighterBattleState, text: string, v: string): void {
   if (f.weapon.type === 'BareHand') return
   const bare = WEAPONS[0]
-  f.weapon = {
-    proficiency: bare.proficiency,
-    name: bare.name,
-    type: bare.type,
-    rear: bare.rear,
-    far: bare.far,
-    toughness: bare.toughness,
-    damage: bare.damage,
-  }
+  f.weapon = weaponState(0)
   ctx.events.push({
     type: 'weapon-switch',
     fighterId: f.id,
     toWeapon: bare.name,
+    shieldHp: raisedShieldHp(f),
     dropped: true,
   })
   ctx.events.push({
@@ -154,7 +148,7 @@ const quickPunch: SkillFn = (ctx) => {
 const shieldBreak: SkillFn = (ctx) => {
   const { defender, attacker } = ctx
   if (!defender || !attacker) return
-  if (defender.weapon.type !== 'Shield') return
+  if (!shieldUp(defender)) return
   buff(
     ctx,
     attacker,
@@ -267,7 +261,7 @@ const disarm: SkillFn = (ctx) => {
     fighterId: defender.id,
     toWeapon: defender.weapon.name,
     ammo: defender.weapon.ammo,
-    shieldHp: defender.weapon.hp,
+    shieldHp: raisedShieldHp(defender),
   })
 }
 

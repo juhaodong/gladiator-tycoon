@@ -350,7 +350,8 @@ function WeaponLine({
 
   const def = WEAPONS.find((w) => w.name === name)
   const ammoMax = def?.count
-  const shieldHpMax = def?.hp
+  // 盾在左臂上，和右手的兵器同时在手；耐久上限按盾牌本身
+  const shieldHpMax = WEAPONS.find((w) => w.grip === 'off')?.hp
   const showAmmo = primary && ammo !== undefined && ammoMax !== undefined
   const showShieldHp = primary && shieldHp !== undefined && shieldHpMax !== undefined
 

@@ -14,6 +14,7 @@ import { SkillBadge, TalentBadge } from '../SkillBadge'
 import { rarityStyle } from '../ui/rarity'
 import { RarityBadge } from '../ui/RarityBadge'
 import { gearOfWeapon } from './portrait'
+import { loadoutOf } from '../../domain/combat/loadout'
 
 const HeroStage = lazy(() => import('./HeroStage').then((m) => ({ default: m.HeroStage })))
 
@@ -84,6 +85,7 @@ export function HeroPanel({ fighter }: { fighter: Fighter }) {
             n: fighter.proficiencies[fighter.preferredWeapon],
           })}
         </div>
+        <GearLine fighter={fighter} />
         <div className="mt-3 grid grid-cols-6 gap-1.5">
           {PROPERTY_NAMES.map((n, i) => (
             <div
@@ -112,5 +114,38 @@ export function HeroPanel({ fighter }: { fighter: Fighter }) {
         )}
       </div>
     </section>
+  )
+}
+
+/** 上场带什么：右手 / 左臂 / 备用，各标单手双手 —— 盾只配单手兵器 */
+function GearLine({ fighter }: { fighter: Fighter }) {
+  const i18n = useI18n()
+  const { t } = i18n
+  const kit = loadoutOf(fighter.proficiencies, fighter.preferredWeapon)
+  const main = WEAPONS[kit.main]
+  const spare = kit.second !== undefined ? WEAPONS[kit.second] : undefined
+  const grip = (g: string) => (g === 'two' ? t('fighter.gear.two') : t('fighter.gear.one'))
+  const chip = 'cut bg-night-950/60 px-2 py-0.5 [--cut:5px]'
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[13px] text-ink-700">
+      <span className={chip}>
+        {t('fighter.gear.main', { w: i18n.weapon(main.name) })}
+        <span className="ml-1 text-gold-300">{grip(main.grip)}</span>
+      </span>
+      {kit.offhand !== undefined && (
+        <span className={chip}>
+          {t('fighter.gear.off', { w: i18n.weapon(WEAPONS[kit.offhand].name) })}
+        </span>
+      )}
+      {spare && (
+        <span className={chip}>
+          {t('fighter.gear.spare', { w: i18n.weapon(spare.name) })}
+          <span className="ml-1 text-gold-300">{grip(spare.grip)}</span>
+        </span>
+      )}
+      {kit.offhand !== undefined && (main.grip === 'two' || spare?.grip === 'two') && (
+        <span className="text-[12px] text-ink-500">{t('fighter.gear.slung')}</span>
+      )}
+    </div>
   )
 }

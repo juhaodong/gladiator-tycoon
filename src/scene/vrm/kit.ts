@@ -1839,8 +1839,11 @@ export function buildVrmKit(
     attach('upperChest', g, back)
   }
 
-  // ── 盾：鱼盔的大弧形长方盾（scutum）；色雷斯小方盾（parmula）；重装枪小圆盾。阵营色面 + 铜边 + 中心凸 ──
-  if (has('murmillo', 'thraex', 'hoplo')) {
+  // ── 盾：鱼盔的大弧形长方盾（scutum）。阵营色面 + 铜边 + 中心凸 ──
+  // 盾是副手装备，只配单手兵器（规则见 domain/combat/loadout.ts）。画面跟规则走：
+  // 只有真的举着盾的人（行头 = 鱼盔）才画盾。色雷斯（短剑、没练盾）和枪斗士（长枪是双手兵器）
+  // 以前各挂一面装饰小盾，规则里却挡不了刀 —— 去掉了，下面 thraex / hoplo 的分支留着备用。
+  if (has('murmillo')) {
     // 按持盾者身高定尺寸：盾高 = 下巴到大腿中段（静止姿势量），宽 = 高 × 0.6
     const chin = head.y - 0.03
     const midThigh = (hips.y + at('leftLowerLeg').y) / 2
