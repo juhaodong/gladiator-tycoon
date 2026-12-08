@@ -30,11 +30,11 @@ export const SKILLS: readonly SkillDef[] = [
   { name: '碎盾攻击', timing: 'Hitted', chance: 100, weight: 1, description: '盾面被砸出裂痕。' },
   { name: '致命攻击', timing: 'Hitted', chance: 20, weight: 0.5, description: '致命一击！' },
   { name: '幽灵连击', timing: 'Hitted', chance: 100, weight: 1, description: '连击进入了幽灵之境。' },
-  { name: '恩赐解脱', timing: 'Hitted', chance: 10, weight: 0.5, description: '你已超脱苦海。' },
+  { name: '恩赐解脱', timing: 'Hitted', chance: 30, weight: 0.5, description: '你已超脱苦海。' },
   { name: '力大无穷', timing: 'Hitted', chance: 20, weight: 1, description: '撼山之力，对手喘不过气。' },
   { name: '连击', timing: 'Hitted', chance: 15, weight: 0.5, description: '紧接而至的第二击。' },
   { name: '眩晕重击', timing: 'Hitted', chance: 20, weight: 1, description: '一记重击让对手头晕目眩。' },
-  { name: '缴械', timing: 'Hitted', chance: 5, weight: 1, description: '将对手的兵器击落在地。' },
+  { name: '缴械', timing: 'Hitted', chance: 10, weight: 1, description: '将对手的兵器击落在地。' },
   { name: '灵活脚步', timing: 'Moving', chance: 100, weight: 1, description: '以灵活的脚步保持距离。' },
   { name: '跳跃攻击', timing: 'Moving', chance: 100, weight: 1, description: '一记跃身突进。' },
   { name: '偏斜', timing: 'Dogded', chance: 100, weight: 1, description: '偏斜对手攻势。' },
@@ -42,8 +42,8 @@ export const SKILLS: readonly SkillDef[] = [
   { name: '快速回避', timing: 'Dogded', chance: 100, weight: 1, description: '快速回避。' },
   { name: '灵活反击', timing: 'Dogded', chance: 100, weight: 1, description: '闪避之后顺势反击。' },
   { name: '致残攻击', timing: 'Hitted', chance: 20, weight: 1, description: '一击使对手腿脚不便。' },
-  { name: '格挡反击', timing: 'Blocked', chance: 20, weight: 1, description: '成功格挡后顺势反击！' },
-  { name: '力竭一击', timing: 'GetBlocked', chance: 50, weight: 1, description: '被挡也要拼命再来。' },
+  { name: '格挡反击', timing: 'Blocked', chance: 50, weight: 1, description: '成功格挡后顺势反击！' },
+  { name: '力竭一击', timing: 'GetBlocked', chance: 80, weight: 1, description: '被挡也要拼命再来。' },
   { name: '绝境之虎', timing: 'NearDeath', chance: 50, weight: 0.5, description: '困兽之斗，力量爆发！' },
   { name: '嗜血渴望', timing: 'Rest', chance: 100, weight: 1, description: '嗜血。' },
   { name: '震慑', timing: 'Rest', chance: 100, weight: 1, description: '威压全场。' },
@@ -64,6 +64,37 @@ export const SKILLS: readonly SkillDef[] = [
     special: true,
   },
 ]
+
+/**
+ * 技能里会被调的数字。12-08 用胜率模拟审过一遍（tests/skill-balance.spec.ts），
+ * 动之前先看 docs/03「强度审查」那张表。
+ */
+export const SKILL_TUNING = {
+  /** 嗜血渴望：每丢 maxHp 的这一比例，全属性 +1；封顶 cap。只涨不叠 —— 每次休整补到当前档位。 */
+  bloodthirst: { hpFractionPerPoint: 0.3, cap: 2 },
+  /** 震慑：开场第一次休整对每个敌人全属性 -props，持续 rounds 回合；一场只吼一次。 */
+  intimidate: { props: 1, rounds: 5 },
+  /** 灵活脚步：挪过步之后，下一次闪避判定 +dodge（两回合内没用上就作废）。 */
+  nimbleSteps: { dodge: 0.35, rounds: 2 },
+  /** 跳跃攻击：本场第一次挪步后，下一次命中伤害 ×damageMult。 */
+  jumpAttack: { damageMult: 1.6, rounds: 2 },
+  /** 迅捷：整场移动 +move，闪避判定 +dodge。 */
+  swift: { move: 4, dodge: 0.08 },
+  /** 快速回避：闪过一次之后，下一次闪避判定 +dodge。 */
+  evasion: { dodge: 0.3, rounds: 2 },
+  /** 致残攻击：对手敏捷 -agility（整场）。 */
+  cripple: { agility: 2 },
+  /** 幽灵连击：连击数到这个数，下一击 ×2。 */
+  ghostCombo: { combo: 4 },
+  /** 濒死类技能（绝境之虎 / 全能之神）的触发线：生命低于 maxHp 的这一比例。一场只触发一次。 */
+  lastStandHp: 0.3,
+  /** 绝境之虎：回 heal 血，全属性 +props（整场）。 */
+  cornered: { heal: 30, props: 1 },
+  /** 全能之神（特殊）：回 heal 血，全属性 +props（整场）。 */
+  omnipotent: { heal: 30, props: 1 },
+  /** 碎盾攻击：打在盾上之后，下一次命中伤害 ×damageMult。 */
+  shieldBreak: { damageMult: 1.3 },
+} as const
 
 export function getSkill(name: string): SkillDef {
   const s = SKILLS.find((x) => x.name === name)

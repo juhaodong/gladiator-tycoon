@@ -133,8 +133,11 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
     }
   }
 
-  // 2. 远程 + 有"灵活脚步" + 已在 far 范围内 → 试图风筝
-  const hasKite = self.skills.includes('灵活脚步') || order.kite
+  // 2. 远程 + 游斗军令 + 已在 far 范围内 → 试图风筝
+  // （以前「灵活脚步」技能也会触发这里。一回合只做一件事，退一步就少射一箭，
+  // 带这技能的弓手反而更容易输；灵活脚步现在改成挪步后的闪避加成，见 skills.ts。
+  // 风筝留给玩家自己下的游斗军令。）
+  const hasKite = order.kite
   if (hasKite && self.weapon.far > 3 && dist <= self.weapon.far && dist <= self.weapon.rear + 2) {
     const back = stepAway(
       self.pos,

@@ -210,11 +210,11 @@ export const RARES = [
 | 4   | 碎盾攻击 | Hitted     | 100%           |
 | 5   | 致命攻击 | Hitted     | 20%            |
 | 6   | 幽灵连击 | Hitted     | 100% (条件)    |
-| 7   | 恩赐解脱 | Hitted     | 10% (条件)     |
+| 7   | 恩赐解脱 | Hitted     | 30% (条件)     |
 | 8   | 力大无穷 | Hitted     | 20%            |
 | 9   | 连击     | Hitted     | 15%            |
 | 10  | 眩晕重击 | Hitted     | 20%            |
-| 11  | 缴械     | Hitted     | 5%             |
+| 11  | 缴械     | Hitted     | 10%            |
 | 12  | 灵活脚步 | Moving     | 100%           |
 | 13  | 跳跃攻击 | Moving     | 100% (1 次/战) |
 | 14  | 偏斜     | Dogded     | 100%           |
@@ -222,17 +222,17 @@ export const RARES = [
 | 16  | 快速回避 | Dogded     | 100%           |
 | 17  | 灵活反击 | Dogded     | 100%           |
 | 18  | 致残攻击 | Hitted     | 20%            |
-| 19  | 格挡反击 | Blocked    | 20%            |
-| 20  | 力竭一击 | GetBlocked | 50%            |
-| 21  | 绝境之虎 | NearDeath  | 50%            |
-| 22  | 嗜血渴望 | Rest       | 100%           |
-| 23  | 震慑     | Rest       | 100%           |
-| S1  | 全能之神 | NearDeath  | 100%           |
+| 19  | 格挡反击 | Blocked    | 50%            |
+| 20  | 力竭一击 | GetBlocked | 80%            |
+| 21  | 绝境之虎 | NearDeath  | 50% (1 次/战)  |
+| 22  | 嗜血渴望 | Rest       | 100% (封顶 +2) |
+| 23  | 震慑     | Rest       | 100% (1 次/战) |
+| S1  | 全能之神 | NearDeath  | 100% (1 次/战) |
 | S2  | 毁灭化身 | Hitted     | 100%           |
 
 来源：`[原型 Skills.js]` 完整 25 条。
 
-详细 effect 见 `03-skills-catalogue.md`。
+详细 effect 见 `03-skills-catalogue.md`。效果里的数字（嗜血档位、震慑时长、各种加成倍率）在 `data/skills.ts SKILL_TUNING`，12-08 的强度审查见 docs/03 末尾。
 
 ---
 

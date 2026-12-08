@@ -129,6 +129,12 @@ export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput>
       .sort((a, b) => b.key - a.key)
       .map((x) => x.f)
 
+    // 先给限时增减减一 —— 和界面在 round-begin 时减一保持同一个时点。
+    // 放在 Rest 技能之后的话，休整时刚挂上的「持续 N 回合」会被当场减掉一回合。
+    for (const f of fighters) {
+      if (f.alive && !f.surrendered) tickModifiers(f)
+    }
+
     // Rest 技能在 round 开始
     for (const f of order) {
       // 嗜血渴望（self）/ 震慑（对每个敌方触发）
@@ -136,7 +142,7 @@ export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput>
       const enemies = fighters.filter((e) => e.side !== f.side && e.alive && !e.surrendered)
       for (const enemy of enemies) {
         if (f.skills.includes('震慑')) {
-          trySkillsAtTiming('Rest', { self: f, defender: enemy, rng, events })
+          trySkillsAtTiming('Rest', { self: f, defender: enemy, rng, events }, '震慑')
         }
       }
     }
@@ -146,7 +152,6 @@ export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput>
       if (f.alive && !f.surrendered) {
         setStamina(f, f.st + GAME_CONSTANTS.STAMINA_RECOVERY_PER_ROUND, ctx.events)
         f.movePointsRemaining = moveMaxOf(f)
-        tickModifiers(f)
       }
     }
 
