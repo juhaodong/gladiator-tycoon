@@ -29,6 +29,7 @@ import { OpeningLetter } from '../components/OpeningLetter'
 import { EstateDialog } from '../components/EstateDialog'
 import { ExpeditionDialog } from '../components/ExpeditionDialog'
 import { FacilityDialog } from '../components/FacilityDialog'
+import { InfirmaryRoom, TrainingRoom } from '../components/FacilityRooms'
 import { LedgerDialog } from '../components/LedgerDialog'
 import { LudusPlan, type PlotInfo } from '../components/LudusPlan'
 import { MatchDialog } from '../components/MatchDialog'
@@ -93,6 +94,7 @@ export function HomePage() {
   const clearDailyReport = useSaveStore((s) => s.clearDailyReport)
   const expandBarracks = useSaveStore((s) => s.expandBarracks)
   const upgradeFacility = useSaveStore((s) => s.upgradeFacility)
+  const trainFighter = useSaveStore((s) => s.trainFighter)
   const repayDebt = useSaveStore((s) => s.repayDebt)
   const pendingFallen = useSaveStore((s) => s.pendingFallen)
   const markStory = useSaveStore((s) => s.markStory)
@@ -699,7 +701,23 @@ export function HomePage() {
           detail={facilityDetail(openFacility)}
           onUpgrade={(k) => void upgradeFacility(k)}
           onClose={() => setOpenFacility(null)}
-        />
+        >
+          {openFacility === 'training' && levelOf(save.facilities, 'training') > 0 ? (
+            <TrainingRoom
+              save={save}
+              fighters={alive.filter((f) => !away.has(f.id))}
+              onTrain={(id, target) => void trainFighter(id, target)}
+            />
+          ) : openFacility === 'infirmary' && levelOf(save.facilities, 'infirmary') > 0 ? (
+            <InfirmaryRoom
+              save={save}
+              onOpen={(f) => {
+                setOpenFacility(null)
+                navigate('fighter-detail', { fighterId: f.id })
+              }}
+            />
+          ) : undefined}
+        </FacilityDialog>
       )}
 
       {dailyReport && (
