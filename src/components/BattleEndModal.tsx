@@ -44,6 +44,8 @@ interface Props {
     url?: string
     onShare(): void
   }
+  /** 翻看整场纪事（直播时右边的字来不及读） */
+  onLog?(): void
   /** 别人分享来的回放：「回院子」换成「我也去开一座」 */
   viewOnly?: boolean
   onClose(): void
@@ -65,6 +67,7 @@ export function BattleEndModal({
   settlement,
   statusUp,
   share,
+  onLog,
   viewOnly,
   onClose,
   onReplay,
@@ -298,6 +301,14 @@ export function BattleEndModal({
             >
               {t('battleEnd.replay')}
             </button>
+            {onLog && (
+              <button
+                onClick={onLog}
+                className="cut btn-gold-ghost px-5 py-2 text-sm font-bold tracking-widest [--cut:8px]"
+              >
+                {t('battleEnd.log')}
+              </button>
+            )}
             {share && (
               <button
                 onClick={share.onShare}

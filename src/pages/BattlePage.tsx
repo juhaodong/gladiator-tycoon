@@ -59,6 +59,7 @@ export function BattlePage() {
   const [endModalDismissed, setEndModalDismissed] = useState(false)
   const [shareState, setShareState] = useState<ShareState>('idle')
   const [shareLink, setShareLink] = useState<string | undefined>()
+  const [logView, setLogView] = useState(false)
   const [inspectId, setInspectId] = useState<string | null>(null)
   const [soundOn, setSoundOn] = useState(() => !isMuted())
   const renderer = useGraphicsStore((s) => s.renderer)
@@ -516,7 +517,7 @@ export function BattlePage() {
 
       {ended && result && (
         <BattleEndModal
-          open={!endModalDismissed}
+          open={!endModalDismissed && !logView}
           winner={result.winner}
           mvpName={result.mvpId ? narrationActors.get(result.mvpId)?.name : undefined}
           blue={blue.map(toSimpleFighter)}
@@ -535,6 +536,7 @@ export function BattlePage() {
           }
           share={{ state: shareState, url: shareLink, onShare: () => void onShare() }}
           viewOnly={battle.viewOnly}
+          onLog={() => setLogView(true)}
           onClose={() => {
             if (battle.viewOnly) {
               window.location.href = '/'
@@ -551,6 +553,41 @@ export function BattlePage() {
             session.reset()
           }}
         />
+      )}
+
+      {/* ── 整场纪事（结算卡上「战斗记录」打开） ── */}
+      {ended && logView && (
+        <div
+          className="absolute inset-0 z-50 grid place-items-center bg-sand-950/85 backdrop-blur-[3px] sm:px-4 sm:py-6"
+          onClick={() => setLogView(false)}
+        >
+          <div
+            className="flex h-full w-full max-w-2xl flex-col border-cobalt-500/40 bg-night-950/95 shadow-[0_12px_40px_rgba(0,0,0,.6)] sm:h-[88vh] sm:border"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 border-b border-gold-400/25 bg-gradient-to-r from-cobalt-700/40 to-transparent px-4 py-2.5">
+              <span className="kicker text-[10px] text-gold-400">CHRONICLE</span>
+              <span className="text-sm font-bold tracking-widest text-parchment-50">
+                {i18n.t('battleEnd.logTitle')}
+              </span>
+              <span className="flex-1" />
+              <Ctl onClick={() => setLogView(false)} primary>
+                {i18n.t('battleEnd.logBack')}
+              </Ctl>
+            </div>
+            <div className="min-h-0 flex-1">
+              <BattleLog
+                events={events}
+                actors={narrationActors}
+                crowdByIndex={crowdByIndex}
+                bare
+                overlay
+                fromTop
+                heightClass="h-full"
+              />
+            </div>
+          </div>
+        </div>
       )}
 
       {nextFallen && save && (
