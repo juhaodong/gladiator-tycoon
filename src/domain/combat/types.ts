@@ -2,7 +2,7 @@
 
 import type { ProficiencyIndex } from '../../data/proficiencies'
 import type { TacticId } from '../../data/tactics'
-import type { WeaponType } from '../../data/weapons'
+import type { Grip, WeaponType } from '../../data/weapons'
 import type {
   Pos,
   Side,
@@ -18,6 +18,8 @@ export interface WeaponState {
   proficiency: ProficiencyIndex
   name: string
   type: WeaponType
+  /** 单手 / 双手 / 副手（盾）。拿双手兵器时盾不挡 —— 见 loadout.ts */
+  grip: Grip
   rear: number
   far: number
   toughness: number
@@ -78,6 +80,11 @@ export interface FighterBattleState {
   // 装备
   weapon: WeaponState
   secondWeapon?: WeaponState
+  /**
+   * 左臂上的盾（只有鱼盔斗士有）。和 weapon 同时在手：出手用 weapon 的数值，挨打时盾来挡。
+   * 换成双手兵器时盾背到身后、不挡；换回单手兵器又举起来。盾碎了 hp = 0，仍留在这里。
+   */
+  offhand?: WeaponState
 
   // 状态机
   /** 生效中的属性增减。读实际数值一律走 stats.ts。 */

@@ -2,6 +2,7 @@
 // 用规则型策略跑一场，交给 Battle3D 按动作时长演。截图和真机看帧率用。
 //   &n=1..6 每队人数（默认 3）、&seed= 种子、&speed= 倍速、&portrait=1|0 覆盖横竖屏判断
 
+import { loadoutOf, lookOf } from '../domain/combat/loadout'
 import { useEffect, useMemo, useState } from 'react'
 
 import { CompactBattleLog } from '../components/CompactBattleLog'
@@ -64,7 +65,13 @@ export function BattleHarness() {
       ].map(({ f, side }) => ({
         id: f.id,
         side,
-        weapon: WEAPONS[f.preferredWeapon].type,
+        weapon: (() => {
+          const kit = loadoutOf(f.proficiencies, f.preferredWeapon)
+          return lookOf(
+            WEAPONS[kit.main].name,
+            kit.offhand !== undefined && WEAPONS[kit.main].grip !== 'two' ? 1 : undefined,
+          )
+        })(),
         name: f.name,
         maxHp: out.finalStates.find((x) => x.id === f.id)?.maxHp,
       }))

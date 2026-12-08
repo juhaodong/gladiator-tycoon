@@ -14,6 +14,7 @@
 //
 // 这些状态是纯表现，不进 store、不进 domain，只活在这个组件的 ref 里。
 
+import { lookOf } from '../domain/combat/loadout'
 import { useEffect, useMemo, useRef } from 'react'
 
 import { ARENA_SHAPE } from '../data/arena'
@@ -853,7 +854,7 @@ export function BattleArena({
 
         // 小人。锚点是脚，落在血环所在的地面点上；素材面朝右，往左就镜像。
         // 镜像时锚点自动保持 —— 缩放是绕着 translate 后的原点做的。
-        const tok = tokRef.current.get(weaponTypeOf(f.weaponName))
+        const tok = tokRef.current.get(lookOf(f.weaponName, f.mainWeaponShieldHp))
         g.save()
         g.globalAlpha = alpha
         g.translate(cx, groundY)
