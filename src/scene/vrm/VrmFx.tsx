@@ -17,7 +17,7 @@ import type { VRM } from '@pixiv/three-vrm'
 import { CameraPush, Onomatopoeia, SparksAt, type WordHandle } from '../fx'
 import type { VrmKit } from './kit'
 import type { VrmAttack, VrmGear } from './pose'
-import { IMPACT_GATE, IMPACT_ON } from '../stage'
+import { IMPACT_GATE, IMPACT_ON, MISSILE_GATE } from '../stage'
 
 /**
  * 命中的拟声字按招式分：劈砍「斩」（蛮族大剑「轰」）、直刺「刺」/「噗」、拳「砰」/「咚」、
@@ -101,6 +101,8 @@ export interface VrmFxProps {
   push?: boolean
   /** 远程招式命中时镜头会切到目标 */
   cut?: boolean
+  /** 这一下当远程演（近战斗士换上的投枪 / 弓） */
+  asRanged?: () => boolean
 }
 
 export function VrmAttackFx({
@@ -114,6 +116,7 @@ export function VrmAttackFx({
   impact,
   push = impact,
   cut,
+  asRanged,
 }: VrmFxProps) {
   const teamCol = useMemo(() => new THREE.Color(team), [team])
   const ribbon = useMemo(() => {
@@ -190,7 +193,7 @@ export function VrmAttackFx({
     const at = getT()
     const acting = at !== null && at >= 0 && at <= 1
     const tSec = (at ?? 0) * spec.dur
-    const ranged = spec.kind === 'throw' || spec.kind === 'shoot'
+    const ranged = spec.kind === 'throw' || spec.kind === 'shoot' || !!asRanged?.()
     const h: Sample[] = []
     hist.current = h
     let probed = false
@@ -216,7 +219,7 @@ export function VrmAttackFx({
         hitKnown.current = true
       }
       const L = launch.current
-      const fly = !!(flying && L && flyAge !== null && flyAge < flyDur)
+      const fly = !!(!MISSILE_GATE.external && flying && L && flyAge !== null && flyAge < flyDur)
       if (flying) show(flying, fly)
       if (fly && flying && L) {
         flying.position.copy(L.p).addScaledVector(L.d, (FLIGHT * flyAge!) / flyDur)
@@ -353,7 +356,11 @@ export function VrmAttackFx({
     }
 
     // ── 命中 ──
-    const hitAge = acting && at! >= spec.hit ? tSec - spec.hit * spec.dur : null
+    // 战斗里远程的东西由战斗页飞过去：这边不在出手的人跟前放命中的字和闪光
+    const hitAge =
+      acting && at! >= spec.hit && !(ranged && MISSILE_GATE.external)
+        ? tSec - spec.hit * spec.dur
+        : null
     sparkAge.current = METAL.includes(gear) ? hitAge : null
     sparkAt.current = hitPos.current.toArray() as [number, number, number]
     // 镜头切回出手的人之后（命中 0.25 秒后），目标那边的字就不留了（不然会挂在出手的人脸上）

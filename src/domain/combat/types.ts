@@ -2,7 +2,14 @@
 
 import type { ProficiencyIndex } from '../../data/proficiencies'
 import type { WeaponType } from '../../data/weapons'
-import type { Pos, Side, GameAction, BattleEvent, TurnDecision } from '../../models/Battle'
+import type {
+  Pos,
+  Side,
+  GameAction,
+  BattleEvent,
+  TurnDecision,
+  TerrainCell,
+} from '../../models/Battle'
 
 export type { Pos, Side, GameAction, BattleEvent, TurnDecision }
 
@@ -90,6 +97,14 @@ export interface BattleConfig {
   roundLimit: number
   seed: number
   walls?: readonly Pos[] // MVP 可空
+  /** 地形特征；不传 = 按 seed 生成（见 terrain.ts），传 [] = 不要地形 */
+  terrain?: readonly TerrainCell[]
+}
+
+/** 高台 / 沙坑各占哪些格子（posKey）。立柱不在这里 —— 它并进 wallSet 了 */
+export interface TerrainSets {
+  pit: ReadonlySet<string>
+  platform: ReadonlySet<string>
 }
 
 export interface BattleContext {
@@ -99,6 +114,8 @@ export interface BattleContext {
   round: number
   turnCount: number
   wallSet: ReadonlySet<string>
+  /** 高台 / 沙坑；不填 = 没有 */
+  terrain?: TerrainSets
 }
 
 export interface Strategist {

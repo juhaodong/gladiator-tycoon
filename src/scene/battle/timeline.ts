@@ -10,6 +10,7 @@
 // 纯函数、只往后追加：同一串事件前缀排出来的时间表前缀不变——直播（事件还在流进来）
 // 和重看完全一样，逐帧截图也稳定。只读事件和招式时长，不碰 three。
 
+import { SKILLS } from '../../data/skills'
 import { WEAPONS } from '../../data/weapons'
 import type { BattleEvent, Pos } from '../../models/Battle'
 import { VRM_ATTACK, type VrmGear } from '../vrm/pose'
@@ -28,6 +29,12 @@ export const PACE = {
   cellsPerSec: 3,
   /** 中途换上的投枪 / 箭在空中飞的时间 */
   proxyFlight: 0.4,
+  /** 弓手 / 投枪手自己的箭和投枪：离手后多飞这么久才到（看得见它飞） */
+  rangedFlight: 0.3,
+  /** 不在出招里的招式（震慑、绝境之虎…）：亮招式名时停这么久 */
+  skill: 0.6,
+  /** 被打翻的人爬起来 */
+  getup: 0.5,
   /** 出招前镜头推近 */
   push: 0.35,
   /** 收招后停一下再轮到下一个 */
@@ -67,6 +74,8 @@ export interface TLAttack {
   strike: number
   hit: number
   end: number
+  /** 远程：箭 / 投枪离手的时刻 */
+  release?: number
   ranged: boolean
   /** 结果：命中 / 被挡 / 落空（闪开或没打中） */
   result?: 'hit' | 'block' | 'miss'
@@ -79,7 +88,36 @@ export interface TLAttack {
   proxy?: 'javelin' | 'arrow'
   /** 重击：一下掉了目标 HEAVY_SHARE 以上的血（和击杀一起才给冲击帧） */
   heavy?: boolean
+  /** 这一招带出的特殊招式（出手的人自己的技能）：换专属动作、亮招式名 */
+  skill?: string
 }
+
+/** 一次亮出来的招式名 */
+export interface TLSkill {
+  t: number
+  id: string
+  name: string
+}
+
+/** 命中时带出的重招：换重击动作、给冲击帧 */
+export const HEAVY_SKILLS = new Set([
+  '沉重打击',
+  '眩晕重击',
+  '力大无穷',
+  '致命攻击',
+  '恩赐解脱',
+  '致残攻击',
+  '碎盾攻击',
+  '缴械',
+  '擒抱',
+])
+/** 触发后紧跟着再出一招的：招式名和专属动作给下一招 */
+export const FOLLOW_SKILLS = new Set(['连击', '幽灵连击', '灵活反击', '格挡反击', '力竭一击'])
+/** 每次走位都会触发的小被动：不亮招式名，不然一场下来全是它 */
+const QUIET_SKILLS = new Set(['灵活脚步'])
+const SKILL_TIMING = new Map(SKILLS.map((k) => [k.name, k.timing]))
+/** 招式名在画面上停多久 */
+export const SKILL_SHOW = 1.1
 
 /** 一下打掉目标满血的这么多算重击（战斗规则里没有暴击，按伤害占比认） */
 export const HEAVY_SHARE = 0.25
@@ -103,6 +141,14 @@ export interface Timeline {
   moves: Map<string, TLMove[]>
   attacks: TLAttack[]
   hurts: Map<string, { t: number; by: string; block: boolean }[]>
+  /** 被打翻在地的时段（引擎的 stun）：从挨打那一下到下一回合爬起来 */
+  downs: Map<string, { from: number; to: number }[]>
+  /** 体力：每次变化后的值 */
+  st: Map<string, { t: number; st: number; max: number }[]>
+  /** 亮过的招式名（按时间排） */
+  skills: TLSkill[]
+  /** 谁的下一招是哪个招式带出来的（连击、反击） */
+  nextSkill: Map<string, string>
   deaths: Map<string, number>
   hp: Map<string, { t: number; hp: number }[]>
   turns: TLTurn[]
@@ -127,6 +173,10 @@ export function emptyTimeline(): Timeline {
     moves: new Map(),
     attacks: [],
     hurts: new Map(),
+    st: new Map(),
+    downs: new Map(),
+    skills: [],
+    nextSkill: new Map(),
     deaths: new Map(),
     hp: new Map(),
     turns: [],
@@ -264,6 +314,20 @@ export function extendTimeline(
         push(tl.hurts, e.targetId, { t: p.hit, by: e.attackerId, block: true })
       } else if (e.type === 'attack-miss' || e.type === 'dodge') {
         p.result ??= 'miss'
+      } else if (e.type === 'state-change') {
+        // 被打翻：从命中那一下起躺着，直到他下一回合挣扎起身
+        if (e.change === 'stun') push(tl.downs, e.fighterId, { from: p.hit, to: Infinity })
+      } else if (e.type === 'stamina-update') {
+        push(tl.st, e.fighterId, { t: at, st: e.current, max: e.max })
+      } else if (e.type === 'skill-trigger') {
+        if (FOLLOW_SKILLS.has(e.skillName)) tl.nextSkill.set(e.fighterId, e.skillName)
+        else if (e.fighterId === p.id && !p.skill && SKILL_TIMING.get(e.skillName) === 'Hitted') {
+          // 出手的人自己的招式：这一招整个换成专属演出，招式名在起手时就亮
+          p.skill = e.skillName
+          tl.skills.push({ t: p.t0, id: p.id, name: e.skillName })
+          if (HEAVY_SKILLS.has(e.skillName)) p.heavy = true
+        } else tl.skills.push({ t: at, id: e.fighterId, name: e.skillName })
+        tl.skills.sort((x, y) => x.t - y.t)
       } else if (e.type === 'death') {
         tl.gone.add(e.fighterId)
         const t = p.hit + PACE.deathDelay
@@ -308,7 +372,10 @@ export function extendTimeline(
           return false
         }
         const alive = occupied(false)
-        const path = routePath(e.from, e.to, (x, y) => !inside(x, y) || alive(x, y), occupied(true))
+        // 引擎给了实际路线（有地形的场地）就照着走；没有就自己找一条
+        const path = e.path?.length
+          ? [e.from, ...e.path]
+          : routePath(e.from, e.to, (x, y) => !inside(x, y) || alive(x, y), occupied(true))
         tl.at.set(e.fighterId, e.to)
         const dist = [0]
         for (let k = 1; k < path.length; k++)
@@ -337,6 +404,7 @@ export function extendTimeline(
               ? ('javelin' as const)
               : ('arrow' as const)
             : undefined
+        const flight = proxy ? PACE.proxyFlight : specRanged ? PACE.rangedFlight : 0
         const pushAt = tl.cursor
         const t0 = pushAt + PACE.push
         const a: TLAttack = {
@@ -347,10 +415,21 @@ export function extendTimeline(
           t0,
           strike: t0 + spec.strikeFrom * spec.dur,
           // 换上的投枪 / 箭要飞一会儿：命中往后挪 PACE.proxyFlight
-          hit: t0 + spec.hit * spec.dur + (proxy ? PACE.proxyFlight : 0),
-          end: t0 + spec.dur + (proxy ? PACE.proxyFlight : 0),
+          hit: t0 + spec.hit * spec.dur + flight,
+          end: t0 + spec.dur + flight,
           ranged: specRanged || !!proxy,
+          release: proxy
+            ? t0 + spec.strikeFrom * spec.dur
+            : specRanged
+              ? t0 + (spec.release ?? spec.strikeFrom) * spec.dur
+              : undefined,
           proxy,
+        }
+        const led = tl.nextSkill.get(e.attackerId)
+        if (led) {
+          tl.nextSkill.delete(e.attackerId)
+          a.skill = led
+          tl.skills.push({ t: pushAt, id: a.id, name: led })
         }
         tl.attacks.push(a)
         tl.pending = a
@@ -365,6 +444,38 @@ export function extendTimeline(
         tl.reveal.push(tl.cursor)
         tl.cursor += PACE.fall
         tl.end = Math.max(tl.end, tl.cursor)
+        break
+      }
+      case 'state-change': {
+        tl.reveal.push(tl.cursor)
+        if (e.change === 'unstun') {
+          const d = tl.downs.get(e.fighterId)
+          const last = d?.[d.length - 1]
+          if (last && last.to === Infinity) {
+            last.to = tl.cursor
+            // 爬起来要一点时间
+            gap(tl, PACE.getup)
+          }
+        }
+        break
+      }
+      case 'stamina-update':
+        push(tl.st, e.fighterId, { t: tl.cursor, st: e.current, max: e.max })
+        tl.reveal.push(tl.cursor)
+        break
+      case 'skill-trigger': {
+        tl.reveal.push(tl.cursor)
+        if (FOLLOW_SKILLS.has(e.skillName)) {
+          tl.nextSkill.set(e.fighterId, e.skillName)
+          break
+        }
+        // 开场就挂上的被动（迅捷之类）不停下来演；其余的亮一下招式名，停半拍
+        if (SKILL_TIMING.get(e.skillName) === 'Initial' || QUIET_SKILLS.has(e.skillName)) break
+        // 震慑这类一次压全场的，每个被压的人各有一条事件：只亮一次
+        const prev = events[i - 1]
+        if (prev?.type === 'skill-trigger' && prev.skillName === e.skillName) break
+        tl.skills.push({ t: tl.cursor, id: e.fighterId, name: e.skillName })
+        gap(tl, PACE.skill)
         break
       }
       case 'battle-end': {
@@ -476,6 +587,31 @@ export function placeAt(
     }
   }
   return { x, y, walking: false, walked }
+}
+
+/** 在时刻 t 这个人是不是被打翻在地：是的话返回倒下的时刻 */
+export function downAt(tl: Timeline, id: string, t: number) {
+  for (const d of tl.downs.get(id) ?? []) if (t >= d.from && t < d.to) return d.from
+  return undefined
+}
+
+/** 在时刻 t 的体力占比 0..1（还没变过 = 满） */
+export function staminaAt(tl: Timeline, id: string, t: number) {
+  let v = 1
+  for (const h of tl.st.get(id) ?? []) {
+    if (h.t > t) break
+    v = h.max > 0 ? Math.max(0, Math.min(1, h.st / h.max)) : 0
+  }
+  return v
+}
+
+/** 在时刻 t 正亮着的招式名（最近的一个） */
+export function skillAt(tl: Timeline, t: number) {
+  for (let i = tl.skills.length - 1; i >= 0; i--) {
+    const k = tl.skills[i]
+    if (k.t <= t) return t - k.t < SKILL_SHOW ? k : undefined
+  }
+  return undefined
 }
 
 /** 在时刻 t 的血量（没挨过打 = undefined，用满血） */

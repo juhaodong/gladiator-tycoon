@@ -3,6 +3,7 @@
 //
 // 只读 data/ 的类型，不碰 store / services / domain。
 
+import type { ClipPose } from '../anim/clips'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
@@ -244,6 +245,8 @@ export interface VrmFighterProps {
     push?: boolean
     /** 远程招式：出手前镜头框住自己，命中时硬切到目标（工坊攻击条用） */
     cut?: boolean
+    /** 这一下其实是远程（近战斗士换上投枪 / 弓）：不出刀光，不在自己跟前放命中字 */
+    asRanged?: () => boolean
     time: (clock: number) => number
   }
   /** 挨打：每 cycle 秒、在 at 秒（循环内）被打中一次，后仰再回架势 */
@@ -271,8 +274,23 @@ export interface VrmFighterProps {
    * 特效（刀光、拟声字）是按世界坐标画的，所以人不能套在别的有变换的组里，只能这样从里面挪。
    */
   placeRef?: React.Ref<THREE.Group>
+  /** 每帧把胸口那根骨头交出去（战斗里插在身上的箭 / 投枪跟着它走） */
+  chestRef?: { current: THREE.Object3D | null }
   /** 倒下后多少秒（负数 = 还站着）：三段倒地，身体留在原地 */
   downTime?: () => number
+  /** 盾放平多少（0..1）：用片段演倒地时由外面给；不给就按 downTime 算 */
+  shieldFlat?: () => number
+  /** 用片段演拉弓时弓弦拉开多少（0..1）：每帧读 */
+  bowDraw?: () => number
+  /** 这一刻把主武器藏起来（近战斗士换上投枪 / 弓出手时，手里的剑先收着）：每帧读 */
+  hideWeapon?: () => boolean
+  /**
+   * 用现成动画片段摆全身（anim/clips.ts）：每帧读，返回 null 就照旧用手摆的姿势。
+   * 片段自己是连续的，不再过姿势混合。
+   */
+  clip?: () => ClipPose | null
+  /** 出招进度 t（0..1）时的片段姿势：特效量刀光、命中点时要把人摆回过去的时刻 */
+  clipAt?: (t: number) => ClipPose | null
 }
 
 const DOWN_TMP = { q: new THREE.Quaternion(), p: new THREE.Vector3() }
@@ -471,7 +489,13 @@ export function VrmFighter({
   time: timeFn,
   spot,
   placeRef,
+  chestRef,
   downTime,
+  shieldFlat,
+  bowDraw,
+  hideWeapon,
+  clip,
+  clipAt,
 }: VrmFighterProps) {
   const bodyRef = useRef<THREE.Group>(null)
   const [vrm, setVrm] = useState<VRM | null>(null)
@@ -480,6 +504,7 @@ export function VrmFighter({
   const mixRef = useRef<VrmPose | null>(null)
   const lastT = useRef<number | null>(null)
   const haloRef = useRef<THREE.Mesh>(null)
+  const gripRef = useRef(false)
   const mats = useRef<{ list: OwnMat[]; dim: number } | null>(null)
   const phase = useMemo(() => seedOf(instance ?? gear), [instance, gear])
   const haloMat = useMemo(
@@ -632,12 +657,34 @@ export function VrmFighter({
       pose = follow(mixRef.current, want, fdt, striking ? 0.018 : t !== null ? 0.07 : 0.11)
       mixRef.current = pose
     }
+    const cp = clip?.()
+    if (kit && !!cp !== gripRef.current) {
+      gripRef.current = !!cp
+      kit.clipGrip(!!cp)
+    }
+    if (cp) {
+      const hero = VRM_HERO[gear]
+      const d = bowDraw?.() ?? 0
+      pose = {
+        clip: cp,
+        leftGrip: hero.leftGrip,
+        rightGrip: hero.rightGrip,
+        bowDraw: d,
+        tipW: d > 0.02 ? 1 : 0,
+      }
+    }
     applyVrmPose(vrm, pose)
     if (attack) kit?.update(pose)
+    if (hideWeapon) kit?.showWeapon(!hideWeapon())
+    // 倒地：人躺下之后盾也放平（不然盾竖在身边）
+    kit?.layShield(
+      shieldFlat ? shieldFlat() : downT >= 0 ? Math.min(1, Math.max(0, (downT - 0.6) / 0.5)) : 0,
+    )
     if (downT >= 0) placeBody(bodyRef.current, downT, url.includes('Male') ? 1.85 : 1.68)
     const em = vrm.expressionManager
     if (em) for (const [k, v] of Object.entries(face)) em.setValue(k, v ?? 0)
     vrm.update(dt)
+    if (chestRef) chestRef.current = vrm.humanoid.getRawBoneNode('chest')
   })
   if (!vrm) return null
   return (
@@ -667,8 +714,17 @@ export function VrmFighter({
           at={() => tRef.current}
           poseAt={(t) => {
             // 量完刀光再摆回来时：战斗里摆回混合后的姿势
-            const p =
-              fluid && t === tRef.current && mixRef.current
+            const c = clipAt?.(t)
+            const hero = VRM_HERO[gear]
+            const p = c
+              ? {
+                  clip: c,
+                  leftGrip: hero.leftGrip,
+                  rightGrip: hero.rightGrip,
+                  bowDraw: bowDraw?.() ?? 0,
+                  tipW: (bowDraw?.() ?? 0) > 0.02 ? 1 : 0,
+                }
+              : fluid && t === tRef.current && mixRef.current
                 ? mixRef.current
                 : vrmAttackPose(gear, t)
             applyVrmPose(vrm, p)
@@ -679,6 +735,7 @@ export function VrmFighter({
           impact={attack.impact}
           push={attack.push ?? attack.impact}
           cut={attack.cut}
+          asRanged={attack.asRanged}
         />
       )}
     </>

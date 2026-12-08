@@ -462,3 +462,39 @@ export const RARES = [
 
 各尺寸下的可站格子（n=3）：**八成以上**，四角被削掉，左右两端仍各留 ≥2 行能站人
 （否则布阵会被挤到中间）。改这两个数会直接改变战术空间，改完跑 `tests/arena-shape.spec.ts`。
+
+---
+
+## 16. 地形（`src/data/terrain.ts`）[补全]
+
+规则见 `02-combat-system.md` §1.5。
+
+| 地形 | 参数 | 值 | 含义 |
+|---|---|---|---|
+| 沙坑 | `pit.moveMult` | 1.5 | 走进沙坑那一步的消耗倍率（= `MOVE_COST_SAND_MULT`） |
+| 沙坑 | `pit.meleeDamageMult` | 0.9 | 站在沙坑里出近战招式的伤害倍率 |
+| 沙坑 | `pit.dodge` | −5 | 站在沙坑里挨打时 dodgeProb 的增减 |
+| 高台 | `platform.moveBonus` | +1 | 走上高台那一步多花的移动点（= `MOVE_COST_ELEVATION_BONUS`） |
+| 高台 | `platform.hit` | +5 | 打台下的人 hitProb 加成 |
+| 高台 | `platform.damageMult` | 1.15 | 打台下的人伤害倍率 |
+| 高台 | `platform.losOverWalls` | 1 | 站在台上视线能越过几格墙 / 立柱 |
+
+布局（`TERRAIN_LAYOUT`，每半场的数量，镜像后翻倍）：
+
+| 参数 | 值 | 含义 |
+|---|---|---|
+| `minSize` | 16 × 10 | 小于这个尺寸的场地不放地形 |
+| `pillars` / `platforms` / `pits` | 2 / 1 / 2 | 每半场几根立柱、几座高台、几片沙坑 |
+| `pitCells` | 3 | 一片沙坑占几格 |
+| `edgeCols` | 6 | 离左右两端至少几列（让开出场带） |
+| `spacing` | 3 | 立柱、高台彼此至少隔几格 |
+
+规则型 AI 怎么看地形（`TERRAIN_AI`，都折成移动点）：
+
+| 参数 | 值 | 含义 |
+|---|---|---|
+| `platformWorth` | 4 | 同样够得着人时，高台值得多走几点去站 |
+| `pitCost` | 3 | 沙坑要省下几点才肯站 |
+| `rangedSeekFar` | 3 | 武器 far 大于它算远程：够得着人时一步能上高台就先上 |
+
+改这些数会直接改变战术空间，改完跑 `tests/terrain.spec.ts` 和整套平衡测试。

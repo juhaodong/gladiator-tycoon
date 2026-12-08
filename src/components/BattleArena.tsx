@@ -18,7 +18,7 @@ import { useEffect, useMemo, useRef } from 'react'
 
 import { ARENA_SHAPE } from '../data/arena'
 import { WEAPONS, type WeaponType } from '../data/weapons'
-import type { BattleEvent } from '../models/Battle'
+import type { BattleEvent, TerrainCell } from '../models/Battle'
 import type { FighterMark } from '../hooks/useCombatSession'
 import { useI18n } from '../hooks/useI18n'
 
@@ -343,6 +343,12 @@ export function BattleArena({
   useEffect(() => {
     activeRef.current = activeId
   }, [activeId])
+  // 这一场的地形：开场事件里带着（见 docs/02 §1.5）
+  const terrainRef = useRef<readonly TerrainCell[]>([])
+  useEffect(() => {
+    const begin = events[0]
+    terrainRef.current = begin?.type === 'battle-begin' ? (begin.terrain ?? []) : []
+  }, [events])
 
   useEffect(() => {
     let alive = true
@@ -667,6 +673,46 @@ export function BattleArena({
         g.stroke()
       }
       g.restore()
+
+      // 地形：沙坑（深色一片）、高台（木台面）、立柱（俯视的石柱顶）
+      for (const t of terrainRef.current) {
+        const x = ox + t.pos[0] * cell
+        const y = oy + t.pos[1] * cell
+        if (t.kind === 'pit') {
+          g.fillStyle = 'rgba(70,46,24,.42)'
+          g.fillRect(x + 1, y + 1, cell - 2, cell - 2)
+        } else if (t.kind === 'platform') {
+          g.fillStyle = '#9a6b3c'
+          g.fillRect(x + cell * 0.06, y + cell * 0.06, cell * 0.88, cell * 0.88)
+          g.strokeStyle = 'rgba(60,36,16,.8)'
+          g.lineWidth = Math.max(1, cell * 0.04)
+          g.strokeRect(x + cell * 0.06, y + cell * 0.06, cell * 0.88, cell * 0.88)
+          // 木板缝
+          g.beginPath()
+          for (const k of [0.34, 0.66]) {
+            g.moveTo(x + cell * 0.06, y + cell * k)
+            g.lineTo(x + cell * 0.94, y + cell * k)
+          }
+          g.stroke()
+        } else {
+          // 柱子的影子 + 柱顶
+          g.fillStyle = 'rgba(0,0,0,.28)'
+          g.beginPath()
+          g.ellipse(x + cell * 0.58, y + cell * 0.6, cell * 0.4, cell * 0.34, 0, 0, Math.PI * 2)
+          g.fill()
+          g.fillStyle = '#cfc2ad'
+          g.strokeStyle = 'rgba(70,56,44,.9)'
+          g.lineWidth = Math.max(1, cell * 0.05)
+          g.beginPath()
+          g.arc(x + cell * 0.5, y + cell * 0.5, cell * 0.36, 0, Math.PI * 2)
+          g.fill()
+          g.stroke()
+          g.fillStyle = '#e9dfcc'
+          g.beginPath()
+          g.arc(x + cell * 0.5, y + cell * 0.5, cell * 0.22, 0, Math.PI * 2)
+          g.fill()
+        }
+      }
 
       // 沙地边界
       g.strokeStyle = 'rgba(192,138,62,.42)'

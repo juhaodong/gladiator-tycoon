@@ -35,3 +35,12 @@
 ### 不使用的模型
 
 同一个 OpenGameArt 包里的 Sakurada Fumiriya、Sendagaya Shino 本项目不使用。
+
+## 动画
+
+### `public/anim/ual.json`
+
+- 来源：Quaternius「Universal Animation Library」与「Universal Animation Library 2」的免费 Standard 版，从 OpenGameArt 下载（<https://opengameart.org/content/universal-animation-library>、<https://opengameart.org/content/universal-animation-library-2>）。
+- 许可：两个包的 License.txt 均为 **CC0 1.0 Universal**（Models by @Quaternius）。
+- 本项目的修改：只取其中的动画数据，不使用模型。`scripts/anim/bake.py` 把选出的片段按 30fps 重定向成 VRM 标准化骨骼的旋转表；「出手 + 收招」分开的片段接成一段。
+- 原件备份在仓库 draft release `vrm-base-tmp`（`ual1-standard.zip`、`ual2-standard.zip`）。

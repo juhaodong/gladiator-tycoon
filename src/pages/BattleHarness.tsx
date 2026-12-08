@@ -36,6 +36,7 @@ const LANG = q.get('lang')
 if (isLocale(LANG)) useLocaleStore.getState().setLocale(LANG)
 /** &stiff=1：关掉动作混合 / 呼吸 / 步伐，和旧版对比用 */
 const STIFF = q.get('stiff') === '1'
+/** &cam=side：设计线程的侧面跟拍镜头样片 */
 /** 逐帧截图：脚本设 window.__wsTime（秒），事件进度和动作都按它走 */
 const pinned = () => (window as { __wsTime?: number }).__wsTime
 const clock = () => pinned() ?? performance.now() / 1000
@@ -108,8 +109,10 @@ export function BattleHarness() {
         portrait={portrait}
         clock={clock}
         fluid={!STIFF}
+        {...(q.get('clips') === '0' ? { clips: false } : {})}
         reserveRight={UI && !portrait && logOpen ? SIDEBAR_SHARE : 0}
         reserveBottom={UI && !logOpen ? TICKER_SHARE : 0}
+        skillLabel={i18n.skill}
       />
       {UI && (
         <>

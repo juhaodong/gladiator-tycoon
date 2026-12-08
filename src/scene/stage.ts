@@ -21,6 +21,9 @@ export const IMPACT_GATE: {
   keep?: (fighterId: string | undefined) => boolean
 } = { allow: () => true }
 
+/** 战斗里飞出去的箭 / 投枪由战斗页自己画（飞到目标、落地、插在人身上）；工坊里照旧由特效飞一小段 */
+export const MISSILE_GATE = { external: false }
+
 // 自动取景的焦点（工坊里远程出招时用）：出手前框住出手的人，命中时切到目标那边。
 // gen 变了 = 硬切，自动取景不做「慢慢缩回来」
 export const FRAME_FOCUS = { value: 'all' as 'all' | 'attacker' | 'target', gen: 0 }

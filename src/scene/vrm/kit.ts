@@ -901,6 +901,12 @@ const TIP_Y: Record<VrmGear, number> = {
 /** 挂好的装备：出招时每帧摆手持物，特效从这里读刃尖 */
 export interface VrmKit {
   update: (pose: VrmPose) => void
+  /** 手持物换成动画片段用的握法（on = false 换回亮相时的握法） */
+  clipGrip: (on: boolean) => void
+  /** 倒地后把盾放平（w：0 = 照常握着，1 = 盾面朝天躺在手边）；每帧摆完姿势后调 */
+  layShield: (w: number) => void
+  /** 主武器显示 / 收起 */
+  showWeapon: (on: boolean) => void
   weapon?: THREE.Object3D
   tip: (out: THREE.Vector3) => THREE.Vector3
   grip: (out: THREE.Vector3) => THREE.Vector3
@@ -2003,6 +2009,29 @@ export function buildVrmKit(
     obj.matrixWorld.copy(obj.matrix)
     bone(hand).attach(obj)
     obj.userData.rest = { p: obj.position.clone(), q: obj.quaternion.clone() }
+    // 动画片段用的握法：T-pose 掌心朝下时，握着的东西沿前后方向穿过拳心、刃从拇指一侧朝前伸出。
+    // 标准化手骨静止时轴和规范坐标对齐，所以在手骨局部就是 (0, 0, S)。
+    if (mode === 'blade' || mode === 'pole') {
+      const fwd = new THREE.Vector3(0, 0, S)
+      const fl = bone(hand).worldToLocal(fist.clone())
+      obj.userData.clipRest = {
+        p: mode === 'blade' ? fl.addScaledVector(fwd, 0.06) : fl,
+        q: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), fwd),
+      }
+    } else if (mode === 'bow') {
+      // 弓：弓臂沿手骨的竖轴，弓背朝手臂伸出去的方向（T-pose 时左手是 +X）。
+      // 手垂着时弓横在身侧，手臂平举时弓竖着对准前方。
+      obj.userData.clipRest = {
+        p: bone(hand).worldToLocal(fist.clone()),
+        q: new THREE.Quaternion().setFromRotationMatrix(
+          new THREE.Matrix4().makeBasis(
+            new THREE.Vector3(0, 0, -S),
+            new THREE.Vector3(0, 1, 0),
+            new THREE.Vector3(S, 0, 0),
+          ),
+        ),
+      }
+    }
   }
 
   // ── 出招时每帧摆手持物：先回到挂上去时的样子（跟着手腕），再按姿势给的指向转过去 ──
@@ -2015,13 +2044,17 @@ export function buildVrmKit(
     )
   const qa = new THREE.Quaternion()
   const qb = new THREE.Quaternion()
+  let clipOn = false
   const update = (pose: VrmPose) => {
     vrm.scene.updateMatrixWorld(true)
     const sq = vrm.scene.getWorldQuaternion(new THREE.Quaternion())
     if (S < 0) sq.multiply(new THREE.Quaternion().setFromAxisAngle(Y, Math.PI))
     const w = pose.tipW ?? 0
     for (const { obj, hand } of held) {
-      const r = obj.userData.rest as { p: THREE.Vector3; q: THREE.Quaternion }
+      const r = ((clipOn && obj.userData.clipRest) || obj.userData.rest) as {
+        p: THREE.Vector3
+        q: THREE.Quaternion
+      }
       obj.position.copy(r.p)
       obj.quaternion.copy(r.q)
       if (w <= 0) continue
@@ -2067,6 +2100,35 @@ export function buildVrmKit(
   const tipLocal = new THREE.Vector3(0, TIP_Y[gear], 0)
   const kit: VrmKit = {
     update,
+    clipGrip: (on: boolean) => {
+      clipOn = on
+      for (const { obj } of held) {
+        const r = (on && obj.userData.clipRest) || obj.userData.rest
+        obj.position.copy(r.p)
+        obj.quaternion.copy(r.q)
+      }
+    },
+    showWeapon: (on: boolean) => {
+      if (main) main.obj.visible = on
+    },
+    layShield: (w: number) => {
+      for (const { obj, mode } of held) {
+        if (mode !== 'shield' || !obj.parent) continue
+        const r = (clipOn && obj.userData.clipRest) || obj.userData.rest
+        obj.quaternion.copy(r.q)
+        if (w <= 0) continue
+        obj.parent.updateWorldMatrix(true, false)
+        const pq = obj.parent.getWorldQuaternion(new THREE.Quaternion())
+        const wq = pq.clone().multiply(r.q)
+        // 盾面法线是局部 Y：倒向离它近的那一面（朝天或朝地），转得最少
+        const n = new THREE.Vector3(0, 1, 0).applyQuaternion(wq)
+        const flat = new THREE.Quaternion().setFromUnitVectors(
+          n,
+          new THREE.Vector3(0, n.y >= 0 ? 1 : -1, 0),
+        )
+        obj.quaternion.slerp(pq.invert().multiply(flat.multiply(wq)), Math.min(1, w))
+      }
+    },
     weapon: main?.obj,
     tip: (out: THREE.Vector3) =>
       main ? out.copy(tipLocal).applyMatrix4(main.obj.matrixWorld) : out.set(0, 0, 0),
