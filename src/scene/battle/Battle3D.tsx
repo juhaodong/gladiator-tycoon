@@ -503,7 +503,7 @@ const IDLE_CLIP: Record<VrmGear, string> = {
   hoplo: 'Sword_Idle',
   veles: 'Sword_Idle',
   archer: 'Idle_Loop',
-  pugil: 'Sword_Idle',
+  pugil: 'Punch_Guard',
 }
 /** 跑步片段一个循环（两步）跑多远（米）：步子和走过的距离对上，脚才不滑 */
 const JOG = { clip: 'Jog_Fwd_Loop', cycle: 0.933, stride: 2.9 }
