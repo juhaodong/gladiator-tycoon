@@ -22,7 +22,7 @@ export function MenuTile({ kicker, label, hint, warn, featured, onClick }: Props
       }`}
     >
       <span
-        className={`kicker block text-[12px] ${featured ? 'text-[#dce6ff]' : 'text-cobalt-300'}`}
+        className={`kicker block text-[14px] ${featured ? 'text-[#dce6ff]' : 'text-cobalt-300'}`}
       >
         {kicker}
       </span>

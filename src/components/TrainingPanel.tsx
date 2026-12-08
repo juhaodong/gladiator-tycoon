@@ -38,7 +38,7 @@ export function TrainingPanel({ save, fighter, onTrain }: Props) {
   const busy = fighter.trainedDay === save.manager.dayIndex
   return (
     <div className="mt-2">
-      <div className="flex items-baseline justify-between text-[11px] text-ink-500">
+      <div className="flex items-baseline justify-between text-[13px] text-ink-500">
         <span className="num text-gold-300">
           {t('training.slots', { left: trainingSlotsLeft(save), total: sessionsFor(level) })}
         </span>
@@ -64,7 +64,7 @@ export function TrainingPanel({ save, fighter, onTrain }: Props) {
                 title={why ? ludusIssue(locale, { code: `training.${why}` }) : undefined}
               >
                 {label}
-                <span className="ml-2 text-[10px] text-ink-500">
+                <span className="ml-2 text-[12px] text-ink-500">
                   {t('training.cap', { n: q.cap })}
                 </span>
               </span>
@@ -83,7 +83,7 @@ export function TrainingPanel({ save, fighter, onTrain }: Props) {
           )
         })}
       </ul>
-      <p className="mt-2 text-[11px] leading-4 text-ink-500">
+      <p className="mt-2 text-[13px] leading-4 text-ink-500">
         {t('training.hint', { attr: TRAINING.attrGain, prof: TRAINING.profGain })}
       </p>
     </div>

@@ -13,6 +13,7 @@ import { portraitOf } from '../domain/avatar/portrait'
 import { bustStyle } from './hero/portrait'
 import { SkillBadge } from './SkillBadge'
 import { rarityStyle } from './ui/rarity'
+import { InjuryBadge } from './ui/Injury'
 import { RarityBadge } from './ui/RarityBadge'
 
 interface Props {
@@ -40,11 +41,12 @@ export function FighterCard({ fighter, onClick, compact = false, footer, dim, co
   const { t } = i18n
   const st = rarityStyle(fighter.rare)
   const dead = fighter.status === 'dead'
+  const hurt = fighter.status === 'injured'
 
   const Body = onClick ? 'button' : 'div'
   return (
     <div
-      className={`cut-card group relative flex w-full overflow-hidden bg-gradient-to-br from-night-700/95 to-night-900/95 text-left ${st.frame} ${
+      className={`cut-card group relative flex w-full overflow-hidden bg-gradient-to-br from-night-700/95 to-night-900/95 text-left ${hurt ? 'shadow-[inset_0_0_0_2px_var(--color-verm-500),0_0_18px_-4px_rgba(232,52,58,.7)]' : st.frame} ${
         dead || dim ? 'opacity-50 saturate-50' : ''
       }`}
     >
@@ -67,15 +69,15 @@ export function FighterCard({ fighter, onClick, compact = false, footer, dim, co
           loading="lazy"
           style={bustStyle(weapon.type, 2, 0.28, pic.face)}
           className={`transition duration-300 ${onClick ? 'group-hover:brightness-110' : ''} ${
-            dead ? 'grayscale' : ''
+            dead ? 'grayscale' : hurt ? 'brightness-[.6] saturate-50' : ''
           }`}
         />
-        <RarityBadge rare={fighter.rare} className="absolute left-2 top-2" />
-        {fighter.status === 'injured' && (
-          <span className="cut absolute bottom-2 left-2 bg-verm-500 px-2.5 py-0.5 text-[11px] font-black text-white [--cut:5px]">
-            {t('fighter.injured')}
-          </span>
+        {/* 受伤：立绘压一层红，脚下横一条「还要几天」 */}
+        {hurt && (
+          <div className="absolute inset-0 bg-gradient-to-t from-verm-700/70 via-verm-700/20 to-transparent" />
         )}
+        <RarityBadge rare={fighter.rare} className="absolute left-2 top-2" />
+        {hurt && <InjuryBadge fighter={fighter} className="absolute bottom-2 left-2" />}
       </Body>
 
       {/* 信息 */}
@@ -109,7 +111,7 @@ export function FighterCard({ fighter, onClick, compact = false, footer, dim, co
                   title={i18n.property(i)}
                   className="bg-cobalt-500/16 py-1 text-center shadow-[inset_0_2px_0_var(--color-cobalt-500)]"
                 >
-                  <div className="text-[10px] leading-none text-ink-500">
+                  <div className="text-[12px] leading-none text-ink-500">
                     {i18n.locale === 'zh' ? i18n.property(i).slice(0, 1) : i18n.propertyShort(i)}
                   </div>
                   <div className="num text-lg leading-tight text-white">
@@ -134,7 +136,7 @@ export function FighterCard({ fighter, onClick, compact = false, footer, dim, co
             </div>
 
             {fighter.talents.length > 0 && (
-              <div className="mt-1.5 truncate text-[11px] text-ink-500">
+              <div className="mt-1.5 truncate text-[13px] text-ink-500">
                 {fighter.talents.map(i18n.talent).join(' · ')}
               </div>
             )}

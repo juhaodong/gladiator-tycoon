@@ -157,7 +157,7 @@ export function CalendarPage() {
                     {c.seasonDay}
                   </span>
                   {c.isToday && (
-                    <span className="cut bg-verm-500 px-2 py-0.5 text-[10px] font-black tracking-wider text-white [--cut:4px] max-md:hidden">
+                    <span className="cut bg-verm-500 px-2 py-0.5 text-[12px] font-black tracking-wider text-white [--cut:4px] max-md:hidden">
                       {t('calendar.todayBadge')}
                     </span>
                   )}
@@ -189,7 +189,7 @@ export function CalendarPage() {
                   })}
                 </div>
 
-                <div className="mt-1 flex items-center justify-between text-[11px] text-ink-500 max-md:hidden">
+                <div className="mt-1 flex items-center justify-between text-[13px] text-ink-500 max-md:hidden">
                   <span>
                     {t('calendar.dailies', { tier: tierName(locale, 'daily'), n: c.dailies })}
                   </span>
@@ -270,7 +270,7 @@ export function CalendarPage() {
         </section>
       )}
 
-      <p className="text-center text-[11px] text-ink-500">
+      <p className="text-center text-[13px] text-ink-500">
         {t('calendar.footer', { days: SEASON_DAYS, finale: tierName(locale, 'finale') })}
       </p>
     </div>

@@ -131,14 +131,14 @@ export function BattleEndModal({
             </h2>
             <div className="mx-auto mt-4 flex max-w-xs items-center gap-3">
               <span className="h-px flex-1 bg-ink-900/25" />
-              <span className="text-[11px] tabular-nums tracking-widest text-ink-500">
+              <span className="text-[13px] tabular-nums tracking-widest text-ink-500">
                 {t('battleEnd.roundsTurns', { rounds: totalRounds, turns: totalTurns })}
               </span>
               <span className="h-px flex-1 bg-ink-900/25" />
             </div>
             {mvpName && (
               <div className="mt-3 inline-flex items-center gap-2 cut border border-gold-400/50 bg-gold-400/10 px-4 py-1 [--cut:8px]">
-                <span className="text-[10px] uppercase tracking-[0.25em] text-ink-500">
+                <span className="text-[12px] uppercase tracking-[0.25em] text-ink-500">
                   {t('battleEnd.mvp')}
                 </span>
                 <span className="text-base font-bold text-gold-400">{mvpName}</span>
@@ -154,7 +154,7 @@ export function BattleEndModal({
             >
               <div className="flex items-end justify-between gap-6">
                 <div>
-                  <div className="text-[10px] uppercase tracking-[0.3em] text-ink-500">
+                  <div className="text-[12px] uppercase tracking-[0.3em] text-ink-500">
                     {t('battleEnd.settlement')}
                   </div>
                   <ul className="mt-1.5 space-y-0.5 text-xs text-ink-700">
@@ -269,7 +269,7 @@ export function BattleEndModal({
               <p className="font-serif text-base leading-7 text-ink-800">
                 {t('battleLog.quote', { text: i18n.reasoning(enemyLastLine) })}
               </p>
-              <footer className="mt-1 text-[11px] text-ink-500">
+              <footer className="mt-1 text-[13px] text-ink-500">
                 {i18n.givenName(enemyLineFighter.name)} ·{' '}
                 {i18n.culture(enemyLineFighter.cultureName)} ·{' '}
                 {!enemyLineFighter.alive
@@ -311,13 +311,13 @@ function Tally({
     <div>
       <div className="mb-2 flex items-baseline justify-between">
         <span
-          className={`cut px-2 py-0.5 text-[10px] font-bold tracking-widest text-white [--cut:5px] ${
+          className={`cut px-2 py-0.5 text-[12px] font-bold tracking-widest text-white [--cut:5px] ${
             isBlue ? 'bg-cobalt-500' : 'bg-verm-500'
           }`}
         >
           {isBlue ? t('battleEnd.ours') : t('battleEnd.theirs')}
         </span>
-        <span className="text-[10px] text-ink-500">
+        <span className="text-[12px] text-ink-500">
           {t('common.people', { n: fighters.length })}
         </span>
       </div>
@@ -350,7 +350,7 @@ function Tally({
                   />
                 </div>
               )}
-              <div className="mt-0.5 text-[10px] text-ink-500">
+              <div className="mt-0.5 text-[12px] text-ink-500">
                 {i18n.culture(f.cultureName)} · {i18n.rare(f.rare)}
               </div>
             </li>
@@ -376,9 +376,9 @@ function Figure({
   const cls = tone === 'good' ? 'text-gold-400' : tone === 'bad' ? 'text-blood-700' : 'text-ink-900'
   return (
     <div>
-      <div className="text-[10px] text-ink-500">{label}</div>
+      <div className="text-[12px] text-ink-500">{label}</div>
       <div className={`num text-2xl ${cls}`}>{value}</div>
-      {hint && <div className="text-[10px] text-ink-300">{hint}</div>}
+      {hint && <div className="text-[12px] text-ink-300">{hint}</div>}
     </div>
   )
 }

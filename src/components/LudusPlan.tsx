@@ -254,14 +254,14 @@ export function LudusPlan({ facilities, plots, onPick }: Props) {
           className="cut group absolute -translate-x-1/2 -translate-y-1/2 border-b-2 border-gold-400/70 bg-night-950/75 px-3 py-1 text-center leading-tight backdrop-blur-[2px] transition [--cut:8px] hover:scale-105 hover:bg-cobalt-700/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold-400"
         >
           <div
-            className={`text-[13px] font-bold ${
+            className={`text-[14px] font-bold ${
               p.level > 0 ? 'text-parchment-50' : 'text-ink-300'
             }`}
           >
             {p.name}
           </div>
           <span
-            className={`num mt-0.5 inline-block px-1 text-[11px] tracking-wider ${
+            className={`num mt-0.5 inline-block px-1 text-[13px] tracking-wider ${
               p.level > 0 ? 'text-gold-400' : 'text-ink-300'
             }`}
           >
@@ -269,7 +269,7 @@ export function LudusPlan({ facilities, plots, onPick }: Props) {
           </span>
           {p.status && (
             <div
-              className={`mt-0.5 text-[10px] ${p.alert ? 'text-verm-300' : 'text-parchment-200'}`}
+              className={`mt-0.5 text-[12px] ${p.alert ? 'text-verm-300' : 'text-parchment-200'}`}
             >
               {p.status}
             </div>

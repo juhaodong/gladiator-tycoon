@@ -37,7 +37,7 @@ export function DebtTablet({ debt, gold, dayIndex, onRepay }: Props) {
         }`}
       >
         <div
-          className={`text-[10px] tracking-[0.2em] ${urgent ? 'text-blood-400' : 'text-parchment-200/80'}`}
+          className={`text-[12px] tracking-[0.2em] ${urgent ? 'text-blood-400' : 'text-parchment-200'}`}
         >
           {t('debt.tag')}
         </div>
@@ -46,7 +46,7 @@ export function DebtTablet({ debt, gold, dayIndex, onRepay }: Props) {
         >
           {t('debt.owe', { n: debt.amount.toLocaleString() })}
         </div>
-        <div className={`text-[11px] ${urgent ? 'text-blood-400' : 'text-ink-300'}`}>
+        <div className={`text-[13px] ${urgent ? 'text-blood-400' : 'text-ink-300'}`}>
           {daysLeft === 0 ? t('debt.dueToday') : t('debt.daysLeft', { n: daysLeft })}
           {t('debt.rate', { n: Math.round(LOAN.dailyRate * 100) })}
         </div>

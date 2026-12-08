@@ -73,7 +73,7 @@ export function EstateDialog({ tier, gold, onUpgrade, onClose }: Props) {
 
           {/* ── 各档一览 ─────────────────────────── */}
           <div className="mt-5">
-            <div className="text-[10px] tracking-widest text-ink-500">{t('estate.path')}</div>
+            <div className="text-[12px] tracking-widest text-ink-500">{t('estate.path')}</div>
             <ul className="mt-1.5 space-y-1">
               {ESTATE_TIERS.map((et, i) => (
                 <li

@@ -6,6 +6,8 @@
 //
 // hosted = true 时这是**自办主场**：可以自己挑档次与票价，先掏主办费，门票分成归你。
 
+import { InjuryBadge } from './ui/Injury'
+import { injuryDaysLeft } from './ui/injuryDays'
 import { useEffect, useMemo, useState } from 'react'
 
 import { TICKET_PRICES, TIER_AUDIENCE, getTicketPrice, type TicketPriceId } from '../data/audience'
@@ -70,6 +72,7 @@ export function MatchDialog({
   const hostCost = hosted ? TIER_AUDIENCE[match.tier].hostCost : 0
   const affordable = save.manager.gold >= hostCost
   const roster = deployable(save.fighters, save.listings, busyFighterIds(save))
+  const resting = save.fighters.filter((f) => f.status === 'injured')
   const el = checkEligibility(
     match,
     save.manager,
@@ -186,7 +189,10 @@ export function MatchDialog({
                 items={TICKET_PRICES.map((tp) => ({
                   id: tp.id,
                   name: arenaText(locale, 'audience', tp.id, tp.name),
-                  hint: t('matchDlg.ticketHint', { price: tp.price, mult: tp.attendanceMult }),
+                  hint: t('matchDlg.ticketHint', {
+                    price: tp.price,
+                    crowd: crowdWord(i18n, tp.attendanceMult),
+                  }),
                 }))}
                 value={ticket}
                 onPick={(t) => setTicket(t as TicketPriceId)}
@@ -209,7 +215,7 @@ export function MatchDialog({
           )}
 
           <div className="mt-4 flex items-baseline justify-between border-t border-ink-900/15 pt-3">
-            <span className="text-[10px] uppercase tracking-[0.25em] text-ink-500">
+            <span className="text-[12px] uppercase tracking-[0.25em] text-ink-500">
               {t('matchDlg.muster')}
             </span>
             <span className="text-xs tabular-nums text-ink-500">
@@ -241,6 +247,31 @@ export function MatchDialog({
               ))}
             </div>
           )}
+          {/* 养伤的人也列出来：看得见他们还要几天，而不是凭空少了人 */}
+          {resting.length > 0 && (
+            <div className="mt-3">
+              <div className="text-xs font-bold tracking-widest text-verm-300">
+                {t('injury.resting')}
+              </div>
+              <div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {resting.map((f) => (
+                  <div
+                    key={f.id}
+                    title={t('injury.how', { n: injuryDaysLeft(f) })}
+                    className="cut-card flex items-center gap-3 bg-verm-700/15 py-2 pl-2 pr-3 shadow-[inset_0_0_0_1px_rgba(232,52,58,.55)] [--cut:10px]"
+                  >
+                    <Bust fighter={f} size={44} className="brightness-75" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-black text-ink-700">
+                        {i18n.fullName(f)}
+                      </span>
+                      <InjuryBadge fighter={f} className="mt-1" />
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 对面是谁 + 这一场的账 */}
@@ -252,12 +283,12 @@ export function MatchDialog({
           ) : (
             <>
               <div className="flex items-baseline justify-between">
-                <span className="text-[10px] uppercase tracking-[0.25em] text-ink-500">
+                <span className="text-[12px] uppercase tracking-[0.25em] text-ink-500">
                   {t('matchDlg.foes')}
                 </span>
                 <button
                   onClick={() => setSeed(matchService.newSeed())}
-                  className="text-[11px] text-ink-600 underline decoration-dotted underline-offset-2 hover:text-blood-700"
+                  className="text-[13px] text-ink-600 underline decoration-dotted underline-offset-2 hover:text-blood-700"
                 >
                   {t('matchDlg.reroll')}
                 </button>
@@ -274,20 +305,20 @@ export function MatchDialog({
               <div className="mt-3 grid grid-cols-1 gap-3 border-t border-ink-900/12 pt-2 sm:grid-cols-2">
                 <div>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-[10px] uppercase tracking-[0.25em] text-ink-500">
+                    <span className="text-[12px] uppercase tracking-[0.25em] text-ink-500">
                       {t('matchDlg.turnout')}
                     </span>
                     <span className="font-serif text-xl tabular-nums text-ink-900">
                       {preview.attendance.attendance.toLocaleString()}
                     </span>
-                    <span className="text-[11px] text-ink-500">
+                    <span className="text-[13px] text-ink-500">
                       {t('matchDlg.seats', { n: preview.attendance.seats.toLocaleString() })}
                       {preview.attendance.soldOut && (
                         <span className="ml-1 text-bronze-600">{t('matchDlg.soldOut')}</span>
                       )}
                     </span>
                   </div>
-                  <ul className="mt-1 space-y-0.5 text-[11px] text-ink-500">
+                  <ul className="mt-1 space-y-0.5 text-[13px] text-ink-500">
                     <li className="flex justify-between">
                       <span>{t('matchDlg.base')}</span>
                       <span className="tabular-nums">
@@ -309,7 +340,7 @@ export function MatchDialog({
                           <span
                             className={`tabular-nums ${f.mult >= 1 ? 'text-bronze-600' : 'text-blood-700'}`}
                           >
-                            ×{f.mult.toFixed(2)}
+                            {crowdWord(i18n, f.mult)}
                           </span>
                         </li>
                       )
@@ -318,10 +349,10 @@ export function MatchDialog({
                 </div>
 
                 <div>
-                  <span className="text-[10px] uppercase tracking-[0.25em] text-ink-500">
+                  <span className="text-[12px] uppercase tracking-[0.25em] text-ink-500">
                     {t('matchDlg.accounts')}
                   </span>
-                  <dl className="mt-1 space-y-0.5 text-[11px]">
+                  <dl className="mt-1 space-y-0.5 text-[13px]">
                     {hosted ? (
                       <>
                         <Coin k={t('matchDlg.gross')} v={preview.expectedGross} muted />
@@ -354,7 +385,7 @@ export function MatchDialog({
                       />
                     </div>
                   </dl>
-                  <p className="mt-1 text-[10px] leading-relaxed text-ink-500">
+                  <p className="mt-1 text-[12px] leading-relaxed text-ink-500">
                     {t('matchDlg.crowdNote')}
                   </p>
                 </div>
@@ -416,9 +447,9 @@ function Chip({
       <span className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
           <span className="truncate text-sm font-black text-ink-900">{i18n.fullName(f)}</span>
-          <RarityBadge rare={f.rare} className="!px-2 !text-[10px]" />
+          <RarityBadge rare={f.rare} className="!px-2 !text-[12px]" />
         </div>
-        <div className="mt-0.5 flex items-baseline justify-between gap-2 text-[11px] text-ink-500">
+        <div className="mt-0.5 flex items-baseline justify-between gap-2 text-[13px] text-ink-500">
           <span className="truncate">
             {i18n.culture(f.cultureName)} · {i18n.proficiency(f.preferredWeapon)}
           </span>
@@ -427,7 +458,7 @@ function Chip({
           </span>
         </div>
         {picked && (
-          <div className="mt-1 text-[10px] font-black tracking-widest text-cobalt-300">
+          <div className="mt-1 text-[12px] font-black tracking-widest text-cobalt-300">
             ✓ {i18n.t('matchDlg.picked')}
           </div>
         )}
@@ -450,7 +481,7 @@ function Picker({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="w-16 shrink-0 text-[10px] uppercase tracking-[0.2em] text-ink-500">
+      <span className="w-16 shrink-0 text-[12px] uppercase tracking-[0.2em] text-ink-500">
         {label}
       </span>
       {items.map((it) => (
@@ -463,10 +494,10 @@ function Picker({
             it.id === value
               ? 'border-blood-700 bg-blood-700/10 text-ink-900'
               : 'border-ink-900/18 text-ink-700 hover:border-bronze-600'
-          } ${it.disabled ? 'cursor-not-allowed opacity-35' : ''}`}
+          } ${it.disabled ? 'cursor-not-allowed opacity-55' : ''}`}
         >
           <span className="font-serif">{it.name}</span>
-          {it.hint && <span className="ml-1 text-[10px] text-ink-500">{it.hint}</span>}
+          {it.hint && <span className="ml-1 text-[12px] text-ink-500">{it.hint}</span>}
         </button>
       ))}
     </div>
@@ -489,7 +520,7 @@ function PowerBar({ i18n, blue, red }: { i18n: I18n; blue: number; red: number }
           : t('matchDlg.verdict.themSlight')
   return (
     <div className="mt-1">
-      <div className="flex items-baseline justify-between text-[11px]">
+      <div className="flex items-baseline justify-between text-[13px]">
         <span className="text-ink-700">{t('matchDlg.us', { n: blue })}</span>
         <span className="text-ink-500">{verdict}</span>
         <span className="text-blood-700">{t('matchDlg.them', { n: red })}</span>
@@ -511,13 +542,13 @@ function Foe({ i18n, f }: { i18n: I18n; f: Fighter }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-1">
           <span className="truncate text-sm font-black text-ink-900">{i18n.fullName(f)}</span>
-          <RarityBadge rare={f.rare} className="!px-1.5 !text-[9px]" />
+          <RarityBadge rare={f.rare} className="!px-1.5 !text-[11px]" />
         </div>
-        <div className="truncate text-[10px] text-ink-500">
+        <div className="truncate text-[12px] text-ink-500">
           {i18n.culture(f.cultureName)} · {i18n.proficiency(f.preferredWeapon)}{' '}
           {f.proficiencies[f.preferredWeapon]}
         </div>
-        <div className="truncate text-[10px] tabular-nums text-ink-700">
+        <div className="truncate text-[12px] tabular-nums text-ink-700">
           {i18n.property(top)} {f.properties[top]}
           <span className="ml-1 text-ink-500">
             ·{' '}
@@ -556,7 +587,7 @@ function Coin({
     <div className="flex items-baseline justify-between">
       <dt className={strong ? 'text-ink-900' : 'text-ink-700'}>
         {k}
-        {hint && <span className="ml-1 text-[10px] text-ink-300">{hint}</span>}
+        {hint && <span className="ml-1 text-[12px] text-ink-300">{hint}</span>}
       </dt>
       <dd className={`tabular-nums ${cls} ${strong ? 'font-semibold' : ''}`}>
         {v > 0 ? '+' : ''}
@@ -584,4 +615,19 @@ function factorText(i18n: I18n, f: AttendanceFactor): { label: string; hint?: st
     default:
       return { label, hint: f.hint }
   }
+}
+
+/** 到场倍数不给玩家看数字（12-08 Nova），只说人多人少 */
+function crowdWord(i18n: I18n, mult: number): string {
+  const k =
+    mult >= 1.15
+      ? 'lots'
+      : mult > 1.02
+        ? 'more'
+        : mult >= 0.98
+          ? 'same'
+          : mult > 0.85
+            ? 'less'
+            : 'few'
+  return i18n.t(`matchDlg.crowd.${k}`)
 }

@@ -30,7 +30,7 @@ export function BankruptScreen({ save, onRestart }: Props) {
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_90%_60%_at_50%_120%,rgba(122,26,26,.55),transparent_70%)]" />
 
       <div className="relative w-full max-w-lg text-center">
-        <div className="font-serif text-[11px] uppercase tracking-[0.5em] text-blood-400/80">
+        <div className="font-serif text-[13px] uppercase tracking-[0.5em] text-blood-400/80">
           Ludus Clausus
         </div>
         <h1 className="mt-3 font-serif text-5xl tracking-widest text-parchment-100 drop-shadow-[0_2px_10px_rgba(0,0,0,.9)]">
@@ -78,7 +78,7 @@ export function BankruptScreen({ save, onRestart }: Props) {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="bg-sand-950 px-3 py-3">
-      <div className="text-[10px] uppercase tracking-[0.2em] text-ink-500">{label}</div>
+      <div className="text-[12px] uppercase tracking-[0.2em] text-ink-500">{label}</div>
       <div className="mt-1 font-serif text-lg tabular-nums text-parchment-100">{value}</div>
     </div>
   )

@@ -50,7 +50,7 @@ export function CompactBattleLog({
           className="relative flex min-w-0 flex-1 cursor-pointer flex-col justify-end border-l border-bronze-600/30"
         >
           <BattleLog events={events} actors={actors} bare overlay ticker heightClass="h-full" />
-          <span className="pointer-events-none absolute right-2 top-0.5 text-[11px] text-ink-300">
+          <span className="pointer-events-none absolute right-2 top-0.5 text-[13px] text-ink-300">
             ‹ {t('battle.logShow')}
           </span>
         </div>
@@ -66,7 +66,7 @@ export function CompactBattleLog({
       >
         <button
           onClick={() => onOpen(false)}
-          className="self-end px-2 py-1 text-[12px] text-ink-300 hover:text-bronze-400"
+          className="self-end px-2 py-1 text-[14px] text-ink-300 hover:text-bronze-400"
         >
           {t('battle.logHide')} ›
         </button>
