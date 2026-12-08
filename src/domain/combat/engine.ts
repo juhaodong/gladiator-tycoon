@@ -3,6 +3,7 @@
 
 import { GAME_CONSTANTS } from '../../data/constants'
 import { moveMaxOf, tickModifiers } from './stats'
+import { getTactic, type TacticId } from '../../data/tactics'
 import { WEAPONS } from '../../data/weapons'
 import type { Fighter } from '../../models/Fighter'
 import type { BattleEvent, BattleResult, Pos, Side } from '../../models/Battle'
@@ -34,6 +35,8 @@ export interface RunBattleInput {
   /** 流式：每产生一个 event 都触发一次（在 push 完成后调）。
    *  用于让 UI 边跑边渲染，避免长时间 LLM 等待时玩家看不到反馈。 */
   onEvent?: (event: BattleEvent) => void
+  /** 战前军令，按斗士 id；缺省 = 照常（docs/02 §9.1） */
+  tactics?: Readonly<Record<string, TacticId>>
 }
 
 export interface RunBattleOutput {
@@ -68,8 +71,8 @@ export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput>
   const rng = new Rng(input.seed)
   const wallSet = new Set<string>((cfg.walls ?? []).map((w) => posKey(w)))
 
-  const blue = input.blueRoster.map((f) => initFighterState(f, 'blue'))
-  const red = input.redRoster.map((f) => initFighterState(f, 'red'))
+  const blue = input.blueRoster.map((f) => initFighterState(f, 'blue', input.tactics?.[f.id]))
+  const red = input.redRoster.map((f) => initFighterState(f, 'red', input.tactics?.[f.id]))
   placeFighters(blue, red, cfg, rng)
 
   const fighters = [...blue, ...red]
@@ -100,6 +103,7 @@ export async function runBattle(input: RunBattleInput): Promise<RunBattleOutput>
     bluePositions: blue.map((f) => ({ id: f.id, pos: f.pos })),
     redPositions: red.map((f) => ({ id: f.id, pos: f.pos })),
     ...(cfg.terrain.length ? { terrain: [...cfg.terrain] } : {}),
+    ...(tacticsOf(fighters) ? { tactics: tacticsOf(fighters) } : {}),
   })
 
   // 默认全员规则型
@@ -360,8 +364,27 @@ export function deriveVitals(f: Fighter) {
   }
 }
 
-function initFighterState(f: Fighter, side: Side): FighterBattleState {
-  const { maxHp, maxSt, movePoints } = deriveVitals(f)
+/** 不是「照常」的那几道令；一个都没有就不写进 battle-begin（老回放也就是这样） */
+function tacticsOf(fighters: readonly FighterBattleState[]): Record<string, TacticId> | undefined {
+  const out: Record<string, TacticId> = {}
+  for (const f of fighters) if (f.tactic && f.tactic !== 'standard') out[f.id] = f.tactic
+  return Object.keys(out).length ? out : undefined
+}
+
+function initFighterState(f: Fighter, side: Side, tactic?: TacticId): FighterBattleState {
+  const { maxHp, maxSt } = deriveVitals(f)
+  const order = getTactic(tactic)
+  // 军令的伤害 / 步数走 modifier（来源写令名，UI 能答出「他为什么打得这么狠」）
+  const modifiers =
+    order.damageMult !== 1 || order.move !== 0
+      ? [
+          {
+            source: order.name,
+            ...(order.damageMult !== 1 ? { damageMult: order.damageMult } : {}),
+            ...(order.move !== 0 ? { move: order.move } : {}),
+          },
+        ]
+      : []
 
   const wDef = WEAPONS[f.preferredWeapon]
   const weapon: WeaponState = {
@@ -407,15 +430,16 @@ function initFighterState(f: Fighter, side: Side): FighterBattleState {
     maxHp,
     st: maxSt,
     maxSt,
-    movePointsRemaining: movePoints,
+    movePointsRemaining: deriveVitals(f).movePoints + order.move,
     weapon,
     secondWeapon,
-    modifiers: [],
+    modifiers,
     combo: 0,
     stun: false,
     skip: false,
     alive: true,
     surrendered: false,
+    ...(tactic && tactic !== 'standard' ? { tactic } : {}),
     usedSkillFlags: {},
   }
 }

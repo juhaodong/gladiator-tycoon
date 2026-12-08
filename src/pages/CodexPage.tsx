@@ -23,6 +23,9 @@ import { useI18n } from '../hooks/useI18n'
 import type { MessageKey } from '../i18n'
 import { ludusText } from '../i18n/glossary/ludus'
 import { useUIStore } from '../store/ui'
+import { TACTIC_ORDER } from '../data/tactics'
+import { TacticTag } from '../components/ui/Tactic'
+import { tacticDesc, tacticName, tacticStats } from '../components/ui/tacticText'
 
 const CODEX_CATEGORIES = [
   'skills',
@@ -33,6 +36,7 @@ const CODEX_CATEGORIES = [
   'rarity',
   'terrain',
   'facilities',
+  'tactics',
   'terms',
 ] as const
 type CodexCategory = (typeof CODEX_CATEGORIES)[number]
@@ -369,6 +373,26 @@ export function CodexPage() {
       surrender: { n: Math.round(GAME_CONSTANTS.SURRENDER_HP_THRESHOLD * 100) },
       rest: {},
     }
+    // ── 军令 ────────────────────────────────────────────
+    const tactics: Entry[] = TACTIC_ORDER.map((id) => {
+      const name = tacticName(i18n, id)
+      const desc = tacticDesc(i18n, id)
+      const stats = tacticStats(i18n, id)
+      return {
+        id,
+        hay: hay(name, desc, stats),
+        node: (
+          <Card key={id}>
+            <div className="flex items-center gap-3">
+              <TacticTag i18n={i18n} id={id} className="!px-3 !py-1 !text-base" />
+            </div>
+            <p className="mt-2 text-[15px] leading-7 text-ink-900">{desc}</p>
+            <p className="mt-1 text-[14px] leading-6 tabular-nums text-ink-600">{stats}</p>
+          </Card>
+        ),
+      }
+    })
+
     const terms: Entry[] = TERMS.map((k) => {
       const name = tk(`codex.terms.${k}.name`)
       const desc = tk(`codex.terms.${k}.desc`, termParams[k])
@@ -393,6 +417,7 @@ export function CodexPage() {
       rarity,
       terrain,
       facilities,
+      tactics,
       terms,
     } satisfies Record<CodexCategory, Entry[]>
   }, [i18n, locale, t])

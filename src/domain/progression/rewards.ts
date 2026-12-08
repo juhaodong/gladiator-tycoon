@@ -37,6 +37,11 @@ export interface SettleBattleInput {
   rng: Rng
   /** 演出侧。省掉就只结算彩头与声望（老测试、无观众场景仍然可用）。 */
   show?: ShowInput
+  /**
+   * 战前军令的胜利声望倍率（己方出战者取平均，见 data/tactics.ts）。
+   * 只乘赢下来的那一份；省掉 = 1。
+   */
+  tacticPrestigeMult?: number
 }
 
 export interface ShowInput {
@@ -81,6 +86,7 @@ export type SettlementLineKey =
   | 'death'
   | 'hostCost'
   | 'tickets'
+  | 'tactic'
 
 export interface SettlementLine {
   label: string
@@ -130,6 +136,22 @@ export function settleBattle(input: SettleBattleInput): BattleSettlement {
     gold = 0
     prestige = table.prestigeDraw
     lines.push({ label: `${table.label}和局`, gold, prestige, key: 'draw', params: { tier } })
+  }
+
+  // 战前军令：死斗赢下来名声大噪，见好就收赢了也没多少人记得
+  const mult = input.tacticPrestigeMult ?? 1
+  if (input.winner === 'blue' && mult !== 1 && prestige > 0) {
+    const p = Math.round(prestige * (mult - 1))
+    if (p !== 0) {
+      prestige += p
+      const pct = Math.round((mult - 1) * 100)
+      lines.push({
+        label: p > 0 ? `军令加成（+${pct}%）` : `军令折扣（${pct}%）`,
+        prestige: p,
+        key: 'tactic',
+        params: { pct: pct > 0 ? `+${pct}` : `${pct}` },
+      })
+    }
   }
 
   if (input.blueSurrenders > 0) {

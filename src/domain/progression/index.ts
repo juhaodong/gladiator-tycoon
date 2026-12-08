@@ -22,6 +22,7 @@ export {
   generateOpponents,
   type GenerateOpponentsInput,
 } from './opponents'
+export { opponentTactics, tacticPrestigeMult, tacticCrowdMood } from './tactics'
 export { advanceDay, type AdvanceDayInput, type DailyReport, type AdvanceDayOutput } from './daily'
 export { rollDailyEvent, type DailyEventOutcome } from './events'
 export {

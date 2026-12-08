@@ -230,6 +230,15 @@ export const ZH_NARRATION_LINES = {
   blueWins: '蓝方得胜',
   redWins: '红方得胜',
   withMvp: '{verdict} —— 全场最勇：{name}',
+  /** 开场宣读军令（只念不是「照常」的人）。{name} = 斗士名 */
+  tactic: {
+    standard: '{name} 照常上场',
+    deathmatch: '{name} 领了死斗令 —— 不许投降，打到一方倒下',
+    aggressive: '{name} 领了强攻令 —— 只管往前压',
+    defensive: '{name} 领了稳守令 —— 站稳了等人上门',
+    skirmish: '{name} 领了游斗令 —— 绕着打，不硬碰',
+    cautious: '{name} 领了见好就收的令 —— 打不过就认，命要紧',
+  },
 } as const
 
 type WidenStrings<T> = { [K in keyof T]: T[K] extends string ? string : WidenStrings<T[K]> }
@@ -254,6 +263,7 @@ export const RULE_INTENT_PHRASES = {
   rest: ['喘口气。', '气不够了，缓一缓。', '压住呼吸。'],
   idle: ['沙场还静着。', '等他先动。'],
   stuck: ['动弹不得，先歇着。', '过不去，只能等。'],
+  hold: ['站稳，等他自己送上来。', '不急，让他先出手。', '守住这一格。'],
   getup: ['起来。', '撑着地爬起来。'],
   rebalance: ['稳住身形。', '重心找回来。'],
   switchRange: ['换手应付这个距离。', '这兵器不对，换。'],

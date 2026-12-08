@@ -14,10 +14,13 @@ import { runCrowd, type CrowdSummary } from '../domain/audience/crowd'
 import {
   audienceCap,
   generateOpponents,
+  opponentTactics,
+  tacticCrowdMood,
   teamPower,
   type ScheduledMatch,
 } from '../domain/progression'
 import { randomSeed } from '../domain/rng'
+import type { TacticId } from '../data/tactics'
 import type { BattleEvent } from '../models/Battle'
 import type { Fighter } from '../models/Fighter'
 import type { MatchPlan } from '../models/Match'
@@ -32,6 +35,8 @@ export interface PreviewInput {
   seed?: number
   /** 不传 = 按 seed 物色一批新对手；传了就沿用（改票价时不换人） */
   redRoster?: readonly Fighter[]
+  /** 玩家给自己人下的军令（缺 = 照常） */
+  blueTactics?: Readonly<Record<string, TacticId>>
 }
 
 export interface MatchPreview {
@@ -85,6 +90,15 @@ export class MatchService {
       seed,
     })
 
+    // 军令：蓝方是玩家挑的，红方按 seed 抽 —— 名帖上给玩家看过，开打就是这一道
+    const tactics: Record<string, TacticId> = {
+      ...opponentTactics(
+        seed,
+        redRoster.map((f) => f.id),
+      ),
+    }
+    for (const id of input.blueIds) tactics[id] = input.blueTactics?.[id] ?? 'standard'
+
     const plan: MatchPlan = {
       match: input.match,
       blueIds: input.blueIds,
@@ -93,6 +107,7 @@ export class MatchService {
       hosted: input.hosted,
       ticket: input.ticket,
       attendance: attendance.attendance,
+      tactics,
     }
 
     const expectedGross = input.hosted ? attendance.attendance * ticket.price : 0
@@ -107,13 +122,19 @@ export class MatchService {
     }
   }
 
-  /** 观众入场时的情绪：票价与口碑决定他们"带着什么心情坐下"。 */
-  startMood(save: Save, ticketId: TicketPriceId): number {
+  /**
+   * 观众入场时的情绪：票价与口碑决定他们"带着什么心情坐下"；
+   * 传了 plan 的话，场上的军令也算 —— 名帖贴出「死斗」，看台先热一截。
+   */
+  startMood(save: Save, ticketId: TicketPriceId, plan?: MatchPlan): number {
     const ticket = getTicketPrice(ticketId)
     const sat = managerSatisfaction(save)
+    const orders = plan
+      ? tacticCrowdMood(plan.tactics, [...plan.blueIds, ...plan.redRoster.map((f) => f.id)])
+      : 0
     return Math.max(
       CROWD_MOOD.MIN,
-      Math.min(CROWD_MOOD.MAX, CROWD_MOOD.START + ticket.moodBias + (sat - 50) / 5),
+      Math.min(CROWD_MOOD.MAX, CROWD_MOOD.START + ticket.moodBias + (sat - 50) / 5 + orders),
     )
   }
 

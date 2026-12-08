@@ -394,7 +394,7 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     const save = get().save
     if (!save || plan.blueIds.length === 0) return
     const blueRoster = save.fighters.filter((f) => plan.blueIds.includes(f.id))
-    const startMood = matchService.startMood(save, plan.ticket)
+    const startMood = matchService.startMood(save, plan.ticket, plan)
 
     // 立即 set 一个空 session — UI 切到 battle 页就能看见双方上场动画 + 等待提示
     set({

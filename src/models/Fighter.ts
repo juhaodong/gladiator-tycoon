@@ -1,6 +1,7 @@
 // 斗士档案的持久化结构。详见 docs/01-fighter-system.md。
 
 import type { RareType } from '../data/rares'
+import type { TacticId } from '../data/tactics'
 import type { PropertyVector } from '../data/properties'
 import type { ProficiencyIndex, ProficiencyVector } from '../data/proficiencies'
 
@@ -69,6 +70,8 @@ export interface Fighter {
   trainedDay?: number
   /** 累计训练次数（引导与剧情用） */
   trainedCount?: number
+  /** 上一场下的军令 —— 点将时默认沿用（docs/02 §9.1）。老存档没有 = 照常 */
+  lastTactic?: TacticId
 
   strategist: StrategistType
   recruitedAt: number // 招募时的 dayIndex
