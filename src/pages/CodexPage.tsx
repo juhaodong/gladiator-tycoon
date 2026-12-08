@@ -7,6 +7,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react'
 
+import { SkillBadge } from '../components/SkillBadge'
 import { PageHeader } from '../components/ui/PageHeader'
 import { RarityBadge } from '../components/ui/RarityBadge'
 import { GAME_CONSTANTS } from '../data/constants'
@@ -171,11 +172,7 @@ export function CodexPage() {
                   {c.giftedSkills.length === 0 ? (
                     <span className="text-ink-900">{t('codex.culture.none')}</span>
                   ) : (
-                    c.giftedSkills.map((s) => (
-                      <Tag key={s} tone="gold" title={tk(`codex.skills.${s}`)}>
-                        {i18n.skill(s)}
-                      </Tag>
-                    ))
+                    c.giftedSkills.map((s) => <SkillBadge key={s} name={s} size="md" gifted />)
                   )}
                 </dd>
               </div>

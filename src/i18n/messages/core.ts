@@ -55,7 +55,7 @@ export const core = defineMessages({
       },
     },
     skill: {
-      gifted: '天赋',
+      gifted: '出身自带',
       trigger: '{timing} · 触发 {n}%',
       closeHint: '点击图标或别处关闭',
     },

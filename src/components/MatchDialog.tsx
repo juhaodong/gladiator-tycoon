@@ -29,6 +29,7 @@ import { matchService } from '../services'
 import { Button } from './Button'
 import { Bust } from './hero/Bust'
 import { RarityBadge } from './ui/RarityBadge'
+import { SkillTipText } from './SkillBadge'
 
 interface Props {
   /** 日历给的那一场；自办时是 hostedMatch() 造出来的一场 */
@@ -552,10 +553,12 @@ function Foe({ i18n, f }: { i18n: I18n; f: Fighter }) {
           {i18n.property(top)} {f.properties[top]}
           <span className="ml-1 text-ink-500">
             ·{' '}
-            {f.skills
-              .slice(0, 2)
-              .map((s) => i18n.skill(s))
-              .join(i18n.t('matchDlg.skillSep'))}
+            {f.skills.slice(0, 2).map((s, i) => (
+              <span key={s}>
+                {i > 0 && i18n.t('matchDlg.skillSep')}
+                <SkillTipText name={s} />
+              </span>
+            ))}
           </span>
         </div>
       </div>
