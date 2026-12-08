@@ -725,14 +725,14 @@ function Fighter3D({
             <div
               ref={tag}
               style={{ display: 'none', minWidth: 72 }}
-              className="hide-on-impact rounded bg-black/60 px-2 py-0.5 text-center text-[13px] leading-tight font-bold whitespace-nowrap text-white"
+              className="hide-on-impact bg-night-900/75 px-2 py-0.5 text-center text-[13px] leading-tight font-bold whitespace-nowrap text-white"
             >
               <div>{f.name}</div>
-              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-sm bg-white/25">
+              <div className="mt-0.5 h-1.5 w-full overflow-hidden bg-night-600/80">
                 <div ref={bar} className="h-full" style={{ width: '100%', background: color }} />
               </div>
-              <div className="mt-px h-1 w-full overflow-hidden rounded-sm bg-white/20">
-                <div data-k="st" className="h-full bg-amber-400" style={{ width: '100%' }} />
+              <div className="mt-px h-1 w-full overflow-hidden bg-night-600/80">
+                <div data-k="st" className="h-full bg-gold-400" style={{ width: '100%' }} />
               </div>
             </div>
           </Html>
@@ -876,7 +876,7 @@ function DuelPanels({ stage, fighters }: { stage: Stage; fighters: readonly Batt
       const max = f.maxHp ?? 1
       const hp = Math.max(0, Math.round(a.hp ?? max))
       const color = f.side === 'blue' ? TEAM_BLUE : TEAM_RED
-      box.style.borderColor = color
+      box.style.boxShadow = `inset 0 3px 0 ${color}`
       const [name, bar, num] = [
         box.querySelector<HTMLElement>('[data-k=name]'),
         box.querySelector<HTMLElement>('[data-k=bar]'),
@@ -895,23 +895,23 @@ function DuelPanels({ stage, fighters }: { stage: Stage; fighters: readonly Batt
   })
   const panel = (right: boolean) => (
     <div
-      className={`w-[30%] max-w-[260px] min-w-[150px] rounded-sm border-2 bg-sand-950/80 px-3 py-1.5 text-white ${right ? 'text-right' : ''}`}
+      className={`cut-card w-[30%] max-w-[260px] min-w-[150px] bg-night-900/85 px-4 pt-2 pb-1.5 text-white [--cut:10px] ${right ? 'text-right' : ''}`}
     >
-      <div data-k="name" className="truncate text-[14px] leading-tight font-bold" />
-      <div className="mt-1 h-2.5 w-full overflow-hidden rounded-sm bg-white/20">
+      <div data-k="name" className="truncate text-[14px] leading-tight font-black tracking-wide" />
+      <div className="cut mt-1 h-2.5 w-full overflow-hidden bg-night-600/80 [--cut:4px]">
         <div
           data-k="bar"
           className={`h-full transition-[width] duration-300 ${right ? 'ml-auto' : ''}`}
         />
       </div>
       {/* 体力条：细一点、琥珀色，和血条分得开 */}
-      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-sm bg-white/15">
+      <div className="cut mt-1 h-1.5 w-full overflow-hidden bg-night-600/80 [--cut:3px]">
         <div
           data-k="st"
-          className={`h-full bg-amber-400 transition-[width] duration-300 ${right ? 'ml-auto' : ''}`}
+          className={`h-full bg-gold-400 transition-[width] duration-300 ${right ? 'ml-auto' : ''}`}
         />
       </div>
-      <div data-k="num" className="mt-0.5 text-[12px] leading-tight tabular-nums opacity-90" />
+      <div data-k="num" className="num mt-0.5 text-[15px] leading-tight text-gold-200" />
     </div>
   )
   return (
@@ -965,7 +965,7 @@ function SkillBanner({
     const pop = age < 0.12 ? 0.6 + (age / 0.12) * 0.5 : Math.max(1, 1.1 - (age - 0.12) * 0.8)
     el.style.display = 'flex'
     el.style.opacity = String(Math.min(1, (SKILL_SHOW - age) / 0.2))
-    el.style.transform = `translateX(-50%) skewX(-10deg) scale(${pop})`
+    el.style.transform = `translateX(-50%) scale(${pop})`
     el.style.background = sideOf.get(k.id) === 'red' ? TEAM_RED : TEAM_BLUE
     const [who, what] = [el.children[0] as HTMLElement, el.children[1] as HTMLElement]
     const n = nameOf.get(k.id) ?? ''
@@ -983,9 +983,9 @@ function SkillBanner({
       <div
         ref={root}
         style={{ display: 'none' }}
-        className="hide-on-impact absolute top-[27%] left-1/2 items-baseline gap-3 border-y-2 border-white/90 px-8 py-1 whitespace-nowrap text-white shadow-[0_3px_0_rgba(0,0,0,.45)]"
+        className="hide-on-impact cut absolute top-[27%] left-1/2 items-baseline gap-3 border-y-2 border-gold-400 px-10 py-1 whitespace-nowrap text-white [--cut:14px]"
       >
-        <span className="text-[13px] font-bold opacity-90" />
+        <span className="text-[13px] font-bold text-gold-200" />
         <span className="text-[26px] leading-tight font-black tracking-wider [text-shadow:0_2px_0_rgba(0,0,0,.5)]" />
       </div>
     </Html>
