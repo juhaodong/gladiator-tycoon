@@ -5,6 +5,7 @@ import { useI18n } from './hooks/useI18n'
 import { ludusErrorText } from './i18n/glossary/ludus'
 import { BattlePage } from './pages/BattlePage'
 import { CalendarPage } from './pages/CalendarPage'
+import { CodexPage } from './pages/CodexPage'
 import { CollectionPage } from './pages/CollectionPage'
 import { FighterDetailPage } from './pages/FighterDetailPage'
 import { HomePage } from './pages/HomePage'
@@ -105,6 +106,8 @@ function PageView({ page }: { page: string }) {
       return <BattlePage />
     case 'calendar':
       return <CalendarPage />
+    case 'codex':
+      return <CodexPage />
     default:
       return <HomePage />
   }

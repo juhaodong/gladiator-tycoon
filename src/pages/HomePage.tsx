@@ -309,12 +309,22 @@ export function HomePage() {
         {/* 语言切换：挂在经理徽记下面 */}
         <LanguageSwitcher className="absolute left-[260px] top-[26px] z-20 bg-night-900/80 max-md:static max-md:order-last" />
         {/* 经理手册：规矩随时能翻，演过的剧情能重读 */}
-        <button
-          onClick={() => setShowHandbook(true)}
-          className="cut absolute left-[440px] top-[24px] z-20 bg-night-900/80 px-4 py-1 text-xs font-bold text-gold-200 shadow-[inset_0_0_0_1px_rgba(245,184,46,.5)] transition [--cut:8px] hover:bg-gold-400/15 max-md:static max-md:order-last"
-        >
-          ? {t('handbook.open')}
-        </button>
+        {/* 百科：技能、天赋、武器、设施……从数据表现生成的总表 */}
+        <div className="absolute left-[440px] top-[24px] z-20 flex gap-2 max-md:static max-md:order-last">
+          <button
+            onClick={() => setShowHandbook(true)}
+            className="cut bg-night-900/80 px-4 py-1 text-xs font-bold text-gold-200 shadow-[inset_0_0_0_1px_rgba(245,184,46,.5)] transition [--cut:8px] hover:bg-gold-400/15"
+          >
+            ? {t('handbook.open')}
+          </button>
+          <button
+            onClick={() => navigate('codex')}
+            title={t('codex.hint')}
+            className="cut bg-night-900/80 px-4 py-1 text-xs font-bold text-gold-200 shadow-[inset_0_0_0_1px_rgba(245,184,46,.5)] transition [--cut:8px] hover:bg-gold-400/15"
+          >
+            ◆ {t('codex.open')}
+          </button>
+        </div>
 
         {/* ── 右上：资源 ─────────────────────────────── */}
         <StatusBar

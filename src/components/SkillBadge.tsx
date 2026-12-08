@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { SKILLS } from '../data/skills'
 import { useI18n } from '../hooks/useI18n'
+import type { MessageKey } from '../i18n'
 
 interface Props {
   name: string
@@ -99,7 +100,10 @@ export function SkillBadge({ name, size = 'sm', gifted = false }: Props) {
             {t('skill.trigger', { timing: i18n.timing(skill.timing), n: skill.chance })}
           </span>
           <span className="mt-1.5 block leading-relaxed text-stone-200">
-            {i18n.skillDesc(skill.name)}
+            {t(`codex.skills.${skill.name}` as MessageKey)}
+          </span>
+          <span className="mt-1 block font-serif italic leading-relaxed text-stone-400">
+            {t('codex.skill.quote', { text: i18n.skillDesc(skill.name) })}
           </span>
           {pinned && (
             <span className="mt-2 block text-[10px] text-stone-500">{t('skill.closeHint')}</span>
