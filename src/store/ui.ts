@@ -2,7 +2,14 @@ import { create } from 'zustand'
 
 import type { ScheduledMatch } from '../domain/progression'
 
-export type Page = 'home' | 'recruit' | 'collection' | 'fighter-detail' | 'battle' | 'calendar'
+export type Page =
+  | 'home'
+  | 'recruit'
+  | 'collection'
+  | 'fighter-detail'
+  | 'battle'
+  | 'calendar'
+  | 'codex'
 
 interface UIState {
   page: Page
