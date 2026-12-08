@@ -12,7 +12,7 @@
 
 import { AUDIENCE, SETTLEMENT, getTicketPrice, type TicketPriceId } from '../../data/audience'
 import { PRESTIGE_PENALTY } from '../../data/progression'
-import { TOURNAMENTS, type MatchTier } from '../../data/tournaments'
+import { TOURNAMENTS, type MatchTier, type TournamentDef } from '../../data/tournaments'
 import type { Rng } from '../rng'
 import type { Manager } from '../../models/Manager'
 import type { Side } from '../../models/Battle'
@@ -21,6 +21,11 @@ import { socialStatusFor } from './status'
 
 export interface SettleBattleInput {
   tier: MatchTier
+  /**
+   * 报名时那张名帖上的赛事表（第二季起彩头按赛季放大，见 season.ts seasonDef）。
+   * 省掉就按 TOURNAMENTS 原表 —— 名帖上写多少，结算就给多少。
+   */
+  def?: TournamentDef
   winner: Side | 'draw'
   /** 玩家本场派出的斗士数。奖金由档次决定，这里只用来核对。 */
   blueCount: number
@@ -97,7 +102,7 @@ export interface BattleSettlement {
 
 /** 算一场战斗的奖励 delta。不做 clamp —— clamp 在 applySettlement 里连同存档一起做。 */
 export function settleBattle(input: SettleBattleInput): BattleSettlement {
-  const table = TOURNAMENTS[input.tier]
+  const table = input.def ?? TOURNAMENTS[input.tier]
   const lines: SettlementLine[] = []
   const tier = input.tier
 

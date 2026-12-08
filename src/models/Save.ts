@@ -4,6 +4,7 @@ import type { Debt } from '../domain/progression/debt'
 import type { ActiveExpedition } from '../domain/progression/expedition'
 import type { FacilityLevels } from '../domain/progression/facilities'
 import type { FighterListing } from '../domain/progression/roster'
+import type { SeasonBoonId, SeasonRating } from '../data/season'
 import type { Manager } from './Manager'
 import type { Fighter } from './Fighter'
 
@@ -41,6 +42,40 @@ export interface StoryState {
   fallen?: number
   /** 第一次赢下的日序号 —— 赢的人可能已经死了，战绩跟着他走了 */
   firstWinDay?: number
+  /**
+   * 第二季起每一季终局赛（受邀那一场）的结果，键是赛季号。
+   * 第一季仍写在 finale 上（老存档就是这么记的）。
+   */
+  finales?: Record<string, 'won' | 'lost'>
+}
+
+/** 这一季到现在的流水。赛季落幕时折成 SeasonRecord，然后清零。 */
+export interface SeasonTally {
+  /** 开季时的声望 —— 评级看的是这一季净挣多少 */
+  prestige0: number
+  fights: number
+  wins: number
+  /** 打下来的进账（城邦彩头 + 门票，主办费亏的不算） */
+  purse: number
+  fallen: number
+}
+
+/** 落幕的一季。docs/06 §6。 */
+export interface SeasonRecord {
+  season: number
+  rating: SeasonRating
+  /** 这一季净挣的声望 */
+  prestige: number
+  fights: number
+  wins: number
+  purse: number
+  fallen: number
+  /** 这一季的终局赛；没去打就没有 */
+  finale?: 'won' | 'lost'
+  /** 进传奇墙的那个人（落幕那天的快照）。院里一个活人都没有就没有 */
+  champion?: Fighter
+  /** 挑了哪份奖赏。没有 = 还没挑，主页会弹赛季结算 */
+  boon?: SeasonBoonId
 }
 
 export interface Save {
@@ -89,6 +124,10 @@ export interface Save {
   guide?: GuideState
   /** 剧情与提示。见 StoryState。 */
   story?: StoryState
+  /** 这一季的流水。老存档没有 —— 按全零、开季声望 0 读 */
+  season?: SeasonTally
+  /** 落幕的赛季，旧的在前。传奇墙就是这些记录里的 champion */
+  seasons?: SeasonRecord[]
   settings: SaveSettings
   schemaVersion: number // 用于日后迁移
 }

@@ -5,7 +5,7 @@
 
 import { useState } from 'react'
 
-import { SPEAKER_ART, type StoryBeatDef } from '../data/story'
+import { SPEAKER_ART, SPEAKER_RIGHT, type StoryBeatDef } from '../data/story'
 import { useI18n } from '../hooks/useI18n'
 import type { MessageKey } from '../i18n'
 import { Button } from './Button'
@@ -34,8 +34,8 @@ export function StoryDialog({ beat, onDone }: Props) {
   const line = t(`tale.beats.${beat.id}.l${i + 1}` as MessageKey)
   const narrator = speaker === 'narrator'
   const art = narrator ? undefined : SPEAKER_ART[speaker]
-  // 鲁弗斯站右边、面朝左；老教头站左边
-  const right = speaker === 'rufus'
+  // 对头和外人（鲁弗斯、奥鲁斯）站右边、面朝左；自己人站左边
+  const right = SPEAKER_RIGHT.includes(speaker)
   const next = () => (last ? onDone() : setI((n) => n + 1))
 
   return (
@@ -107,6 +107,11 @@ export function StoryDialog({ beat, onDone }: Props) {
               {last && beat.reward?.influence && (
                 <span className="num text-sm text-gold-300">
                   {t('tale.reward', { n: beat.reward.influence })}
+                </span>
+              )}
+              {last && beat.reward?.gold && (
+                <span className="num text-sm text-gold-300">
+                  {t('tale.rewardGold', { n: beat.reward.gold })}
                 </span>
               )}
               {last && beat.go && (

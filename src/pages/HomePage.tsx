@@ -22,6 +22,7 @@ import { DebtTablet } from '../components/DebtTablet'
 import { GuideScroll } from '../components/GuideScroll'
 import { Handbook } from '../components/Handbook'
 import { StoryDialog } from '../components/StoryDialog'
+import { SeasonReviewDialog } from '../components/SeasonReviewDialog'
 import type { StoryBeatDef } from '../data/story'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { OpeningLetter } from '../components/OpeningLetter'
@@ -45,6 +46,10 @@ import {
   generateDaySchedule,
   guideProgress,
   pendingBeat,
+  pendingSeasonReview,
+  ratingFor,
+  seasonTally,
+  legendWall,
   seenBeats,
   hostedMatch,
   isHostedId,
@@ -119,6 +124,9 @@ export function HomePage() {
   const [replayBeat, setReplayBeat] = useState<StoryBeatDef | null>(null)
   /** 刚演完、写盘还没回来的那一段 —— 写盘是异步的，点完得立刻消失 */
   const [doneBeat, setDoneBeat] = useState<string | null>(null)
+  /** 刚挑完赏赐、写盘还没回来的那一季 */
+  const [claimedSeason, setClaimedSeason] = useState<number | null>(null)
+  const claimSeason = useSaveStore((s) => s.claimSeason)
   /** 大厅 / 训练所平面图 */
   const [view, setView] = useState<'hall' | 'ludus'>('hall')
 
@@ -185,8 +193,12 @@ export function HomePage() {
     showEstate ||
     showExpedition ||
     showHandbook
+  // 赛季落幕的结算排在剧情前面：先挑完赏赐，新一季的开场戏才演
+  const review = pendingSeasonReview(save)
+  const reviewNow = !anyDialog && review && review.season !== claimedSeason ? review : undefined
   const beat = pendingBeat(save)
-  const storyBeatNow = !anyDialog && beat && beat.id !== doneBeat ? beat : undefined
+  const storyBeatNow = !anyDialog && !reviewNow && beat && beat.id !== doneBeat ? beat : undefined
+  const seasonGain = Math.max(0, manager.prestige - seasonTally(save).prestige0)
   const listedCount = save.listings?.length ?? 0
   // 门牌上只报「今天摊上最好的是什么」—— 那是玩家决定去不去的唯一依据。
   // 报「4 人待售」等于没报：数字每天都一样。
@@ -333,6 +345,8 @@ export function HomePage() {
           seasonDay={seasonDay(manager.dayIndex)}
           season={seasonOf(manager.dayIndex)}
           seasonDays={SEASON_DAYS}
+          seasonPrestige={seasonGain}
+          rating={ratingFor(seasonGain)}
           onOpen={() => navigate('calendar')}
         />
       </div>
@@ -586,6 +600,17 @@ export function HomePage() {
       </div>
 
       {/* ── 对话框 ─────────────────────────────────── */}
+      {reviewNow && (
+        <SeasonReviewDialog
+          key={reviewNow.season}
+          record={reviewNow}
+          onClaim={(boon) => {
+            setClaimedSeason(reviewNow.season)
+            void claimSeason(reviewNow.season, boon)
+          }}
+        />
+      )}
+
       {storyBeatNow && !replayBeat && (
         <StoryDialog
           key={storyBeatNow.id}
@@ -606,6 +631,7 @@ export function HomePage() {
       {showHandbook && !replayBeat && (
         <Handbook
           seen={seenBeats(save)}
+          legends={legendWall(save)}
           onReplay={setReplayBeat}
           onClose={() => setShowHandbook(false)}
         />

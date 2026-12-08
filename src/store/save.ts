@@ -16,6 +16,7 @@ import type { AskKey } from '../data/roster'
 import type { ExpeditionKind } from '../data/expeditions'
 import type { FacilityKey } from '../data/facilities'
 import type { StoryBeatId } from '../data/story'
+import type { SeasonBoonId } from '../data/season'
 import { Rng, randomSeed } from '../domain/rng'
 import { LLM_REPLY_LANGUAGE } from '../i18n'
 import { useLocaleStore } from './locale'
@@ -106,6 +107,8 @@ interface SaveState {
   retireFighter(fighterId: string): Promise<void>
   /** 剧情 / 提示演完一段 */
   markStory(id: StoryBeatId): Promise<void>
+  /** 赛季结算：挑一份奖赏 */
+  claimSeason(season: number, boon: SeasonBoonId): Promise<void>
   /** 进训练机构练一次（这个人今天就不能出战了） */
   trainFighter(fighterId: string, target: TrainingTarget): Promise<void>
   /** 最近一次卖人拿到多少钱，UI 闪一下 */
@@ -274,6 +277,16 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     if (!save) return
     try {
       set({ save: await saveService.markStory(save, id) })
+    } catch (e) {
+      set({ error: (e as Error).message, errorCause: e })
+    }
+  },
+
+  async claimSeason(season, boon) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.claimSeason(save, season, boon) })
     } catch (e) {
       set({ error: (e as Error).message, errorCause: e })
     }

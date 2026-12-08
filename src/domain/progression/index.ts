@@ -111,3 +111,19 @@ export {
   type TrainingQuote,
 } from './training'
 export { pendingBeat, seenBeats, markSeen, storyBeat } from './story'
+export {
+  seasonTally,
+  ratingFor,
+  ratingIndex,
+  toNextRating,
+  seasonScale,
+  seasonDef,
+  tallyBattle,
+  seasonChampion,
+  finaleOf,
+  closeSeasonIfDue,
+  pendingSeasonReview,
+  boonAmount,
+  claimSeason,
+  legendWall,
+} from './season'
