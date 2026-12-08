@@ -24,6 +24,23 @@ export interface GuideState {
   letterSeen?: boolean
   dismissed?: boolean
   hosted?: boolean
+  /** 练过一次人（练过的人可能已经卖了，推导不出来） */
+  trained?: boolean
+}
+
+/**
+ * 剧情与老教头提示的进度。和 GuideState 一个思路：**只记发生过什么**，
+ * 该不该演哪一段由 domain/progression/story.ts 从存档推导。
+ */
+export interface StoryState {
+  /** 演过的段落 id（剧情与提示共用一个表） */
+  seen?: string[]
+  /** 本档第一次终局赛的结果 —— 结局段落要用；赛程收工就清空，事后推导不出来 */
+  finale?: 'won' | 'lost'
+  /** 累计阵亡（沙地上 + 远征路上）。死人从名册里移除了，数不回来 */
+  fallen?: number
+  /** 第一次赢下的日序号 —— 赢的人可能已经死了，战绩跟着他走了 */
+  firstWinDay?: number
 }
 
 export interface Save {
@@ -70,6 +87,8 @@ export interface Save {
   boughtMarketIds?: string[]
   /** 新手引导。见 GuideState。 */
   guide?: GuideState
+  /** 剧情与提示。见 StoryState。 */
+  story?: StoryState
   settings: SaveSettings
   schemaVersion: number // 用于日后迁移
 }

@@ -5,6 +5,7 @@
 // generateFighter 不吃"目标强度"参数，所以改成抽若干候选、取最接近目标的那个。
 
 import { getRare } from '../../data/rares'
+import { OPPONENT_SQUAD_WEIGHT } from '../../data/tournaments'
 import type { Fighter } from '../../models/Fighter'
 import { generateFighter } from '../fighter/generate'
 import { Rng } from '../rng'
@@ -21,6 +22,22 @@ export function teamPower(fs: readonly Fighter[]): number {
   return fs.reduce((acc, f) => acc + fighterPower(f), 0)
 }
 
+/**
+ * 对手的目标人均战力。一半看档次（这档比赛本来就这么强），一半看你（不至于一边倒）。
+ * 没有参照（targetPower = 0）时返回 0，由调用方随便生成。
+ */
+export function opponentTarget(input: {
+  targetPower: number
+  powerMult: number
+  basePower?: number
+}): number {
+  if (input.targetPower <= 0) return 0
+  const follow = input.targetPower * input.powerMult
+  if (input.basePower === undefined) return follow
+  const w = OPPONENT_SQUAD_WEIGHT
+  return input.basePower * (1 - w) + follow * w
+}
+
 export interface GenerateOpponentsInput {
   seed: number
   count: number
@@ -28,13 +45,18 @@ export interface GenerateOpponentsInput {
   targetPower: number
   /** 档次难度系数，见 TournamentDef.opponentPower */
   powerMult: number
+  /**
+   * 档次基准战力（TournamentDef.basePower）。不传 = 纯按你的阵容配对（老行为）。
+   * 传了就按 OPPONENT_SQUAD_WEIGHT 把两半混起来 —— 见 opponentTarget。
+   */
+  basePower?: number
   /** 每个位置试抽几个候选，取最接近目标战力的那个 */
   candidates?: number
 }
 
 export function generateOpponents(input: GenerateOpponentsInput): Fighter[] {
   const rng = new Rng((input.seed ^ 0x1b873593) >>> 0)
-  const target = input.targetPower * input.powerMult
+  const target = opponentTarget(input)
   const tries = input.candidates ?? 6
   const out: Fighter[] = []
 

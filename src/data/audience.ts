@@ -32,7 +32,7 @@ export const TICKET_PRICES: readonly TicketPrice[] = [
     price: 5,
     attendanceMult: 1.25,
     moodBias: 6,
-    managerShare: 0.25,
+    managerShare: 0.2,
   },
   {
     id: 'standard',
@@ -41,7 +41,7 @@ export const TICKET_PRICES: readonly TicketPrice[] = [
     price: 9,
     attendanceMult: 1,
     moodBias: 0,
-    managerShare: 0.25,
+    managerShare: 0.2,
   },
   {
     id: 'premium',
@@ -50,7 +50,7 @@ export const TICKET_PRICES: readonly TicketPrice[] = [
     price: 16,
     attendanceMult: 0.68,
     moodBias: -6,
-    managerShare: 0.28,
+    managerShare: 0.22,
   },
 ]
 
@@ -95,12 +95,17 @@ export const AUDIENCE = {
  * - `hype` 乘进到场人数：小场子没人特地来，跨城邀请赛全城都想看。
  * - `level` 是赛后观众增减的缩放（docs/06 §2 的"战斗等级"）。
  * - `hostCost` 是**自办主场**的场地布置 + 宣传费；受邀客场不用掏。
+ *
+ * 12-08 经济理顺：主办费上调、分成 25% → 20%（docs/99 §7.26）。之前开局第一天自办就净赚
+ * 两三百、观众盘一满每天六百多，零风险地压过受邀彩头。现在自办是**攒出观众盘之后**
+ * 才划算的事：观众 100 人时只比小赛彩头略好，200 人坐满了才真正来钱 ——
+ * 于是升竞技场（观众上限）和赢球（观众增长）都有了意义。
  */
 export const TIER_AUDIENCE: Record<MatchTier, { hype: number; level: number; hostCost: number }> = {
-  daily: { hype: 1, level: 1, hostCost: 50 },
-  weekly: { hype: 1.6, level: 2, hostCost: 200 },
-  monthly: { hype: 2.4, level: 3, hostCost: 800 },
-  invitational: { hype: 3.5, level: 5, hostCost: 2500 },
+  daily: { hype: 1, level: 1, hostCost: 120 },
+  weekly: { hype: 1.6, level: 2, hostCost: 350 },
+  monthly: { hype: 2.4, level: 3, hostCost: 1000 },
+  invitational: { hype: 3.5, level: 5, hostCost: 3000 },
   finale: { hype: 4.5, level: 6, hostCost: 5000 },
 }
 

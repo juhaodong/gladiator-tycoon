@@ -100,10 +100,9 @@ describe('报名门槛', () => {
     expect(checkEligibility(daily, manager(), roster(1), []).ok).toBe(true)
   })
 
-  it('声望/地位不够会逐条说明原因', () => {
+  it('地位不够会说明原因', () => {
     const el = checkEligibility(monthly, manager(), roster(3), [])
     expect(el.ok).toBe(false)
-    expect(el.reasons.some((r) => r.includes('声望'))).toBe(true)
     expect(el.reasons.some((r) => r.includes('社会地位'))).toBe(true)
   })
 

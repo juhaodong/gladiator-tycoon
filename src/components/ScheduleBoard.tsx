@@ -3,7 +3,7 @@
 // 每一场做成一张斜切角的名帖：菱形档次徽、金色奖金、朱红「应战」。
 // 打过的盖一个朱红的「已」章。
 
-import { awayFighterIds, checkEligibility, type ScheduledMatch } from '../domain/progression'
+import { busyFighterIds, checkEligibility, type ScheduledMatch } from '../domain/progression'
 import type { MatchTier } from '../data/tournaments'
 import { useI18n } from '../hooks/useI18n'
 import { arenaText, eligibilityText } from '../i18n/glossary/arena'
@@ -31,7 +31,7 @@ interface Props {
 
 export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
   const played = save.playedMatchIds ?? []
-  const away = awayFighterIds(save.expeditions)
+  const away = busyFighterIds(save)
   const { t, locale } = useI18n()
 
   return (

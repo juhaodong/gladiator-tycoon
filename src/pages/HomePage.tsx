@@ -20,6 +20,9 @@ import { CalendarStamp } from '../components/CalendarStamp'
 import { DeathLetterModal } from '../components/DeathLetterModal'
 import { DebtTablet } from '../components/DebtTablet'
 import { GuideScroll } from '../components/GuideScroll'
+import { Handbook } from '../components/Handbook'
+import { StoryDialog } from '../components/StoryDialog'
+import type { StoryBeatDef } from '../data/story'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { OpeningLetter } from '../components/OpeningLetter'
 import { EstateDialog } from '../components/EstateDialog'
@@ -41,7 +44,10 @@ import {
   estateState,
   generateDaySchedule,
   guideProgress,
+  pendingBeat,
+  seenBeats,
   hostedMatch,
+  isHostedId,
   shouldShowOpeningLetter,
   levelOf,
   marketStock,
@@ -84,6 +90,7 @@ export function HomePage() {
   const upgradeFacility = useSaveStore((s) => s.upgradeFacility)
   const repayDebt = useSaveStore((s) => s.repayDebt)
   const pendingFallen = useSaveStore((s) => s.pendingFallen)
+  const markStory = useSaveStore((s) => s.markStory)
   const buryFallen = useSaveStore((s) => s.buryFallen)
   const expandEstate = useSaveStore((s) => s.expandEstate)
   const sendExpedition = useSaveStore((s) => s.sendExpedition)
@@ -107,6 +114,11 @@ export function HomePage() {
   const [showLedger, setShowLedger] = useState(false)
   const [showEstate, setShowEstate] = useState(false)
   const [showExpedition, setShowExpedition] = useState(false)
+  const [showHandbook, setShowHandbook] = useState(false)
+  /** 手册里点了「重读」的那一段（不记已看、不再发奖励） */
+  const [replayBeat, setReplayBeat] = useState<StoryBeatDef | null>(null)
+  /** 刚演完、写盘还没回来的那一段 —— 写盘是异步的，点完得立刻消失 */
+  const [doneBeat, setDoneBeat] = useState<string | null>(null)
   /** 大厅 / 训练所平面图 */
   const [view, setView] = useState<'hall' | 'ludus'>('hall')
 
@@ -154,6 +166,7 @@ export function HomePage() {
   const toNext = prestigeToNextStatus(manager.prestige)
   const schedule = generateDaySchedule(save.ownerId, manager.dayIndex)
   const played = save.playedMatchIds ?? []
+  const hostedToday = played.some(isHostedId)
   const openMatches = schedule.filter((m) => !played.includes(m.id)).length
   const beds = barracksOf(save)
   // 引导进度从存档推导；"信看过没""单子收起没""自办过没"记在 save.guide 里，
@@ -161,6 +174,19 @@ export function HomePage() {
   const guide = guideProgress(save)
   const letterOpen = shouldShowOpeningLetter(save) && !letterClosed
   const guideOff = (save.guide?.dismissed ?? false) || guideClosed
+  // 剧情 / 老教头的话：别的对话框都关着的时候才出来，一次一段
+  const anyDialog =
+    letterOpen ||
+    !!openMatch ||
+    !!openFacility ||
+    !!dailyReport ||
+    pendingFallen.length > 0 ||
+    showLedger ||
+    showEstate ||
+    showExpedition ||
+    showHandbook
+  const beat = pendingBeat(save)
+  const storyBeatNow = !anyDialog && beat && beat.id !== doneBeat ? beat : undefined
   const listedCount = save.listings?.length ?? 0
   // 门牌上只报「今天摊上最好的是什么」—— 那是玩家决定去不去的唯一依据。
   // 报「4 人待售」等于没报：数字每天都一样。
@@ -282,6 +308,13 @@ export function HomePage() {
 
         {/* 语言切换：挂在经理徽记下面 */}
         <LanguageSwitcher className="absolute left-[260px] top-[26px] z-20 bg-night-900/80 max-md:static max-md:order-last" />
+        {/* 经理手册：规矩随时能翻，演过的剧情能重读 */}
+        <button
+          onClick={() => setShowHandbook(true)}
+          className="cut absolute left-[440px] top-[24px] z-20 bg-night-900/80 px-4 py-1 text-xs font-bold text-gold-200 shadow-[inset_0_0_0_1px_rgba(245,184,46,.5)] transition [--cut:8px] hover:bg-gold-400/15 max-md:static max-md:order-last"
+        >
+          ? {t('handbook.open')}
+        </button>
 
         {/* ── 右上：资源 ─────────────────────────────── */}
         <StatusBar
@@ -522,11 +555,12 @@ export function HomePage() {
               )}
               <ScheduleBoard compact save={save} matches={schedule} onEnter={setOpenMatch} />
               <button
+                disabled={hostedToday}
                 onClick={() => {
                   setHostingTier('daily')
                   setOpenMatch(hostedMatch('daily', manager.dayIndex))
                 }}
-                className="cut-card flex w-60 shrink-0 flex-col justify-between bg-gradient-to-br from-night-700/95 to-night-900/95 px-5 py-3 text-left shadow-[inset_0_2px_0_var(--color-gold-400)] transition [--cut:12px] hover:-translate-y-0.5"
+                className="cut-card flex w-60 shrink-0 flex-col justify-between bg-gradient-to-br from-night-700/95 to-night-900/95 px-5 py-3 text-left shadow-[inset_0_2px_0_var(--color-gold-400)] transition [--cut:12px] enabled:hover:-translate-y-0.5 disabled:opacity-50"
               >
                 <div>
                   <div className="flex flex-wrap items-baseline gap-x-2">
@@ -538,10 +572,12 @@ export function HomePage() {
                   <p className="mt-1 text-[11px] leading-5 text-ink-700">{t('home.host.desc')}</p>
                 </div>
                 <div className="mt-2 text-xs tabular-nums text-ink-500">
-                  {t('home.host.footer', {
-                    n: manager.audience,
-                    cost: TIER_AUDIENCE.daily.hostCost,
-                  })}
+                  {hostedToday
+                    ? t('home.host.doneToday')
+                    : t('home.host.footer', {
+                        n: manager.audience,
+                        cost: TIER_AUDIENCE.daily.hostCost,
+                      })}
                 </div>
               </button>
             </div>
@@ -550,6 +586,31 @@ export function HomePage() {
       </div>
 
       {/* ── 对话框 ─────────────────────────────────── */}
+      {storyBeatNow && !replayBeat && (
+        <StoryDialog
+          key={storyBeatNow.id}
+          beat={storyBeatNow}
+          onDone={(go) => {
+            setDoneBeat(storyBeatNow.id)
+            void markStory(storyBeatNow.id)
+            if (go === 'market') navigate('recruit')
+            if (go === 'training') setView('ludus')
+          }}
+        />
+      )}
+
+      {replayBeat && (
+        <StoryDialog key={replayBeat.id} beat={replayBeat} onDone={() => setReplayBeat(null)} />
+      )}
+
+      {showHandbook && !replayBeat && (
+        <Handbook
+          seen={seenBeats(save)}
+          onReplay={setReplayBeat}
+          onClose={() => setShowHandbook(false)}
+        />
+      )}
+
       {letterOpen && (
         <OpeningLetter
           managerName={manager.name}

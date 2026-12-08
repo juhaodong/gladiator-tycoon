@@ -60,6 +60,7 @@ export {
   arenaGrid,
   audienceCap,
   kitchenDiscount,
+  injuryDaysFor,
   type FacilityLevels,
   type Upkeep,
   type UpkeepLine,
@@ -88,6 +89,7 @@ export {
 } from './estate'
 export {
   hostedMatch,
+  isHostedId,
   generateDaySchedule,
   upcomingCalendar,
   checkEligibility,
@@ -96,3 +98,16 @@ export {
   type ScheduledMatch,
   type MatchEligibility,
 } from './schedule'
+export {
+  busyFighterIds,
+  trainedToday,
+  trainingSlotsLeft,
+  trainingCap,
+  trainingCost,
+  quoteTraining,
+  applyTraining,
+  type TrainingTarget,
+  type TrainingBlock,
+  type TrainingQuote,
+} from './training'
+export { pendingBeat, seenBeats, markSeen, storyBeat } from './story'

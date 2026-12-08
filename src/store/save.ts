@@ -5,11 +5,17 @@ import type { Save, SaveSettings } from '../models/Save'
 import { battleService, matchService, recruitService, saveService } from '../services'
 import type { BattleReplay, BattleEvent, BattleResult, FallenFighter } from '../models/Battle'
 import { generateFighter } from '../domain/fighter/generate'
-import type { BattleSettlement, DailyReport, MarketSlot } from '../domain/progression'
+import type {
+  BattleSettlement,
+  DailyReport,
+  MarketSlot,
+  TrainingTarget,
+} from '../domain/progression'
 import type { MatchPlan } from '../models/Match'
 import type { AskKey } from '../data/roster'
 import type { ExpeditionKind } from '../data/expeditions'
 import type { FacilityKey } from '../data/facilities'
+import type { StoryBeatId } from '../data/story'
 import { Rng, randomSeed } from '../domain/rng'
 import { LLM_REPLY_LANGUAGE } from '../i18n'
 import { useLocaleStore } from './locale'
@@ -98,6 +104,10 @@ interface SaveState {
   unlist(fighterId: string): Promise<void>
   /** 退役：不给钱，但立刻腾床 */
   retireFighter(fighterId: string): Promise<void>
+  /** 剧情 / 提示演完一段 */
+  markStory(id: StoryBeatId): Promise<void>
+  /** 进训练机构练一次（这个人今天就不能出战了） */
+  trainFighter(fighterId: string, target: TrainingTarget): Promise<void>
   /** 最近一次卖人拿到多少钱，UI 闪一下 */
   lastSale?: { name: string; price: number }
   clearLastSale(): void
@@ -254,6 +264,26 @@ export const useSaveStore = create<SaveState>((set, get) => ({
     if (!save) return
     try {
       set({ save: await saveService.upgradeFacility(save, key) })
+    } catch (e) {
+      set({ error: (e as Error).message, errorCause: e })
+    }
+  },
+
+  async markStory(id) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.markStory(save, id) })
+    } catch (e) {
+      set({ error: (e as Error).message, errorCause: e })
+    }
+  },
+
+  async trainFighter(fighterId, target) {
+    const save = get().save
+    if (!save) return
+    try {
+      set({ save: await saveService.trainFighter(save, fighterId, target) })
     } catch (e) {
       set({ error: (e as Error).message, errorCause: e })
     }

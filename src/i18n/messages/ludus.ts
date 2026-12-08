@@ -106,6 +106,11 @@ export const ludus = defineMessages({
           why: '受邀是押胜负，自办是卖票：先掏主办费、自己定票价，门票分成归你。',
           where: '赛程条最右的「自办一场」',
         },
+        train: {
+          title: '建训练机构，练一次人',
+          why: '金币变成战力有两条路：去市场买现成的，或者把自己院里的人练出来。练过的人当天不上场。',
+          where: '训练所里的「训练机构」；建好后去斗士档案里练',
+        },
       },
     },
     letter: {
@@ -224,6 +229,11 @@ export const ludus = defineMessages({
           why: 'An invitation means betting on the outcome; hosting means selling seats: pay the fee, set the price, and the gate is yours.',
           where: '“Host a bout” at the far right of the schedule bar',
         },
+        train: {
+          title: 'Build a training hall, train someone',
+          why: 'Gold turns into strength two ways: buy a finished fighter, or train the ones you have. A fighter who trains sits out that day.',
+          where: 'The Training Hall in the ludus; once built, train from a fighter’s record',
+        },
       },
     },
     letter: {
@@ -341,6 +351,11 @@ export const ludus = defineMessages({
           title: 'Selbst einen Kampf ausrichten',
           why: 'Eine Einladung heißt, auf den Ausgang zu setzen; ausrichten heißt, Plätze zu verkaufen: Gebühr zahlen, Preis festlegen, die Einnahmen gehören dir.',
           where: '„Kampf ausrichten“ ganz rechts in der Programmleiste',
+        },
+        train: {
+          title: 'Trainingshalle bauen, jemanden trainieren',
+          why: 'Gold wird auf zwei Wegen zu Stärke: fertige Kämpfer kaufen oder die eigenen ausbilden. Wer trainiert, kämpft an dem Tag nicht.',
+          where: 'Die Trainingshalle im Ludus; danach in der Kämpferakte trainieren',
         },
       },
     },

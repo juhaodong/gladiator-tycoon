@@ -7,7 +7,7 @@ import { useState } from 'react'
 
 import { EXPEDITIONS, EXPEDITION_ORDER, type ExpeditionKind } from '../data/expeditions'
 import {
-  awayFighterIds,
+  busyFighterIds,
   checkExpedition,
   projectExpedition,
   type ActiveExpedition,
@@ -31,7 +31,7 @@ export function ExpeditionDialog({ save, onClose, onSend }: Props) {
   const pct = (x: number) => t('expedition.percent', { n: Math.round(x * 100) })
 
   const def = EXPEDITIONS[kind]
-  const away = awayFighterIds(save.expeditions)
+  const away = busyFighterIds(save)
   const squad = save.fighters.filter((f) => picked.includes(f.id))
   const gate = checkExpedition({ def, squad, influence: save.manager.influence, away })
   const outlook = projectExpedition(def, squad)

@@ -71,6 +71,7 @@ export class MatchService {
         count: input.match.def.squadSize,
         targetPower: avgBlue,
         powerMult: input.match.def.opponentPower,
+        basePower: input.match.def.basePower,
       })
 
     const attendance = estimateAttendance({

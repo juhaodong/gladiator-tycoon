@@ -141,8 +141,22 @@ describe('报名门槛', () => {
       })
       codes = new Set([...codes, ...el.details.map((d) => d.code)])
     }
+    // 自办一天一场：办过一档，再办另一档就被拦下
+    const other = checkEligibility(hostedMatch('weekly', 1), empty, roster(1), [
+      hostedMatch('daily', 1).id,
+    ])
+    other.details.forEach((d, i) => {
+      expect(eligibilityText('zh', d)).toBe(other.reasons[i])
+      for (const locale of FOREIGN) out.push(eligibilityText(locale, d))
+    })
+    codes = new Set([...codes, ...other.details.map((d) => d.code)])
+    // 声望门槛眼下没有档次在用，但文案仍要齐（改回门槛的那天不至于露馅）
+    const pr = { code: 'prestige' as const, need: 500, have: 0 }
+    expect(eligibilityText('zh', pr)).toBe('声望需 500（现有 0）')
+    for (const locale of FOREIGN) out.push(eligibilityText(locale, pr))
+    codes.add('prestige')
     expect([...codes].sort()).toEqual(
-      ['influence', 'played', 'prestige', 'socialStatus', 'squad'].sort(),
+      ['hostedToday', 'influence', 'played', 'prestige', 'socialStatus', 'squad'].sort(),
     )
     clean(out)
   })

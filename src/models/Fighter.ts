@@ -62,6 +62,14 @@ export interface Fighter {
    */
   record?: FighterRecord
 
+  /**
+   * 最近一次进训练机构的日序号。等于今天 = 这一天花在练功上了，不能出战。
+   * 见 domain/progression/training.ts。老存档没有这个字段。
+   */
+  trainedDay?: number
+  /** 累计训练次数（引导与剧情用） */
+  trainedCount?: number
+
   strategist: StrategistType
   recruitedAt: number // 招募时的 dayIndex
 }

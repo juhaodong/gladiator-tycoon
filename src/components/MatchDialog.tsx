@@ -15,7 +15,7 @@ import {
   deployable,
   hostedMatch,
   type ScheduledMatch,
-  awayFighterIds,
+  busyFighterIds,
 } from '../domain/progression'
 import { useI18n, type I18n } from '../hooks/useI18n'
 import { arenaText, eligibilityText, tierName } from '../i18n/glossary/arena'
@@ -69,14 +69,14 @@ export function MatchDialog({
   const size = match.def.squadSize
   const hostCost = hosted ? TIER_AUDIENCE[match.tier].hostCost : 0
   const affordable = save.manager.gold >= hostCost
-  const roster = deployable(save.fighters, save.listings, awayFighterIds(save.expeditions))
+  const roster = deployable(save.fighters, save.listings, busyFighterIds(save))
   const el = checkEligibility(
     match,
     save.manager,
     save.fighters,
     save.playedMatchIds ?? [],
     save.listings,
-    awayFighterIds(save.expeditions),
+    busyFighterIds(save),
   )
 
   const toggle = (id: string) =>
@@ -162,7 +162,7 @@ export function MatchDialog({
                     save.fighters,
                     save.playedMatchIds ?? [],
                     save.listings,
-                    awayFighterIds(save.expeditions),
+                    busyFighterIds(save),
                   )
                   return {
                     id: t,

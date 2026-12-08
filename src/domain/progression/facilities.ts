@@ -7,6 +7,7 @@ import {
   AUDIENCE_CAP_BY_LEVEL,
   FACILITIES,
   FACILITY_ORDER,
+  INFIRMARY_DAYS_SAVED,
   type FacilityDef,
   type FacilityKey,
   type FacilityLevel,
@@ -201,4 +202,9 @@ export function audienceCap(levels: FacilityLevels | undefined): number {
 export function kitchenDiscount(levels: FacilityLevels | undefined): number {
   const lv = levelOf(levels, 'kitchen')
   return lv === 0 ? 0 : [0.2, 0.4, 0.6][lv - 1]
+}
+
+/** 新伤要躺几天：基础静养天数减去医疗房省下的。至少 1 天。 */
+export function injuryDaysFor(levels: FacilityLevels | undefined, base: number): number {
+  return Math.max(1, base - INFIRMARY_DAYS_SAVED[levelOf(levels, 'infirmary')])
 }

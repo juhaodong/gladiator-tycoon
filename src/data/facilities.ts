@@ -105,9 +105,14 @@ export const FACILITIES: Record<FacilityKey, FacilityDef> = {
     blurb: '把人练出来，比买现成的便宜。',
     startingLevel: 0,
     tiers: [
-      { effect: '50 金币 + 1 日练某项属性 +1（每周 3 次）', gold: -30, lifestock: -30, cost: 600 },
-      { effect: '技能可升 L2；可学 T2 技能', gold: -30, lifestock: -30, cost: 800 },
-      { effect: '技能可升 L3；可学全部特殊技能', gold: -30, lifestock: -30, cost: 2500 },
+      {
+        effect: '每日 1 个训练名额：属性 +1 或主武器熟练 +2',
+        gold: -30,
+        lifestock: -30,
+        cost: 600,
+      },
+      { effect: '每日 2 个训练名额', gold: -30, lifestock: -30, cost: 800 },
+      { effect: '每日 3 个训练名额', gold: -30, lifestock: -30, cost: 2500 },
     ],
   },
   infirmary: {
@@ -120,10 +125,10 @@ export const FACILITIES: Record<FacilityKey, FacilityDef> = {
     // 当笔误处理，见 docs/99 §7.15。
     startingLevel: 0,
     tiers: [
-      { effect: '伤员每日恢复 +10 hp', gold: -40, lifestock: -30, cost: 800 },
-      { effect: '每日 +20 hp；20% 概率治愈残疾', gold: -70, lifestock: -50, cost: 1000 },
+      { effect: '伤员少躺 1 天（3 → 2）', gold: -40, lifestock: -30, cost: 800 },
+      { effect: '伤员只躺 1 天', gold: -70, lifestock: -50, cost: 1000 },
       {
-        effect: '每日 +30 hp；50% 治愈；hp≤0 时有 10% 不死',
+        effect: '伤员只躺 1 天；更好的医师（不死疗法筹备中）',
         gold: -110,
         lifestock: -80,
         cost: 3000,
@@ -221,3 +226,12 @@ export const AUDIENCE_CAP_BY_LEVEL: Record<1 | 2 | 3, number> = {
   2: 500,
   3: 1000,
 }
+
+/**
+ * 医疗房等级 → 伤员少躺几天。docs/05 §3.4 写的是按 hp 回血（+10/+20/+30 每日），
+ * 但伤病目前按「静养天数」算（docs/99 §7.2），所以折成天数：
+ * 不建 3 天、L1 2 天、L2/L3 1 天。L3 的「hp≤0 时 10% 不死」还没做，见 docs/99 §7.26。
+ *
+ * 在此之前医疗房只收维护费、不起作用 —— 「理顺经济」那一轮补上的。
+ */
+export const INFIRMARY_DAYS_SAVED: Record<FacilityLevel, number> = { 0: 0, 1: 1, 2: 2, 3: 2 }

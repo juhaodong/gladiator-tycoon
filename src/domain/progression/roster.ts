@@ -48,6 +48,12 @@ export type LudusIssueCode =
   | 'fighter.notFound'
   | 'fighter.listedSell'
   | 'fighter.alreadyListed'
+  | 'training.noHall'
+  | 'training.noSlots'
+  | 'training.trainedToday'
+  | 'training.notHealthy'
+  | 'training.capped'
+  | 'training.gold'
 
 export interface LudusIssue {
   code: LudusIssueCode

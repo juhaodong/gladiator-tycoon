@@ -10,7 +10,12 @@ import {
   barracksState,
   brokerPrice,
   makeListing,
-  awayFighterIds,
+  applyTraining,
+  markSeen,
+  busyFighterIds,
+  quoteTraining,
+  type TrainingBlock,
+  type TrainingTarget,
   checkExpedition,
   quoteEstate,
   quoteUpgrade,
@@ -25,6 +30,7 @@ import {
 import { FACILITIES, type FacilityKey } from '../data/facilities'
 import { EXPEDITIONS, type ExpeditionKind } from '../data/expeditions'
 import { BARRACKS_TIERS, type AskKey } from '../data/roster'
+import type { StoryBeatId } from '../data/story'
 import { generateFighter } from '../domain/fighter/generate'
 import { Rng, hashSeed, randomSeed } from '../domain/rng'
 import type { Fighter } from '../models/Fighter'
@@ -35,6 +41,16 @@ import { LudusError } from './LudusError'
 import { rosterNames } from './RecruitService'
 
 export { LudusError } from './LudusError'
+
+/** 训练被拦下的原因（中文）。界面按 issue code 换语言，见 i18n/glossary/ludus-data.ts */
+const TRAINING_BLOCK_ZH: Record<TrainingBlock, string> = {
+  noHall: '还没建训练机构',
+  noSlots: '今天的训练名额用完了',
+  trainedToday: '这个人今天已经练过了',
+  notHealthy: '伤员、挂牌和出远门的人练不了',
+  capped: '这一项已经练到顶了',
+  gold: '金币不够',
+}
 
 export function emptySave(ownerId: string, managerName: string): Save {
   const now = Date.now()
@@ -186,6 +202,12 @@ export class SaveService {
       },
       debt,
     )
+    if (report.lostAbroad.length > 0) {
+      next.story = {
+        ...(next.story ?? {}),
+        fallen: (next.story?.fallen ?? 0) + report.lostAbroad.length,
+      }
+    }
     if (report.finance.bankrupt) next.bankruptAt = manager.dayIndex
     await this.repo.upsert(next)
     return { save: next, report }
@@ -286,12 +308,44 @@ export class SaveService {
       def: EXPEDITIONS[kind],
       squad,
       influence: save.manager.influence,
-      away: awayFighterIds(save.expeditions),
+      away: busyFighterIds(save),
     })
     if (!gate.ok) throw new LudusError(gate.reasons.join('；'), gate.issues)
     const exp = startExpedition({ kind, fighterIds, dayIndex: save.manager.dayIndex })
     const out: Save = { ...save, expeditions: [...(save.expeditions ?? []), exp] }
     await this.repo.upsert(out)
+    return out
+  }
+
+  /**
+   * 训练一次：扣钱、涨一项、这个人今天就算花掉了（trainedDay）。
+   * 条件全在 quoteTraining 里，界面也用它决定按钮能不能点。
+   */
+  async trainFighter(save: Save, fighterId: string, target: TrainingTarget): Promise<Save> {
+    const f = save.fighters.find((x) => x.id === fighterId)
+    if (!f) throw new LudusError('查无此人', [{ code: 'fighter.notFound' }])
+    const q = quoteTraining(save, f, target)
+    if (!q.ok) {
+      throw new LudusError(
+        q.blocks.map((b) => TRAINING_BLOCK_ZH[b]).join('；'),
+        q.blocks.map((b) => ({ code: `training.${b}` as const })),
+      )
+    }
+    const trained = applyTraining(f, target, save.manager.dayIndex)
+    const out: Save = {
+      ...save,
+      fighters: save.fighters.map((x) => (x.id === f.id ? trained : x)),
+      manager: { ...save.manager, gold: save.manager.gold - q.cost },
+      guide: { ...(save.guide ?? {}), trained: true },
+    }
+    await this.repo.upsert(out)
+    return out
+  }
+
+  /** 一段剧情 / 提示演完了：记下来，有奖励就发。 */
+  async markStory(save: Save, id: StoryBeatId): Promise<Save> {
+    const out = markSeen(save, id)
+    if (out !== save) await this.repo.upsert(out)
     return out
   }
 

@@ -370,3 +370,15 @@ body::after {
 .impact-frame .hide-on-impact {
   visibility: hidden;
 }
+
+/* 剧情对话框：立绘与台词淡入、略微上浮 */
+@keyframes storyIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
