@@ -33,6 +33,9 @@ export const core = defineMessages({
       anonManager: '匿名经理',
       saveLoadFailed: '存档拉取失败',
       loadingSave: '正在拉取存档……',
+      crashed: '页面出了点问题，没能打开。',
+      crashedHint: '多半是刚更新过版本，刷新一下就好。',
+      reload: '刷新页面',
     },
     fighter: {
       male: '他',
@@ -125,6 +128,9 @@ export const core = defineMessages({
       anonManager: 'Anonymous Manager',
       saveLoadFailed: 'Failed to load your save',
       loadingSave: 'Loading your save…',
+      crashed: 'Something went wrong and the page could not open.',
+      crashedHint: 'Most likely a new version was just released — a reload fixes it.',
+      reload: 'Reload',
     },
     fighter: {
       male: 'Male',
@@ -217,6 +223,9 @@ export const core = defineMessages({
       anonManager: 'Anonymer Manager',
       saveLoadFailed: 'Spielstand konnte nicht geladen werden',
       loadingSave: 'Spielstand wird geladen …',
+      crashed: 'Etwas ist schiefgelaufen, die Seite konnte nicht geöffnet werden.',
+      crashedHint: 'Vermutlich wurde gerade eine neue Version veröffentlicht – neu laden hilft.',
+      reload: 'Neu laden',
     },
     fighter: {
       male: 'Mann',
