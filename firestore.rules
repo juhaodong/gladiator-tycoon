@@ -20,5 +20,20 @@ service cloud.firestore {
       allow create: if request.auth != null
                     && request.resource.data.ownerId == request.auth.uid;
     }
+
+    // 分享出去的战斗：链接公开，谁都能读（不用登录）；只有本人能建，建了不能改。
+    // 整场是一段 gzip 过的 JSON（Bytes），见 repositories/ShareRepository.ts。
+    match /shares/{shareId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if request.auth != null
+                    && request.resource.data.ownerId == request.auth.uid
+                    && request.resource.data.keys().hasOnly(['ownerId', 'createdAt', 'v', 'data'])
+                    && request.resource.data.data is bytes
+                    && request.resource.data.data.size() < 900000;
+      allow update: if false;
+      allow delete: if request.auth != null
+                    && resource.data.ownerId == request.auth.uid;
+    }
   }
 }

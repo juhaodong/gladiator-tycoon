@@ -38,6 +38,14 @@ interface Props {
   enemyLineFighter?: SimpleFighter
   settlement?: BattleSettlement
   statusUp?: number
+  /** 分享这一场（存一份公开回放，给链接） */
+  share?: {
+    state: 'idle' | 'busy' | 'copied' | 'shared' | 'ready' | 'failed'
+    url?: string
+    onShare(): void
+  }
+  /** 别人分享来的回放：「回院子」换成「我也去开一座」 */
+  viewOnly?: boolean
   onClose(): void
   onReplay(): void
 }
@@ -56,6 +64,8 @@ export function BattleEndModal({
   enemyLineFighter,
   settlement,
   statusUp,
+  share,
+  viewOnly,
   onClose,
   onReplay,
 }: Props) {
@@ -281,15 +291,46 @@ export function BattleEndModal({
             </blockquote>
           )}
 
-          <div className="mt-8 flex justify-center gap-3">
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
             <button
               onClick={onReplay}
               className="cut btn-gold-ghost px-5 py-2 text-sm font-bold tracking-widest [--cut:8px]"
             >
               {t('battleEnd.replay')}
             </button>
-            <Button onClick={onClose}>{t('battleEnd.back')}</Button>
+            {share && (
+              <button
+                onClick={share.onShare}
+                disabled={share.state === 'busy'}
+                className="cut btn-gold-ghost px-5 py-2 text-sm font-bold tracking-widest [--cut:8px] disabled:opacity-50"
+              >
+                {share.state === 'busy'
+                  ? t('battleEnd.sharing')
+                  : share.state === 'copied'
+                    ? t('battleEnd.copied')
+                    : share.state === 'shared'
+                      ? t('battleEnd.shared')
+                      : t('battleEnd.share')}
+              </button>
+            )}
+            <Button onClick={onClose}>
+              {viewOnly ? t('battleEnd.backShared') : t('battleEnd.back')}
+            </Button>
           </div>
+          {share && share.state === 'failed' && (
+            <p className="mt-3 text-center text-xs text-blood-700">{t('battleEnd.shareFailed')}</p>
+          )}
+          {share?.url && share.state !== 'failed' && (
+            <div className="mt-3 text-center">
+              <p className="text-[11px] text-ink-500">{t('battleEnd.shareHint')}</p>
+              <input
+                readOnly
+                value={share.url}
+                onFocus={(e) => e.currentTarget.select()}
+                className="mt-1 w-full max-w-sm border border-gold-400/40 bg-black/40 px-2 py-1 text-center font-mono text-xs text-parchment-100"
+              />
+            </div>
+          )}
         </div>
       </div>
     </div>

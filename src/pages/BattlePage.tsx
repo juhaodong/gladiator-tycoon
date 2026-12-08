@@ -33,6 +33,7 @@ import { narrationBook } from '../i18n/glossary/battle-narration'
 import type { BattleEvent, FallenFighter } from '../models/Battle'
 import type { Fighter } from '../models/Fighter'
 import { matchService } from '../services'
+import { watchUrl } from '../services/ShareService'
 import { canAffordFuneral } from '../services/SaveService'
 import { useSaveStore } from '../store/save'
 import { useUIStore } from '../store/ui'
@@ -52,10 +53,12 @@ export function BattlePage() {
   const save = useSaveStore((s) => s.save)
   const clearBattle = useSaveStore((s) => s.clearBattle)
   const buryFallen = useSaveStore((s) => s.buryFallen)
-  const match = useUIStore((s) => s.selectedMatch)
+  const shareBattle = useSaveStore((s) => s.shareBattle)
   const navigate = useUIStore((s) => s.navigate)
 
   const [endModalDismissed, setEndModalDismissed] = useState(false)
+  const [shareState, setShareState] = useState<ShareState>('idle')
+  const [shareLink, setShareLink] = useState<string | undefined>()
   const [inspectId, setInspectId] = useState<string | null>(null)
   const [soundOn, setSoundOn] = useState(() => !isMuted())
   const renderer = useGraphicsStore((s) => s.renderer)
@@ -122,7 +125,7 @@ export function BattlePage() {
 
   useEffect(() => {
     if (!endModalDismissed) return
-    if (!battle || battle.running) return
+    if (!battle || battle.running || battle.viewOnly) return
     if (pendingFallen.length > 0) return
     clearBattle()
     navigate('home')
@@ -210,6 +213,33 @@ export function BattlePage() {
   }
 
   const band = moodBand(currentMood)
+
+  // 分享：存一份公开回放，手机上走系统分享面板，电脑上复制链接。
+  // 复制被浏览器拦了也把链接摆出来，手动复制。
+  const onShare = async () => {
+    setShareState('busy')
+    try {
+      const url = watchUrl(await shareBattle())
+      setShareLink(url)
+      if (compact && typeof navigator.share === 'function') {
+        try {
+          await navigator.share({ title: i18n.t('battleEnd.shareTitle'), url })
+          setShareState('shared')
+        } catch (e) {
+          setShareState((e as Error).name === 'AbortError' ? 'idle' : 'ready')
+        }
+        return
+      }
+      try {
+        await navigator.clipboard.writeText(url)
+        setShareState('copied')
+      } catch {
+        setShareState('ready')
+      }
+    } catch {
+      setShareState('failed')
+    }
+  }
 
   const result = battle.result
   const ended = !battle.running && !!result && session.currentIndex >= session.total
@@ -305,7 +335,7 @@ export function BattlePage() {
               {i18n.t('battle.roundGrid', { n: session.round || 1, w: gridW, h: gridH })}
             </div>
             <div className="title-hero text-xl text-parchment-50 drop-shadow-[0_2px_6px_rgba(0,0,0,.95)]">
-              {match ? tierName(locale, match.def.tier) : i18n.t('battle.arena')}
+              {battle.tier ? tierName(locale, battle.tier) : i18n.t('battle.arena')}
             </div>
             <div className="mx-auto mt-1 h-px w-40 bg-gradient-to-r from-transparent via-gold-400/70 to-transparent" />
             {/* 看台的数字跟着标题走一行小字就够了 —— 观众本体在沙场边上，不在仪表盘里 */}
@@ -503,7 +533,13 @@ export function BattlePage() {
               ? toSimpleFighter(red.find((f) => f.id === enemyLastLine.fighterId) ?? red[0])
               : undefined
           }
+          share={{ state: shareState, url: shareLink, onShare: () => void onShare() }}
+          viewOnly={battle.viewOnly}
           onClose={() => {
+            if (battle.viewOnly) {
+              window.location.href = '/'
+              return
+            }
             setEndModalDismissed(true)
             if (pendingFallen.length === 0) {
               clearBattle()
@@ -785,6 +821,8 @@ function initialMark(f: Fighter, side: 'blue' | 'red'): FighterMark {
     mainWeaponProf: f.proficiencies[f.preferredWeapon],
   }
 }
+
+type ShareState = 'idle' | 'busy' | 'copied' | 'shared' | 'ready' | 'failed'
 
 /** 手机：短边小于 520 像素 */
 function isPhone() {

@@ -289,6 +289,8 @@ export interface VrmFighterProps {
   bowDraw?: () => number
   /** 这一刻把主武器藏起来（近战斗士换上投枪 / 弓出手时，手里的剑先收着）：每帧读 */
   hideWeapon?: () => boolean
+  /** 动画片段下右手长杆「竖着拿」的程度 0..1（1 = 不跟手腕转，杆子竖在身侧略往前倾） */
+  carry?: () => number
   /**
    * 用现成动画片段摆全身（anim/clips.ts）：每帧读，返回 null 就照旧用手摆的姿势。
    * 片段自己是连续的，不再过姿势混合。
@@ -477,6 +479,9 @@ function haloScale(mesh: THREE.Mesh | null, base: number, glow: number, now: num
   mesh.scale.setScalar(base * (1 + far * 0.6) * (1 + glow * (0.12 + 0.08 * Math.sin(now * 10))))
 }
 
+/** 长杆竖着拿时的指向（斗士自己的坐标：上 + 略往前） */
+const CARRY_TIP: [number, number, number] = [0, 1, 0.2]
+
 export function VrmFighter({
   url = `${import.meta.env.BASE_URL}models/AvatarSample_E.vrm`,
   team = '#2F6BFF',
@@ -499,6 +504,7 @@ export function VrmFighter({
   shieldFlat,
   bowDraw,
   hideWeapon,
+  carry,
   clip,
   clipAt,
   look,
@@ -674,12 +680,14 @@ export function VrmFighter({
     if (cp) {
       const hero = VRM_HERO[gear]
       const d = bowDraw?.() ?? 0
+      const cw = carry?.() ?? 0
       pose = {
         clip: cp,
         leftGrip: hero.leftGrip,
         rightGrip: hero.rightGrip,
         bowDraw: d,
-        tipW: d > 0.02 ? 1 : 0,
+        tipW: d > 0.02 ? 1 : cw,
+        ...(cw > 0 ? { rightTip: CARRY_TIP } : {}),
       }
     }
     applyVrmPose(vrm, pose)

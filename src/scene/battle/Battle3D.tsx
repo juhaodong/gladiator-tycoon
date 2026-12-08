@@ -510,6 +510,8 @@ function skillClip(
 
 /** 右手拿着能收起来的兵器的流派（拳套脱不下来，弓手和投枪手本来就是远程） */
 const HAND_WEAPON = new Set<VrmGear>(['murmillo', 'thraex', 'barbarian', 'hoplo'])
+/** 右手拿长杆的流派：平时竖着拿 */
+const POLE_GEAR = new Set<VrmGear>(['hoplo', 'veles'])
 /** 换上投枪 / 弓的近战斗士：没有弓的片段，都按过肩投掷演（脱手对齐离手时刻） */
 const PROXY_CLIP = { clip: 'OverhandThrow', contact: 0.7, sync: 'strike' as const }
 
@@ -697,6 +699,18 @@ function Fighter3D({
     },
     [stage, f.id, gear],
   )
+  // 长枪 / 投枪：不出手的时候杆子竖着拿（跟着手腕甩的话，跑起来会横穿脑袋和腰）
+  const carry = useMemo(
+    () => () => {
+      const a = stage.anims.get(f.id)
+      if (!a || a.dieAt > 0 || a.stunAt !== undefined) return 0
+      const at = stage.T - a.attackAt
+      const end = VRM_ATTACK[gear].dur + 0.3
+      if (at < -0.05 || at > end) return 1
+      return 1 - Math.min(ease((at + 0.05) / 0.15), ease((end - at) / 0.25))
+    },
+    [stage, f.id, gear],
+  )
   // 倒地片段里人躺平之后，盾也跟着放平
   const shieldFlat = useMemo(
     () => () => {
@@ -752,6 +766,7 @@ function Fighter3D({
         shieldFlat={clips ? shieldFlat : undefined}
         bowDraw={clips && gear === 'archer' ? bowDraw : undefined}
         hideWeapon={HAND_WEAPON.has(gear) ? hideWeapon : undefined}
+        carry={clips && POLE_GEAR.has(gear) ? carry : undefined}
         clip={clips ? clip : undefined}
         clipAt={clips ? clipAt : undefined}
       />
@@ -1054,6 +1069,10 @@ const MISSILE = {
   sink: { javelin: 0.22, arrow: 0.12 },
   /** 一个人身上最多留几支（再多像刺猬） */
   perBody: 3,
+  /** 投枪太长，一直横在身前很怪：插这么久就脱落（箭短，留着） */
+  javelinStay: 1.4,
+  /** 脱落时缩没的时间 */
+  shed: 0.25,
 } as const
 
 function missileGeo(kind: 'javelin' | 'arrow') {
@@ -1145,6 +1164,7 @@ function placeMissile(
   }
   const kind = att.proxy ?? (att.gear === 'archer' ? 'arrow' : 'javelin')
   m.geometry = MISSILE_GEO[kind]
+  m.scale.setScalar(1)
   const seed = att.t0
   // 出手和命中时两人站在哪（之后人走开了，落地的那支也不跟着跑）
   const pa = placeAt(stage.tl, att.id, rel)
@@ -1195,6 +1215,8 @@ function placeMissile(
   if (res === 'hit') {
     // 插在身上：命中那一刻记下相对胸口的位置，之后跟着胸口走
     if (!chest) return false
+    const gone = kind === 'javelin' ? (T - att.hit - MISSILE.javelinStay) / MISSILE.shed : 0
+    if (gone >= 1) return false
     let local = stuck.get(att)
     if (!local) {
       // 尖停在胸口正中：露在外面的只有杆，不从背后穿出来
@@ -1206,6 +1228,7 @@ function placeMissile(
     }
     _m.mat.multiplyMatrices(chest.matrixWorld, local)
     _m.mat.decompose(m.position, m.quaternion, _m.p)
+    if (gone > 0) m.scale.setScalar(1 - gone)
     // 交锋画面里被藏起来的人，身上的也不画
     m.visible = !stage.anims.get(att.target)?.hidden
     return true
