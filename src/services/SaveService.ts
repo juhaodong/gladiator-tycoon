@@ -12,6 +12,8 @@ import {
   makeListing,
   applyTraining,
   markSeen,
+  claimSeason,
+  closeSeasonIfDue,
   busyFighterIds,
   quoteTraining,
   type TrainingBlock,
@@ -31,6 +33,7 @@ import { FACILITIES, type FacilityKey } from '../data/facilities'
 import { EXPEDITIONS, type ExpeditionKind } from '../data/expeditions'
 import { BARRACKS_TIERS, type AskKey } from '../data/roster'
 import type { StoryBeatId } from '../data/story'
+import type { SeasonBoonId } from '../data/season'
 import { generateFighter } from '../domain/fighter/generate'
 import { Rng, hashSeed, randomSeed } from '../domain/rng'
 import type { Fighter } from '../models/Fighter'
@@ -209,8 +212,11 @@ export class SaveService {
       }
     }
     if (report.finance.bankrupt) next.bankruptAt = manager.dayIndex
-    await this.repo.upsert(next)
-    return { save: next, report }
+    // 第 30 天收工 = 这一季落幕：折成一条赛季记录，等玩家在主页挑奖赏（docs/06 §6）
+    const closed =
+      next.bankruptAt === undefined ? closeSeasonIfDue(next, save.manager.dayIndex) : next
+    await this.repo.upsert(closed)
+    return { save: closed, report }
   }
 
   /**
@@ -345,6 +351,13 @@ export class SaveService {
   /** 一段剧情 / 提示演完了：记下来，有奖励就发。 */
   async markStory(save: Save, id: StoryBeatId): Promise<Save> {
     const out = markSeen(save, id)
+    if (out !== save) await this.repo.upsert(out)
+    return out
+  }
+
+  /** 赛季结算挑了一份奖赏 */
+  async claimSeason(save: Save, season: number, boon: SeasonBoonId): Promise<Save> {
+    const out = claimSeason(save, season, boon)
     if (out !== save) await this.repo.upsert(out)
     return out
   }

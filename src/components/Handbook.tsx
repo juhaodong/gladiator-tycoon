@@ -3,10 +3,13 @@
 
 import { useState } from 'react'
 
-import type { StoryBeatDef } from '../data/story'
+import type { SeasonRating } from '../data/season'
+import { ENDING_PAIRS, type StoryBeatDef } from '../data/story'
 import { useI18n } from '../hooks/useI18n'
 import type { MessageKey } from '../i18n'
+import { fighterRecord, type Fighter } from '../models/Fighter'
 import { Button } from './Button'
+import { FighterAvatar } from './FighterAvatar'
 
 /** 手册的章节顺序：先讲一天怎么过，再讲钱，最后讲怎么输 */
 const HANDBOOK_SECTIONS = [
@@ -18,19 +21,47 @@ const HANDBOOK_SECTIONS = [
   'food',
   'roster',
   'economy',
+  'season',
   'debt',
 ] as const
+
+const ENDINGS = new Set<string>(ENDING_PAIRS.flat())
+
+/** 往事按季分章；章内结局放最后（表里结局排在最前，是为了演的优先级） */
+function chapters(tales: readonly StoryBeatDef[]): [number, StoryBeatDef[]][] {
+  const by = new Map<number, StoryBeatDef[]>()
+  for (const b of tales) {
+    const n = b.season ?? 1
+    by.set(n, [...(by.get(n) ?? []), b])
+  }
+  return [...by.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([n, list]) => [
+      n,
+      [...list.filter((b) => !ENDINGS.has(b.id)), ...list.filter((b) => ENDINGS.has(b.id))],
+    ])
+}
+
+type Tab = 'rules' | 'story' | 'legend'
+const TAB_LABEL: Record<Tab, MessageKey> = {
+  rules: 'handbook.rulesTab',
+  story: 'handbook.storyTab',
+  legend: 'handbook.legendTab',
+}
 
 interface Props {
   /** 演过的剧情段落（只列 tale，提示的内容已经在规矩里了） */
   seen: readonly StoryBeatDef[]
+  /** 传奇墙：每季的头牌，新的在前 */
+  legends: readonly { season: number; rating: SeasonRating; fighter: Fighter }[]
   onReplay(beat: StoryBeatDef): void
   onClose(): void
 }
 
-export function Handbook({ seen, onReplay, onClose }: Props) {
-  const { t } = useI18n()
-  const [tab, setTab] = useState<'rules' | 'story'>('rules')
+export function Handbook({ seen, legends, onReplay, onClose }: Props) {
+  const i18n = useI18n()
+  const { t } = i18n
+  const [tab, setTab] = useState<Tab>('rules')
   const tales = seen.filter((b) => b.kind === 'tale')
 
   return (
@@ -50,7 +81,7 @@ export function Handbook({ seen, onReplay, onClose }: Props) {
             <p className="mt-1 text-xs text-ink-500">{t('handbook.subtitle')}</p>
           </div>
           <div className="flex gap-1">
-            {(['rules', 'story'] as const).map((k) => (
+            {(['rules', 'story', 'legend'] as const).map((k) => (
               <button
                 key={k}
                 onClick={() => setTab(k)}
@@ -60,7 +91,7 @@ export function Handbook({ seen, onReplay, onClose }: Props) {
                     : 'bg-night-950/60 text-ink-700 hover:text-white'
                 }`}
               >
-                {t(k === 'rules' ? 'handbook.rulesTab' : 'handbook.storyTab')}
+                {t(TAB_LABEL[k])}
               </button>
             ))}
           </div>
@@ -81,27 +112,64 @@ export function Handbook({ seen, onReplay, onClose }: Props) {
                 </section>
               ))}
             </div>
+          ) : tab === 'legend' ? (
+            legends.length === 0 ? (
+              <p className="py-12 text-center font-serif text-sm text-ink-500">
+                {t('handbook.noLegend')}
+              </p>
+            ) : (
+              <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+                {legends.map((l) => (
+                  <li
+                    key={l.season}
+                    className="tablet cut-card flex items-center gap-3 px-4 py-3 [--cut:10px]"
+                  >
+                    <FighterAvatar fighter={l.fighter} size={56} />
+                    <div className="min-w-0">
+                      <div className="kicker text-[10px] text-gold-400">
+                        {t('handbook.legendLine', { season: l.season, rating: l.rating })}
+                      </div>
+                      <div className="truncate font-serif text-sm font-semibold text-gold-200">
+                        {i18n.fullName(l.fighter)}
+                      </div>
+                      <div className="num text-[11px] text-ink-500">
+                        {t('season.record', { ...fighterRecord(l.fighter) })}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )
           ) : tales.length === 0 ? (
             <p className="py-12 text-center font-serif text-sm text-ink-500">
               {t('handbook.noStory')}
             </p>
           ) : (
-            <ol className="space-y-2">
-              {tales.map((b, i) => (
-                <li
-                  key={b.id}
-                  className="tablet flex items-center gap-4 cut-card px-5 py-3 [--cut:10px]"
-                >
-                  <span className="num w-8 text-2xl text-gold-400">{i + 1}</span>
-                  <p className="min-w-0 flex-1 truncate font-serif text-sm text-ink-700">
-                    {t(`tale.beats.${b.id}.l1` as MessageKey)}
-                  </p>
-                  <Button variant="ghost" onClick={() => onReplay(b)}>
-                    {t('handbook.replay')}
-                  </Button>
-                </li>
+            <div className="space-y-5">
+              {chapters(tales).map(([n, list]) => (
+                <section key={n}>
+                  <h3 className="mb-2 text-sm font-black tracking-wide text-gold-200">
+                    {t(`handbook.chapter.${n}` as MessageKey)}
+                  </h3>
+                  <ol className="space-y-2">
+                    {list.map((b, i) => (
+                      <li
+                        key={b.id}
+                        className="tablet flex items-center gap-4 cut-card px-5 py-3 [--cut:10px]"
+                      >
+                        <span className="num w-8 text-2xl text-gold-400">{i + 1}</span>
+                        <p className="min-w-0 flex-1 truncate font-serif text-sm text-ink-700">
+                          {t(`tale.beats.${b.id}.l1` as MessageKey)}
+                        </p>
+                        <Button variant="ghost" onClick={() => onReplay(b)}>
+                          {t('handbook.replay')}
+                        </Button>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
               ))}
-            </ol>
+            </div>
           )}
         </div>
 

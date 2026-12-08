@@ -10,10 +10,20 @@ interface Props {
   seasonDay: number
   season: number
   seasonDays: number
+  /** 这一季净挣的声望与当前评级（赛季落幕按它评） */
+  seasonPrestige?: number
+  rating?: string
   onOpen: () => void
 }
 
-export function CalendarStamp({ seasonDay, season, seasonDays, onOpen }: Props) {
+export function CalendarStamp({
+  seasonDay,
+  season,
+  seasonDays,
+  seasonPrestige,
+  rating,
+  onOpen,
+}: Props) {
   // 赛季走了多少 —— 底下那道青铜细线就是进度条
   const pct = Math.min(100, Math.round((seasonDay / seasonDays) * 100))
   const { t } = useI18n()
@@ -33,6 +43,11 @@ export function CalendarStamp({ seasonDay, season, seasonDays, onOpen }: Props) 
       <div className="mt-0.5 text-[13px] tracking-[0.2em] text-ink-500 max-md:hidden">
         {t('stamp.season', { season, days: seasonDays })}
       </div>
+      {rating && (
+        <div className="text-[11px] tracking-wider text-gold-300 max-md:hidden">
+          {t('season.stamp', { p: seasonPrestige ?? 0, r: rating })}
+        </div>
+      )}
       {/* 赛季进度。终局赛在第 30 天，所以「还剩多少」是要一直看得见的。 */}
       <div className="cut mx-auto mt-1 h-1.5 w-32 bg-night-700 [--cut:3px]">
         <div

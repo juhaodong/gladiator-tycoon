@@ -519,3 +519,19 @@ basePower：小赛 75 / 周赛 100 / 月度 130 / 邀请 165 / 终局 180（参�
 | `rangedSeekFar` | 3   | 武器 far 大于它算远程：够得着人时一步能上高台就先上 |
 
 改这些数会直接改变战术空间，改完跑 `tests/terrain.spec.ts` 和整套平衡测试。
+
+## 17. 赛季循环（`src/data/season.ts`）[补全]
+
+| 项目 | 值 | 说明 |
+| ---- | -- | ---- |
+| 评级门槛（本季净挣声望） | F 0 / D 200 / C 500 / B 900 / A 1600 / S 2600 | `RATING_TIERS`，对着 `tests/economy-season.spec.ts` 定 |
+| 对手基准战力 | +8% / 季 | `SEASON_SCALING.powerPerSeason`，第 6 季封顶 |
+| 城邦彩头 | +15% / 季 | `SEASON_SCALING.goldPerSeason`；声望、门槛、主办费不放大 |
+| 城邦拨款 | 600 / 1200 / 2000 / 3200 / 4500 / 6500 金币 | `SEASON_BOONS.grant`，按评级 F..S |
+| 元老的人情 | 5 / 10 / 15 / 22 / 30 / 40 影响力 | `SEASON_BOONS.favor` |
+| 名师指点 | 主武器 +2 / 2 / 4 / 4 / 6 / 8 | `SEASON_BOONS.drill`，不越训练上限 |
+
+## 18. 卖人行情价（`src/data/roster.ts` `RESALE`）[补全]
+
+行情价 = 市场买价[稀有度] × 0.5 × (1 + 0.03 × min(胜场, 20)) + 20 × 练过的次数；带伤 × 0.6。
+中介 = 行情价 × 0.6（当日）；挂市场 贱卖 0.85 / 市价 1.0 / 高价 1.3。见 docs/99 §7.29。

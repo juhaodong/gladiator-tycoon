@@ -4,13 +4,15 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { ASK_TIERS, BARRACKS_TIERS, BROKER_RATE, LISTING_DAYS } from '../src/data/roster'
+import { MARKET_PRICE } from '../src/data/market'
+import { ASK_TIERS, BARRACKS_TIERS, BROKER_RATE, LISTING_DAYS, RESALE } from '../src/data/roster'
 import { generateFighter } from '../src/domain/fighter/generate'
 import {
   advanceDay,
   askOptions,
   barracksState,
   brokerPrice,
+  resaleValue,
   canTakeAnother,
   deployable,
   isListed,
@@ -109,8 +111,31 @@ describe('三条出路的定价', () => {
   const [f] = roster(1)
 
   it('中介压价最狠，但必成', () => {
-    expect(brokerPrice(f)).toBe(Math.round(f.value * BROKER_RATE))
-    expect(brokerPrice(f)).toBeLessThan(f.value)
+    expect(brokerPrice(f)).toBe(Math.round(resaleValue(f) * BROKER_RATE))
+    expect(brokerPrice(f)).toBeLessThan(resaleValue(f))
+  })
+
+  it('行情价挂在市场买价上：新人卖半价，赢过练过的更值钱，带伤压价', () => {
+    const fresh = { ...f, record: { fights: 0, wins: 0, goldEarned: 0 }, trainedCount: 0 }
+    expect(resaleValue(fresh)).toBe(Math.round(MARKET_PRICE[f.rare] * RESALE.baseShare))
+    const vet = { ...fresh, record: { fights: 12, wins: 10, goldEarned: 0 }, trainedCount: 5 }
+    expect(resaleValue(vet)).toBeGreaterThan(resaleValue(fresh))
+    expect(resaleValue({ ...vet, status: 'injured' as const })).toBeLessThan(resaleValue(vet))
+  })
+
+  it('倒卖不赚钱：赢满、练满的普通人，挂高价也不超过当初的买价太多', () => {
+    const maxed = {
+      ...f,
+      rare: '普通' as const,
+      record: { fights: 40, wins: 40, goldEarned: 0 },
+      trainedCount: 0,
+    }
+    // 市价那一档（= 行情价）低于买价
+    expect(askOptions(maxed)[1].price).toBeLessThan(MARKET_PRICE['普通'])
+  })
+
+  it('市价那一档就是页面上写的行情价', () => {
+    expect(askOptions(f)[1].price).toBe(resaleValue(f))
   })
 
   it('挂市场三档：越贵越难出手', () => {

@@ -15,7 +15,9 @@ import {
   arenaGrid,
   audienceCap,
   injuryDaysFor,
+  seasonOf,
   settleBattle,
+  tallyBattle,
   type BattleSettlement,
 } from '../domain/progression'
 import { Rng, hashSeed, randomSeed } from '../domain/rng'
@@ -112,6 +114,7 @@ export class BattleService {
     const blueFinal = output.finalStates.filter((f) => f.side === 'blue')
     const settlement = settleBattle({
       tier: match.tier,
+      def: match.def,
       winner: output.result.winner,
       blueCount: blueRoster.length,
       blueDeaths: blueFinal.filter((f) => !f.alive).length,
@@ -200,6 +203,11 @@ export class BattleService {
         fallen: fallen.length,
         dayIndex: next.manager.dayIndex,
       }),
+      season: tallyBattle(applied.save, {
+        won: output.result.winner === 'blue',
+        gold: settlement.gold,
+        fallen: fallen.length,
+      }),
     }
     await this.saves.save(next)
 
@@ -227,7 +235,8 @@ export class BattleService {
 
 /**
  * 剧情要记的三件事：第一次赢在哪天、死了几个、终局赛（受邀那一场）的结果。
- * 只往前写，不覆盖 —— 第二季的终局赛不改第一季的结局。
+ * 只往前写，不覆盖。第一季的终局赛记在 finale（老存档就是这么记的），
+ * 之后每一季记在 finales[赛季号] —— 第二季的终局赛不改第一季的结局。
  */
 function storyAfterBattle(
   prev: StoryState | undefined,
@@ -236,7 +245,15 @@ function storyAfterBattle(
   const s: StoryState = { ...(prev ?? {}) }
   if (b.won && s.firstWinDay === undefined) s.firstWinDay = b.dayIndex
   if (b.fallen > 0) s.fallen = (s.fallen ?? 0) + b.fallen
-  if (b.tier === 'finale' && !b.hosted && s.finale === undefined) s.finale = b.won ? 'won' : 'lost'
+  if (b.tier === 'finale' && !b.hosted) {
+    const season = seasonOf(b.dayIndex)
+    const result = b.won ? 'won' : 'lost'
+    if (season === 1) {
+      if (s.finale === undefined) s.finale = result
+    } else if (s.finales?.[String(season)] === undefined) {
+      s.finales = { ...(s.finales ?? {}), [String(season)]: result }
+    }
+  }
   return s
 }
 

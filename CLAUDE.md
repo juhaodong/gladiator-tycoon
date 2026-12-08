@@ -12,7 +12,7 @@ Current state: **Phase 2 MVP + Phase 3 economy/calendar + Phase 2.5 audience lay
 
 Opponents are half tier baseline, half your squad, so getting stronger (market or 训练机构) actually wins more; you can host only one show a day. The economy was re-tuned 12-08 against a 30-day simulation (`tests/economy-season.spec.ts`) — see docs/99 §7.26 before re-tuning payouts, hosting or training.
 
-A season is 30 days (`SEASON_DAYS`); 周赛 every 7th day, 月度锦标 on day 15, 跨城邀请赛 on day 25, 终局赛 on day 30. High tiers are balanced by entry gates (influence / prestige / socialStatus), not by squad size — **never raise a tier's payout without checking its gate.**
+A season is 30 days (`SEASON_DAYS`); 周赛 every 7th day, 月度锦标 on day 15, 跨城邀请赛 on day 25, 终局赛 on day 30. Ending day 30 closes the season (`domain/progression/season.ts`): a rating on the prestige earned *that season*, the best fighter goes on the 传奇墙, the player picks one boon, and the next season's opponents/purses scale up via `seasonDef` (prestige and gates don't) — see docs/99 §7.30. The story runs three seasons (`data/story.ts`), then free play. High tiers are balanced by entry gates (influence / prestige / socialStatus), not by squad size — **never raise a tier's payout without checking its gate.**
 
 Lifestock is a second currency that converts to gold at a punitive 5:1 (emergency purchase), so a facility's listed `-N lifestock` costs 5N gold — its real daily cost is 2-5x the gold figure printed beside it. It has exactly two sources: the 庄园 (capital) and 远征 (fighter-time). See docs/99 §7.18 before touching either.
 
@@ -66,7 +66,8 @@ src/
 │                   # estate.ts / expeditions.ts = the two lifestock faucets;
 │                   # audience.ts = attendance/ticket/crowd-mood/settlement numbers;
 │                   # portraits.ts = per-culture portrait material pools;
-│                   # training.ts = 训练名额/价钱/上限; story.ts = 剧情段落结构（台词在 i18n/messages/story.ts）.
+│                   # training.ts = 训练名额/价钱/上限; story.ts = 剧情段落结构（台词在 i18n/messages/story.ts）;
+│                   # season.ts = 赛季评级/赏赐/逐季放大; roster.ts RESALE = 卖人行情价.
 ├── models/         # Plain TS interfaces for *persisted* shapes (Fighter, Manager,
 │                   # Save, BattleReplay, BattleEvent). No behaviour, no imports
 │                   # beyond data/ types. The schema that goes into Firestore.

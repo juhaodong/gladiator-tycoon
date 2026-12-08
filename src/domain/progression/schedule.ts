@@ -9,7 +9,6 @@ import {
   DAILY_MATCH_COUNT,
   SCHEDULE_RULES,
   SEASON_DAYS,
-  TOURNAMENTS,
   type MatchTier,
   type TournamentDef,
 } from '../../data/tournaments'
@@ -18,6 +17,7 @@ import type { Manager } from '../../models/Manager'
 import { Rng, hashSeed } from '../rng'
 
 import { deployable, type FighterListing } from './roster'
+import { seasonDef } from './season'
 
 export interface ScheduledMatch {
   /** 稳定 id：同一天同一场永远是这个 id，用来记「已打过」 */
@@ -70,6 +70,7 @@ export function seasonOf(dayIndex: number): number {
  */
 export function generateDaySchedule(ownerId: string, dayIndex: number): ScheduledMatch[] {
   const sd = seasonDay(dayIndex)
+  const season = seasonOf(dayIndex)
   const out: ScheduledMatch[] = []
 
   for (const rule of SCHEDULE_RULES) {
@@ -80,7 +81,8 @@ export function generateDaySchedule(ownerId: string, dayIndex: number): Schedule
       out.push({
         id: `d${dayIndex}-${rule.tier}`,
         tier: rule.tier,
-        def: TOURNAMENTS[rule.tier],
+        // 第二季起城里的场子更大：对手更强、彩头更厚（docs/06 §6）
+        def: seasonDef(rule.tier, season),
         dayIndex,
       })
     }
@@ -92,7 +94,7 @@ export function generateDaySchedule(ownerId: string, dayIndex: number): Schedule
     out.push({
       id: `d${dayIndex}-daily-${i}`,
       tier: 'daily',
-      def: TOURNAMENTS.daily,
+      def: seasonDef('daily', season),
       dayIndex,
     })
   }
@@ -115,7 +117,7 @@ export function hostedMatch(tier: MatchTier, dayIndex: number): ScheduledMatch {
   return {
     id: `d${dayIndex}-host-${tier}`,
     tier,
-    def: TOURNAMENTS[tier],
+    def: seasonDef(tier, seasonOf(dayIndex)),
     dayIndex,
   }
 }
