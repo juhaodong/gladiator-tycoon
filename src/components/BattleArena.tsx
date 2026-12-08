@@ -535,7 +535,12 @@ export function BattleArena({
         })
         // 打得越狠抖得越厉害；小刮蹭不抖
         if (power > 0.35) shakeRef.current = { at: now, amp: 2 + power * 5 }
-      } else if (e.type === 'attack-miss' || e.type === 'dodge' || e.type === 'block') {
+      } else if (
+        e.type === 'attack-miss' ||
+        e.type === 'dodge' ||
+        e.type === 'block' ||
+        e.type === 'parry'
+      ) {
         const at = posOf(e.targetId)
         if (!at) continue
         const tr = i18nRef.current
@@ -544,9 +549,17 @@ export function BattleArena({
             ? tr.t('battle.fx.miss')
             : e.type === 'dodge'
               ? tr.t('battle.fx.dodge')
-              : tr.t('battle.fx.block')
+              : e.type === 'parry'
+                ? tr.t('battle.fx.parry')
+                : tr.t('battle.fx.block')
         const tone =
-          e.type === 'attack-miss' ? '#a89070' : e.type === 'dodge' ? '#a9b6e8' : '#c08a3e'
+          e.type === 'attack-miss'
+            ? '#a89070'
+            : e.type === 'dodge'
+              ? '#a9b6e8'
+              : e.type === 'parry'
+                ? '#e8d9a9'
+                : '#c08a3e'
         fxRef.current.push({
           kind: 'text',
           born: now,

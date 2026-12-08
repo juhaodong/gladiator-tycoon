@@ -167,4 +167,8 @@ export function getTactic(id: TacticId | undefined): TacticDef {
  * AI 会挑对手打不到的死角：拳斗士贴住投枪手（1 格内扔不出去）、长枪隔 2-3 格戳剑手、
  * 弓手被贴脸时退到自己射得着、对方够不着的地方。docs/02 §9.2
  */
-export const POSITION_AI = { threatCost: 6 } as const
+export const POSITION_AI = {
+  threatCost: 6,
+  /** 被贴脸后撤时，多退一格值几个移动点（远程退得越远，对面越难一步跟上） */
+  retreatReach: 3,
+} as const

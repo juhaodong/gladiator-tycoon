@@ -25,6 +25,7 @@ import { BOW_SHOT, DODGE, LEAP, loadAllClips, SPEAR_THRUST } from '../anim/autho
 import { type ClipPose, clipsReady, emptyPose, sampleClip } from '../anim/clips'
 import { ClipDriver, type Want } from '../anim/driver'
 import { Arena } from '../arena/Arena'
+import { SparksAt } from '../fx'
 import { corners, type FitWindow, solve } from '../arena/fit'
 import { clearShot, onSand, TEAM_BLUE, TEAM_RED } from '../arena/layout'
 import { gearOf } from '../fighter/kit'
@@ -116,6 +117,9 @@ interface Anim {
   hurtAt: number
   /** 闪开对方这一下的时刻（本该命中的那一刻；没有 = LONG_AGO） */
   dodgeAt: number
+  /** 最近一次挡格（命中时刻）和挡法 */
+  guardAt: number
+  guardKind: 'parry' | 'shield'
   /** 跃进（跳跃攻击）腾空的进度 0..1；不在空中 = -1 */
   leap: number
   /** 被打翻在地：倒下的时刻（没倒 = undefined） */
@@ -124,6 +128,8 @@ interface Anim {
   attackSkill?: string
   /** 这一下用的是中途换上的投枪 / 弓：按投掷演，不出刀光 */
   attackProxy?: boolean
+  /** 这一招被挡住了（盾 / 兵器架开） */
+  attackBlocked?: boolean
   /** 体力 0..1 */
   st: number
   dieAt: number
@@ -234,6 +240,8 @@ function sample(
         attackAt: LONG_AGO,
         hurtAt: LONG_AGO,
         dodgeAt: LONG_AGO,
+        guardAt: LONG_AGO,
+        guardKind: 'parry',
         leap: -1,
         st: 1,
         dieAt: LONG_AGO,
@@ -260,6 +268,7 @@ function sample(
         myAttack = k
         a.attackSkill = k.skill
         a.attackProxy = !!k.proxy
+        a.attackBlocked = k.result === 'block'
         break
       }
     }
@@ -281,6 +290,13 @@ function sample(
       }
     }
     // 闪避：对方出手到位的那一刻，人已经往侧后方滑开半步，随后回到原位
+    // 挡格：命中前一点点就把兵器 / 盾抬到位（GUARD_CLIP.lead），命中那一刻正好架住
+    a.guardAt = LONG_AGO
+    for (const g of tl.guards.get(f.id) ?? []) {
+      if (g.t - GUARD_CLIP[g.kind].lead > T) break
+      a.guardAt = g.t
+      a.guardKind = g.kind
+    }
     a.dodgeAt = LONG_AGO
     for (const dg of tl.dodges.get(f.id) ?? []) {
       if (dg.t - DODGE.peak > T) break
@@ -535,6 +551,16 @@ const LEAP_HEIGHT = 1.3
 const LEAP_RING = { dur: 0.5, size: 1.5 }
 /** 闪避时脚下滑开多远（米）：往后、往自己左手边 */
 const DODGE_SLIDE = { back: 0.3, side: 0.45 }
+/**
+ * 挡格片段：lead = 片段开头到「兵器 / 盾抬到位」那一帧（秒），对齐对方的命中时刻；
+ * show = 演多久（之后回到待机）。Sword_Block 第 3 帧抬到位、撑到第 20 帧；Shield_OneShot 第 6 帧到位
+ */
+const GUARD_CLIP = {
+  parry: { clip: 'Sword_Block', lead: 0.12, show: 0.95 },
+  shield: { clip: 'Shield_OneShot', lead: 0.2, show: 0.8 },
+} as const
+/** 挡格火花：迸在守方身前多远（米）、多高（米） */
+const GUARD_SPARK = { ahead: 0.45, height: 1.35 }
 /** 待机架势 */
 const IDLE_CLIP: Record<VrmGear, string> = {
   murmillo: 'Sword_Idle',
@@ -582,6 +608,9 @@ function wantOf(a: Anim, gear: VrmGear, T: number, salt: number): Want | null {
       fade: 0.12,
     }
   }
+  const gc = GUARD_CLIP[a.guardKind]
+  const gt = T - (a.guardAt - gc.lead)
+  if (gt >= 0 && gt < gc.show) return { clip: gc.clip, time: gt, key: a.guardAt, fade: 0.06 }
   const dg = T - (a.dodgeAt - DODGE.peak)
   if (dg >= 0 && dg < DODGE.dur) return { clip: 'Dodge', time: dg, key: a.dodgeAt, fade: 0.06 }
   const ht = T - a.hurtAt
@@ -655,6 +684,7 @@ function Fighter3D({
       impact: true,
       push: false,
       asRanged: () => !!stage.anims.get(f.id)?.attackProxy,
+      clash: () => !!stage.anims.get(f.id)?.attackBlocked,
       time: () => stage.T - (stage.anims.get(f.id)?.attackAt ?? LONG_AGO),
     }),
     [stage, f.id],
@@ -1302,6 +1332,33 @@ function LeapRing({ stage }: { stage: Stage }) {
   return <mesh ref={ref} geometry={RING_GEO} material={RING_MAT} visible={false} renderOrder={3} />
 }
 
+/** 挡格的火花：刃口相撞 / 盾面挨了一下，在守方身前迸开（按时间表无状态重算） */
+function GuardSparks({ stage }: { stage: Stage }) {
+  const at = useRef<[number, number, number]>([0, -10, 0])
+  const age = () => {
+    let best: number | null = null
+    for (const [id, list] of stage.tl.guards) {
+      for (const g of list) {
+        const t = stage.T - g.t
+        if (t < 0 || t > 0.5 || (best !== null && t >= best)) continue
+        const me = stage.anims.get(id)
+        const foe = stage.anims.get(g.by)
+        if (!me || !foe) continue
+        const d = Math.hypot(foe.x - me.x, foe.z - me.z) || 1
+        const k = Math.min(GUARD_SPARK.ahead, d / 2)
+        at.current = [
+          me.x + ((foe.x - me.x) / d) * k,
+          me.y + GUARD_SPARK.height,
+          me.z + ((foe.z - me.z) / d) * k,
+        ]
+        best = t
+      }
+    }
+    return best
+  }
+  return <SparksAt age={age} at={() => at.current} />
+}
+
 function Missiles({ stage }: { stage: Stage }) {
   const refs = useRef<(THREE.Mesh | null)[]>([])
   const stuck = useMemo(() => new WeakMap<TLAttack, THREE.Matrix4>(), [])
@@ -1914,6 +1971,7 @@ export function Battle3D({
       <AimLine stage={stage} fighters={fighters} />
       <Missiles stage={stage} />
       <LeapRing stage={stage} />
+      <GuardSparks stage={stage} />
       <DuelPanels stage={stage} fighters={fighters} />
       <SkillBanner stage={stage} fighters={fighters} label={skillLabel} />
       <BattleCam

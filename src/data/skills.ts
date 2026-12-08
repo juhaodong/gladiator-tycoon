@@ -74,8 +74,12 @@ export const SKILL_TUNING = {
   bloodthirst: { hpFractionPerPoint: 0.3, cap: 2 },
   /** 震慑：开场第一次休整对每个敌人全属性 -props，持续 rounds 回合；一场只吼一次。 */
   intimidate: { props: 1, rounds: 5 },
-  /** 灵活脚步：挪过步之后，下一次闪避判定 +dodge（两回合内没用上就作废）。 */
-  nimbleSteps: { dodge: 0.35, rounds: 2 },
+  /**
+   * 灵活脚步：同一回合既能走又能打（先走后打 / 先打后走）。
+   * 两件事一起做时，走的那段最多用 followMoveShare 的移动点 —— 给满的话远程斗士能把近战永远吊着打；
+   * 先走后打的那一下伤害 ×onTheMoveDamage（脚下没扎稳）。
+   */
+  nimbleSteps: { followMoveShare: 0.34, onTheMoveDamage: 0.8 },
   /** 跳跃攻击：本场第一次挪步后，下一次命中伤害 ×damageMult。 */
   jumpAttack: { damageMult: 1.6, rounds: 2 },
   /** 迅捷：整场移动 +move，闪避判定 +dodge。 */

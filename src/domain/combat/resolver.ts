@@ -3,6 +3,7 @@
 import { GAME_CONSTANTS } from '../../data/constants'
 import { getTactic } from '../../data/tactics'
 import { TERRAIN } from '../../data/terrain'
+import { GUARD } from '../../data/guard'
 import { SKILL_TUNING } from '../../data/skills'
 import type { BattleEvent } from '../../models/Battle'
 import type { Rng } from '../rng'
@@ -137,16 +138,20 @@ export function resolveAttack(input: AttackInput): void {
 
   let absorbed = false
   let dodged = false
+  let parried = false
   let dodgeChance = 0
   let dodgeRoll = 0
   if (hasShield) {
-    const blockHit = rollHit(attacker, defender, rng, ctx.terrain)
-    if (!blockHit.hit) absorbed = true
+    // 举盾：独立的挡格概率（docs/02 §5.3）
+    absorbed = rng.float(0, 100) < guardChance(defender, GUARD.shield)
   } else {
     const dodgeBoost = consumeDodgeBuff(defender)
     dodgeChance = propAt(defender, 4) * 0.7 + propAt(defender, 3) * 0.7 + dodgeBoost * 100
     dodgeRoll = rng.float(0, 100)
     if (dodgeRoll < dodgeChance) dodged = true
+    // 没躲开：近战对近战，还能拿兵器架一下
+    else if (canParry(attacker, defender))
+      parried = rng.float(0, 100) < guardChance(defender, GUARD.parry)
   }
 
   if (dodged) {
@@ -160,6 +165,35 @@ export function resolveAttack(input: AttackInput): void {
     attacker.combo = 0
     trySkillsAtTiming('Dogded', {
       self: defender,
+      attacker,
+      defender,
+      rng,
+      events: ctx.events,
+      resolveAttack: (a, d) => resolveAttack({ attacker: a, defender: d, rng, ctx }),
+    })
+    return
+  }
+
+  if (parried) {
+    ctx.events.push({
+      type: 'parry',
+      attackerId: attacker.id,
+      targetId: defender.id,
+      weapon: defender.weapon.name,
+    })
+    attacker.combo = 0
+    adjustStamina(defender, -GUARD.parry.stamina, ctx.events)
+    // 架开和盾挡一样算「挡下」：格挡反击 / 力竭一击 都在这时触发
+    trySkillsAtTiming('Blocked', {
+      self: defender,
+      attacker,
+      defender,
+      rng,
+      events: ctx.events,
+      resolveAttack: (a, d) => resolveAttack({ attacker: a, defender: d, rng, ctx }),
+    })
+    trySkillsAtTiming('GetBlocked', {
+      self: attacker,
       attacker,
       defender,
       rng,
@@ -356,6 +390,20 @@ function computeDamage(
     weaponPart,
     buffMult,
   }
+}
+
+/** 挡格概率（百分点）：基础 + 敏捷、感知各给一点，封顶 */
+function guardChance(
+  f: FighterBattleState,
+  g: { base: number; perAgi: number; perWis: number; max: number },
+): number {
+  return Math.min(g.max, g.base + propAt(f, 1) * g.perAgi + propAt(f, 3) * g.perWis)
+}
+
+/** 拿兵器架：两边都得是近战兵器，拳头架不住刀，弓和投枪也不是拿来架的 */
+const NO_PARRY = new Set(['BareHand', 'Arrow', 'Spire'])
+function canParry(attacker: FighterBattleState, defender: FighterBattleState): boolean {
+  return !NO_PARRY.has(defender.weapon.type) && !NO_PARRY.has(attacker.weapon.type)
 }
 
 function round1(n: number): number {

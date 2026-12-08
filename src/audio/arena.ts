@@ -14,6 +14,7 @@ export type Cue =
   | 'clash' // 兵器交击
   | 'hit' // 命中血肉
   | 'block' // 盾牌格挡
+  | 'parry' // 兵器架开：金属对金属，比盾挡更脆更亮
   | 'dodge' // 闪开
   | 'skill' // 技能触发
   | 'stun' // 被击倒
@@ -30,6 +31,7 @@ const MIX: Record<Cue, number> = {
   clash: 0.3,
   hit: 0.42,
   block: 0.28,
+  parry: 0.26,
   dodge: 0.14,
   skill: 0.24,
   stun: 0.3,
@@ -87,6 +89,15 @@ export function play(cue: Cue, power = 0.5): void {
       noiseBurst(c, g, { dur: 0.1, band: { freq: 1500, q: 2.2 } })
       const ring = env(c, master, { decay: 0.34, peak: vol * 0.45 })
       tone(c, ring, { type: 'triangle', from: 780, to: 620, dur: 0.34 })
+      break
+    }
+    case 'parry': {
+      const g = env(c, master, { decay: 0.12, peak: vol })
+      noiseBurst(c, g, { dur: 0.05, band: { freq: 3200, q: 3 } })
+      const ring = env(c, master, { decay: 0.5, peak: vol * 0.5 })
+      tone(c, ring, { type: 'triangle', from: 1760, to: 1580, dur: 0.5 })
+      const ring2 = env(c, master, { decay: 0.4, peak: vol * 0.25 })
+      tone(c, ring2, { type: 'sine', from: 2630, to: 2500, dur: 0.4 })
       break
     }
     case 'dodge': {

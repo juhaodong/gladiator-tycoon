@@ -147,6 +147,7 @@ export const MOOD_DELTA = {
   SKILL: 6,
   DODGE: 4,
   BLOCK: 2,
+  PARRY: 3, // 架开：刃口相撞比盾挡好看
   MISS: -2,
   BLOCKED_LOS: -2,
   OUT_OF_RANGE: -3,

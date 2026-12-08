@@ -252,6 +252,8 @@ export interface VrmFighterProps {
     cut?: boolean
     /** 这一下其实是远程（近战斗士换上投枪 / 弓）：不出刀光，不在自己跟前放命中字 */
     asRanged?: () => boolean
+    /** 这一下被挡住了（盾 / 兵器架开） */
+    clash?: () => boolean
     time: (clock: number) => number
   }
   /** 挨打：每 cycle 秒、在 at 秒（循环内）被打中一次，后仰再回架势 */
@@ -753,6 +755,7 @@ export function VrmFighter({
           push={attack.push ?? attack.impact}
           cut={attack.cut}
           asRanged={attack.asRanged}
+          clash={attack.clash}
         />
       )}
     </>
