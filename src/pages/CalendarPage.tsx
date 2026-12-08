@@ -92,7 +92,7 @@ export function CalendarPage() {
     .flatMap((c) => c.headline.map((m) => ({ ...c, match: m })))
 
   return (
-    <div className="mx-auto max-w-[100rem] space-y-6 px-10 py-6">
+    <div className="mx-auto max-w-[100rem] space-y-6 px-10 py-6 max-md:space-y-4 max-md:px-3 max-md:py-4">
       <PageHeader
         kicker={t('kicker.calendar')}
         title={t('calendar.title')}
@@ -106,7 +106,7 @@ export function CalendarPage() {
       />
 
       {/* 一整张贴出来的告示 */}
-      <div className="parchment cut-card px-6 py-5 [--cut:18px]">
+      <div className="parchment cut-card px-6 py-5 [--cut:18px] max-md:px-2 max-md:py-3">
         {/* 图例 */}
         <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs">
           {HEADLINE_TIERS.map((tier) => (
@@ -127,7 +127,7 @@ export function CalendarPage() {
 
         {/* 月历网格 */}
         <div
-          className="grid gap-2"
+          className="grid gap-2 max-md:gap-1"
           style={{ gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))` }}
         >
           {cells.map((c) => {
@@ -138,7 +138,7 @@ export function CalendarPage() {
             return (
               <div
                 key={c.dayIndex}
-                className={`flex min-h-[9rem] flex-col border p-3 transition ${
+                className={`flex min-h-[9rem] flex-col border p-3 transition max-md:min-h-[4.25rem] max-md:p-1 ${
                   c.isToday
                     ? 'border-verm-500 bg-verm-500/15 shadow-[0_0_24px_-4px_rgba(232,52,58,.6)]'
                     : cellTint
@@ -146,7 +146,7 @@ export function CalendarPage() {
               >
                 <div className="flex items-baseline justify-between">
                   <span
-                    className={`num text-4xl leading-none ${
+                    className={`num text-4xl leading-none max-md:text-xl ${
                       c.isToday
                         ? 'text-verm-300'
                         : c.headline.length
@@ -157,13 +157,13 @@ export function CalendarPage() {
                     {c.seasonDay}
                   </span>
                   {c.isToday && (
-                    <span className="cut bg-verm-500 px-2 py-0.5 text-[10px] font-black tracking-wider text-white [--cut:4px]">
+                    <span className="cut bg-verm-500 px-2 py-0.5 text-[10px] font-black tracking-wider text-white [--cut:4px] max-md:hidden">
                       {t('calendar.todayBadge')}
                     </span>
                   )}
                 </div>
 
-                <div className="mt-1.5 flex-1 space-y-1">
+                <div className="mt-1.5 flex-1 space-y-1 max-md:mt-1 max-md:flex max-md:flex-wrap max-md:gap-1 max-md:space-y-0">
                   {c.headline.map((m) => {
                     const g = gateOf(m, c.isToday)
                     const st = TIER_STYLE[m.tier]
@@ -182,14 +182,14 @@ export function CalendarPage() {
                             g.open ? st.dot : 'bg-ink-500/50'
                           }`}
                         />
-                        <span className="truncate">{tierName(locale, m.tier)}</span>
-                        {!g.open && <span className="shrink-0 opacity-60">🔒</span>}
+                        <span className="truncate max-md:hidden">{tierName(locale, m.tier)}</span>
+                        {!g.open && <span className="shrink-0 opacity-60 max-md:hidden">🔒</span>}
                       </div>
                     )
                   })}
                 </div>
 
-                <div className="mt-1 flex items-center justify-between text-[11px] text-ink-500">
+                <div className="mt-1 flex items-center justify-between text-[11px] text-ink-500 max-md:hidden">
                   <span>
                     {t('calendar.dailies', { tier: tierName(locale, 'daily'), n: c.dailies })}
                   </span>

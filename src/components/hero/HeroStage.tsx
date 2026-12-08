@@ -16,10 +16,10 @@ import { HATCH_PX, OUTLINE_PX, RESOLUTION } from '../../scene/toon'
 import type { VrmGear } from '../../scene/vrm/pose'
 import { VrmFighter } from '../../scene/vrm/VrmFighter'
 
-/** 男底模穿这四个流派，其余女底模（和 Battle3D 一致） */
+/** 战斗里男底模穿这四个流派，其余女底模（和 Battle3D 一致）；立绘按斗士本人的性别选 */
 const MALE: VrmGear[] = ['murmillo', 'barbarian', 'hoplo', 'pugil']
-const heroVrmUrl = (gear: VrmGear) =>
-  `${import.meta.env.BASE_URL}models/${MALE.includes(gear) ? 'HairSample_Male' : 'AvatarSample_E'}.vrm`
+const heroVrmUrl = (female: boolean) =>
+  `${import.meta.env.BASE_URL}models/${female ? 'AvatarSample_E' : 'HairSample_Male'}.vrm`
 
 const TEAM_HEX = { blue: '#2F6BFF', red: '#E8343A' } as const
 
@@ -45,6 +45,11 @@ const IDLE: Record<VrmGear, string | Hold> = {
   // 抬拳片段的最后一帧 = 双拳护脸
   pugil: { clip: 'Punch_Enter', at: 0.82 },
 }
+/** 女底模个子小、手臂短，同一刻的护脸会把整张脸挡住：抬拳停得早一点 */
+const IDLE_FEMALE: Partial<Record<VrmGear, Hold>> = {
+  pugil: { clip: 'Punch_Enter', at: 0.3 },
+}
+
 /**
  * 隔一阵耍的招式：只用原地的片段（Sword_B 之类跨步的会走出画框；
  * Sword_Attack 的蓄力是背身下蹲，立绘里像摔倒）。弓手和投枪手没有合适的，只待机。
@@ -85,8 +90,13 @@ function idleAt(idle: string | Hold, t: number): Want {
   return { clip: idle.clip, time: idle.at - 0.05 + 0.05 * Math.sin(t * Math.PI), fade: 0.35 }
 }
 
-function wantAt(gear: VrmGear, t: number, over?: { idle?: string; moves?: string[] }): Want {
-  const idle = over?.idle ?? IDLE[gear]
+function wantAt(
+  gear: VrmGear,
+  t: number,
+  over?: { idle?: string; moves?: string[] },
+  female?: boolean,
+): Want {
+  const idle = over?.idle ?? (female ? IDLE_FEMALE[gear] : undefined) ?? IDLE[gear]
   const moves = over?.moves ?? FLOURISH[gear]
   if (!moves?.length) return idleAt(idle, t)
   const lens = moves.map((m) => clipDuration(m) || 1)
@@ -113,6 +123,19 @@ interface Props {
   turn?: number
   /** 调动作用：换待机片段 / 耍招片段 */
   over?: { idle?: string; moves?: string[] }
+  /** 女底模还是男底模；不给就按流派默认（和战斗里一致） */
+  female?: boolean
+  /** 本人的肤色（乘到底模上的颜色）和发色，见 hero/look.ts */
+  look?: { skin: string; hair: string }
+  /** 拍照用（still 时）：人和片段都就位后交出画布和脸在画面里的位置（0..1），只调一次 */
+  onShot?: (canvas: HTMLCanvasElement, face: { x: number; y: number }) => void
+  /** 画布像素比（拍照时定死，免得随屏幕变） */
+  dpr?: number
+  /**
+   * 模型实例名前缀。同一份 VRM 场景只能挂在一块画布上，两块画布同时站同一个人
+   * （主页立绘 + 屏幕外拍头像）必须各用各的实例，否则后挂的会把人从先挂的画布里抢走。
+   */
+  slot?: string
 }
 
 export function HeroStage({
@@ -123,6 +146,11 @@ export function HeroStage({
   still,
   turn = 0.45,
   over,
+  female = !MALE.includes(gear),
+  look,
+  onShot,
+  dpr,
+  slot = 'hero',
 }: Props) {
   const f = FRAMING[framing]
   const [ready, setReady] = useState(clipsReady())
@@ -133,14 +161,15 @@ export function HeroStage({
   const clock = useRef(0)
   // 片段库没加载好时返回 null：VrmFighter 照旧摆亮相姿势
   const clip = useMemo(
-    () => () => (ready ? driver.update(clock.current, wantAt(gear, clock.current, over)) : null),
-    [driver, gear, ready, over],
+    () => () =>
+      ready ? driver.update(clock.current, wantAt(gear, clock.current, over, female)) : null,
+    [driver, gear, ready, over, female],
   )
   const time = useMemo(() => () => clock.current, [])
   return (
     <Canvas
       className={className}
-      dpr={[1, 2]}
+      dpr={dpr ?? [1, 2]}
       camera={{ position: f.pos, fov: f.fov, near: 0.1, far: 50 }}
       gl={{ alpha: true, antialias: true, preserveDrawingBuffer: !!still }}
       onCreated={({ gl }) => {
@@ -149,14 +178,16 @@ export function HeroStage({
       }}
     >
       <Clock clock={clock} still={still} />
+      {onShot && ready && <Shot onShot={onShot} />}
       <OutlineSync look={f.look} />
       <hemisphereLight args={['#C8D8FF', '#8C7A80', 1.1]} />
       <directionalLight position={[7.1, 5.7, 4.1]} intensity={1.9} color="#fff1de" />
       {/* 背后一道冷蓝轮廓光，深色界面上人不会糊进底色 */}
       <directionalLight position={[-4, 3, -5]} intensity={1.4} color="#7FA6FF" />
       <VrmFighter
-        url={heroVrmUrl(gear)}
-        instance={`hero-${gear}-${team}`}
+        url={heroVrmUrl(female)}
+        instance={`${slot}-${gear}-${team}-${look ? `${look.skin}${look.hair}` : ''}`}
+        look={look}
         gear={gear}
         team={TEAM_HEX[team]}
         rotationY={turn}
@@ -166,6 +197,41 @@ export function HeroStage({
       />
     </Canvas>
   )
+}
+
+/** 场景里出现斗士后再等几帧（装备、片段姿势、描边都落定）再交出画布 */
+type ShotFn = (canvas: HTMLCanvasElement, face: { x: number; y: number }) => void
+
+function Shot({ onShot }: { onShot: ShotFn }) {
+  const state = useRef({ frames: 0, done: false })
+  useFrame(({ gl, scene, camera }) =>
+    advanceShot(state.current, gl.domElement, scene, camera, onShot),
+  )
+  return null
+}
+
+const FACE_TMP = new THREE.Vector3()
+
+function advanceShot(
+  st: { frames: number; done: boolean },
+  canvas: HTMLCanvasElement,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  onShot: ShotFn,
+) {
+  if (st.done) return
+  let head: THREE.Object3D | undefined
+  scene.traverse((o) => {
+    // VRoid 底模的头骨名；脸的中心在头骨原点（下巴根）往上约 8 cm
+    if (!head && o.name === 'J_Bip_C_Head') head = o
+  })
+  if (!head) return
+  if (++st.frames < 6) return
+  st.done = true
+  head.getWorldPosition(FACE_TMP)
+  FACE_TMP.y += 0.08
+  FACE_TMP.project(camera)
+  onShot(canvas, { x: (FACE_TMP.x + 1) / 2, y: (1 - FACE_TMP.y) / 2 })
 }
 
 /** 推进立绘时钟（模块函数：lint 不让在组件里改传进来的 ref） */

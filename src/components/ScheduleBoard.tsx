@@ -38,7 +38,7 @@ export function ScheduleBoard({ save, matches, onEnter, compact }: Props) {
     <div
       className={
         compact
-          ? 'flex items-stretch gap-3 overflow-x-auto pb-1'
+          ? 'flex items-stretch gap-3 overflow-x-auto pb-1 max-md:shrink-0 max-md:overflow-visible'
           : 'grid grid-cols-1 gap-4 lg:grid-cols-2'
       }
     >

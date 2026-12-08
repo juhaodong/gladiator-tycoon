@@ -46,7 +46,7 @@ export function StatusBar({
   const { t } = useI18n()
 
   return (
-    <div className="absolute right-6 top-4 z-20 flex items-stretch gap-2">
+    <div className="absolute right-6 top-4 z-20 flex items-stretch gap-2 max-md:static max-md:grid max-md:basis-full max-md:grid-cols-[repeat(4,minmax(0,1fr))_auto] max-md:gap-1">
       <Cell
         label={t('statusBar.gold')}
         value={gold}
@@ -124,15 +124,15 @@ function Cell({
     // 四格等宽：数字长度天天在变，不定宽的话整条栏会左右抽搐
     <Tag
       onClick={onClick}
-      className={`cut w-[7.5rem] bg-night-800/90 py-1.5 pl-4 pr-5 text-right leading-tight shadow-[inset_0_0_0_1px_rgba(91,140,255,.45)] [--cut:10px] ${
+      className={`cut w-[7.5rem] bg-night-800/90 py-1.5 pl-4 pr-5 max-md:w-auto max-md:min-w-0 max-md:pl-2 max-md:pr-3 text-right leading-tight shadow-[inset_0_0_0_1px_rgba(91,140,255,.45)] [--cut:10px] ${
         onClick ? 'transition hover:bg-cobalt-500/30' : ''
       }`}
       title={title}
     >
       <div className="truncate text-[10px] tracking-[0.16em] text-ink-500">{label}</div>
       <div className={`flex items-center justify-end gap-1.5 ${accent}`}>
-        <span className="shrink-0">{glyph}</span>
-        <span className="num text-2xl leading-none">{value.toLocaleString()}</span>
+        <span className="shrink-0 max-md:hidden">{glyph}</span>
+        <span className="num text-2xl leading-none max-md:text-lg">{value.toLocaleString()}</span>
       </div>
       {/* 占位保高：只有两格有副标题，不留位置的话那两格会比另外两格矮一截 */}
       <div className={`h-[14px] truncate text-[10px] ${subTone}`}>{sub ?? ''}</div>

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 
 import { Button } from './components/Button'
 import { useI18n } from './hooks/useI18n'
@@ -13,6 +13,10 @@ import { SignInPage } from './pages/SignInPage'
 import { useAuthStore } from './store/auth'
 import { useSaveStore } from './store/save'
 import { useUIStore } from './store/ui'
+import { useGraphicsStore } from './store/graphics'
+
+// 屏幕外给每个斗士拍立绘（components/hero/bake.ts）；拉着 three.js，所以懒加载
+const BustBakerHost = lazy(() => import('./components/hero/BustBakerHost'))
 
 export default function App() {
   const user = useAuthStore((s) => s.user)
@@ -25,6 +29,7 @@ export default function App() {
   const saveErrorCause = useSaveStore((s) => s.errorCause)
   const page = useUIStore((s) => s.page)
   const { t, locale, givenName } = useI18n()
+  const webgl = useGraphicsStore((s) => s.webgl)
 
   useEffect(() => {
     return initAuth()
@@ -74,6 +79,19 @@ export default function App() {
     )
   }
 
+  return (
+    <>
+      <PageView page={page} />
+      {webgl && (
+        <Suspense fallback={null}>
+          <BustBakerHost />
+        </Suspense>
+      )}
+    </>
+  )
+}
+
+function PageView({ page }: { page: string }) {
   switch (page) {
     case 'home':
       return <HomePage />

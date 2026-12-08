@@ -243,13 +243,20 @@ export function HomePage() {
   }
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden">
+    // 手机竖屏（< md）：大厅改成一列往下滚，桌面那些绝对定位的块各自 max-md: 回到文档流里按 order 排
+    <div
+      className={`relative h-screen w-screen overflow-hidden ${
+        view === 'hall'
+          ? 'max-md:flex max-md:h-auto max-md:min-h-screen max-md:flex-col max-md:overflow-x-hidden max-md:pb-8'
+          : ''
+      }`}
+    >
       {view === 'ludus' ? (
         <>
           <LudusPlan facilities={save.facilities} plots={plots} onPick={setOpenFacility} />
           <button
             onClick={() => setView('hall')}
-            className="cut absolute left-5 top-[100px] z-20 bg-night-900/90 px-5 py-2 text-sm font-black text-white shadow-[inset_0_0_0_1px_rgba(91,140,255,.6)] transition hover:bg-cobalt-500"
+            className="cut absolute left-5 top-[100px] z-20 bg-night-900/90 max-md:top-[176px] px-5 py-2 text-sm font-black text-white shadow-[inset_0_0_0_1px_rgba(91,140,255,.6)] transition hover:bg-cobalt-500"
           >
             ‹ {t('home.backHall')}
           </button>
@@ -258,7 +265,7 @@ export function HomePage() {
         <>
           {/* 竞技场全景当底，左右两边和下沿压暗，人和菜单才立得住 */}
           <div
-            className="absolute inset-0 bg-cover bg-center"
+            className="absolute inset-0 bg-cover bg-center max-md:fixed"
             style={{ backgroundImage: `url(${import.meta.env.BASE_URL}ui/arena-backdrop.webp)` }}
           />
           <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(5,10,30,.94)_0%,rgba(5,10,30,.6)_30%,rgba(5,10,30,.15)_52%,rgba(5,10,30,.62)_74%,rgba(5,10,30,.95)_100%),linear-gradient(0deg,rgba(5,10,30,.96)_0%,rgba(5,10,30,0)_40%),linear-gradient(180deg,rgba(5,10,30,.85)_0%,rgba(5,10,30,0)_18%)]" />
@@ -274,62 +281,65 @@ export function HomePage() {
       {/* 顶上一条深色带，徽记、日子、资源都压在它上面 */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[84px] bg-gradient-to-b from-night-950/95 to-night-950/0" />
 
-      {/* ── 左上：经理徽记 ─────────────────────────── */}
-      <button
-        onClick={() => navigate('collection')}
-        className="group absolute left-5 top-4 z-20 flex items-center gap-3 text-left"
-      >
-        <span className="cut grid h-12 w-14 place-items-center bg-gradient-to-br from-gold-400 to-gold-600 text-xl font-black text-[#201300] [--cut:12px] transition group-hover:brightness-110">
-          {t('home.badge')}
-        </span>
-        <span>
-          <span className="block text-lg font-black text-white">{manager.name}</span>
-          <span className="block text-[11px] text-ink-500">
-            {t('home.statusLine', {
-              title: statusTitle(
-                locale,
-                manager.socialStatus,
-                socialStatusTitle(manager.socialStatus),
-              ),
-              n: manager.socialStatus,
-            })}
+      {/* 顶栏：桌面上各块各自绝对定位（contents 不占位）；手机上排成一行 + 一排资源 */}
+      <div className="contents max-md:relative max-md:z-20 max-md:order-1 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:px-3 max-md:pt-3">
+        {/* ── 左上：经理徽记 ─────────────────────────── */}
+        <button
+          onClick={() => navigate('collection')}
+          className="group absolute left-5 top-4 z-20 flex items-center gap-3 text-left max-md:static max-md:gap-2"
+        >
+          <span className="cut grid h-12 w-14 place-items-center bg-gradient-to-br from-gold-400 to-gold-600 text-xl font-black text-[#201300] [--cut:12px] transition group-hover:brightness-110">
+            {t('home.badge')}
           </span>
-        </span>
-      </button>
+          <span>
+            <span className="block text-lg font-black text-white">{manager.name}</span>
+            <span className="block text-[11px] text-ink-500">
+              {t('home.statusLine', {
+                title: statusTitle(
+                  locale,
+                  manager.socialStatus,
+                  socialStatusTitle(manager.socialStatus),
+                ),
+                n: manager.socialStatus,
+              })}
+            </span>
+          </span>
+        </button>
 
-      {/* 语言切换：挂在经理徽记下面 */}
-      <LanguageSwitcher className="absolute left-[260px] top-[26px] z-20 bg-night-900/80" />
-      {/* 经理手册：规矩随时能翻，演过的剧情能重读 */}
-      <button
-        onClick={() => setShowHandbook(true)}
-        className="cut absolute left-[440px] top-[24px] z-20 bg-night-900/80 px-4 py-1 text-xs font-bold text-gold-200 shadow-[inset_0_0_0_1px_rgba(245,184,46,.5)] transition [--cut:8px] hover:bg-gold-400/15"
-      >
-        ? {t('handbook.open')}
-      </button>
+        {/* 语言切换：挂在经理徽记下面 */}
+        <LanguageSwitcher className="absolute left-[260px] top-[26px] z-20 bg-night-900/80 max-md:static max-md:order-last" />
+        {/* 经理手册：规矩随时能翻，演过的剧情能重读 */}
+        <button
+          onClick={() => setShowHandbook(true)}
+          className="cut absolute left-[440px] top-[24px] z-20 bg-night-900/80 px-4 py-1 text-xs font-bold text-gold-200 shadow-[inset_0_0_0_1px_rgba(245,184,46,.5)] transition [--cut:8px] hover:bg-gold-400/15 max-md:static max-md:order-last"
+        >
+          ? {t('handbook.open')}
+        </button>
 
-      {/* ── 右上：资源 ─────────────────────────────── */}
-      <StatusBar
-        gold={manager.gold}
-        prestige={manager.prestige}
-        influence={manager.influence}
-        lifestock={manager.lifestock}
-        toNextStatus={toNext}
-        email={user?.email ?? undefined}
-        onSignOut={() => void signOut()}
-        onOpenLedger={() => setShowLedger(true)}
-      />
+        {/* ── 右上：资源 ─────────────────────────────── */}
+        <StatusBar
+          gold={manager.gold}
+          prestige={manager.prestige}
+          influence={manager.influence}
+          lifestock={manager.lifestock}
+          toNextStatus={toNext}
+          email={user?.email ?? undefined}
+          onSignOut={() => void signOut()}
+          onOpenLedger={() => setShowLedger(true)}
+        />
 
-      {/* ── 顶中：日子，同时就是日历入口 ───────────── */}
-      <CalendarStamp
-        seasonDay={seasonDay(manager.dayIndex)}
-        season={seasonOf(manager.dayIndex)}
-        seasonDays={SEASON_DAYS}
-        onOpen={() => navigate('calendar')}
-      />
+        {/* ── 顶中：日子，同时就是日历入口 ───────────── */}
+        <CalendarStamp
+          seasonDay={seasonDay(manager.dayIndex)}
+          season={seasonOf(manager.dayIndex)}
+          seasonDays={SEASON_DAYS}
+          onOpen={() => navigate('calendar')}
+        />
+      </div>
 
       {/* ── 右侧：菜单（训练所平面图里收起，免得盖住房子） ── */}
       {view === 'hall' && (
-        <nav className="absolute right-8 top-[96px] z-20 flex w-[min(25vw,340px)] flex-col gap-2">
+        <nav className="absolute right-8 top-[96px] z-20 flex w-[min(25vw,340px)] flex-col gap-2 max-md:relative max-md:right-auto max-md:top-auto max-md:order-4 max-md:mx-3 max-md:mt-5 max-md:grid max-md:w-auto max-md:grid-cols-2">
           <MenuTile
             featured
             onClick={() => navigate('recruit')}
@@ -395,7 +405,7 @@ export function HomePage() {
 
       {/* ── 右中：床位 ─────────────────────────────── */}
       {view === 'ludus' && (
-        <div className="tablet absolute right-5 top-1/2 z-20 -translate-y-1/2 px-4 py-3 text-right">
+        <div className="tablet absolute right-5 top-1/2 z-20 -translate-y-1/2 px-4 py-3 text-right max-md:bottom-4 max-md:right-3 max-md:top-auto max-md:translate-y-0">
           <div className="text-[10px] tracking-[0.2em] text-parchment-200/80">
             {t('home.barracks')}
           </div>
@@ -430,11 +440,15 @@ export function HomePage() {
       )}
 
       {/* ── 右下：收工 ─────────────────────────────── */}
-      <div className="absolute bottom-5 right-8 z-30 text-center">
+      <div
+        className={`absolute bottom-5 right-8 z-30 text-center max-md:relative max-md:bottom-auto max-md:right-auto max-md:order-6 max-md:mx-3 max-md:mt-5 ${
+          view === 'ludus' ? 'max-md:hidden' : ''
+        }`}
+      >
         <button
           onClick={() => void advanceDay()}
           disabled={advancingDay}
-          className="cut btn-cobalt flex h-[118px] w-[164px] flex-col items-center justify-center shadow-[inset_0_-3px_0_var(--color-gold-400)] [--cut:18px] disabled:cursor-not-allowed disabled:opacity-50"
+          className="cut btn-cobalt flex h-[118px] w-[164px] max-md:h-20 max-md:w-full flex-col items-center justify-center shadow-[inset_0_-3px_0_var(--color-gold-400)] [--cut:18px] disabled:cursor-not-allowed disabled:opacity-50"
         >
           <span
             className={`font-black tracking-[0.12em] ${locale === 'zh' ? 'text-4xl' : 'text-2xl'}`}
@@ -513,10 +527,14 @@ export function HomePage() {
       )}
 
       {/* ── 下沿：今日赛程 ─────────────────────────── */}
-      <div className="absolute bottom-0 left-0 right-[210px] z-20">
+      <div
+        className={`absolute bottom-0 left-0 right-[210px] z-20 max-md:relative max-md:bottom-auto max-md:right-auto max-md:order-5 max-md:mt-12 ${
+          view === 'ludus' ? 'max-md:hidden' : ''
+        }`}
+      >
         <button
           onClick={() => setShowSchedule((v) => !v)}
-          className="absolute -top-8 left-14 flex items-baseline gap-3"
+          className="absolute -top-8 left-14 flex items-baseline gap-3 max-md:left-3"
         >
           <span className="kicker text-lg text-gold-400">{t('home.kicker.today')}</span>
           <span className="text-sm font-bold text-ink-700">
@@ -524,7 +542,7 @@ export function HomePage() {
           </span>
         </button>
         {showSchedule && (
-          <div className="px-14 pb-5 pt-2">
+          <div className="px-14 pb-5 pt-2 max-md:px-3 max-md:pb-0">
             <div className="flex h-[176px] items-stretch gap-3 overflow-x-auto pb-1">
               {!guideOff && (
                 <GuideScroll
