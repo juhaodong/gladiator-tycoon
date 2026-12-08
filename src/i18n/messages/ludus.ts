@@ -125,6 +125,15 @@ export const ludus = defineMessages({
       farewell: '祝你活过这一季。',
       accept: '接下这摊子',
     },
+    room: {
+      pick: '挑一个人来练',
+      ready: '今天还能练',
+      trained: '今天练过了',
+      injured: '养伤中，练不了',
+      nobody: '院里现在没人 —— 出征的人回来、或者去市场买人以后再来。',
+      beds: '病床上 {n} 人',
+      bedsEmpty: '病床都空着。',
+    },
     ludus: {
       unbuilt: '未建',
       artFailed: '院子的图没读到 —— 检查 public/art/',
@@ -253,6 +262,16 @@ export const ludus = defineMessages({
       farewell: 'May you survive the season.',
       accept: 'I accept the charge',
     },
+    room: {
+      pick: 'Pick someone to train',
+      ready: 'Can train today',
+      trained: 'Trained today',
+      injured: 'Injured — cannot train',
+      nobody:
+        'Nobody is in the yard right now — come back when the expedition returns or after a trip to the market.',
+      beds: '{n} in bed',
+      bedsEmpty: 'All beds are empty.',
+    },
     ludus: {
       unbuilt: 'Unbuilt',
       artFailed: 'Could not load the yard artwork — check public/art/',
@@ -380,6 +399,16 @@ export const ludus = defineMessages({
       p4: 'Geh zuerst auf den Markt und such dir einen Mann aus. Den Rest erklärt dir Schritt für Schritt die Schriftrolle im Hof.',
       farewell: 'Mögest du diese Saison überleben.',
       accept: 'Ich übernehme',
+    },
+    room: {
+      pick: 'Wähle jemanden zum Training',
+      ready: 'Kann heute trainieren',
+      trained: 'Heute schon trainiert',
+      injured: 'Verletzt – kein Training',
+      nobody:
+        'Gerade ist niemand im Hof – komm wieder, wenn die Expedition zurück ist oder nach dem Markt.',
+      beds: '{n} im Bett',
+      bedsEmpty: 'Alle Betten sind leer.',
     },
     ludus: {
       unbuilt: 'Unbebaut',

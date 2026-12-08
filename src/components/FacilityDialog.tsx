@@ -1,7 +1,7 @@
 // 点院子里一栋房子弹出来的东西。羊皮纸压在暗下去的院子上。
 // 数值全部来自 data/facilities.ts（docs/05 §3），这里只排版。
 
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 
 import { FACILITIES, type FacilityKey } from '../data/facilities'
 import { levelOf, quoteUpgrade, tierOf, type FacilityLevels } from '../domain/progression'
@@ -16,6 +16,8 @@ interface Props {
   /** 这栋房子今天的实况，由调用方给（谁在养伤、货架上有什么…） */
   detail?: string
   onUpgrade(key: FacilityKey): void
+  /** 屋里：直接看 / 安排在里面的人（训练机构挑人开练、医疗房看病床） */
+  children?: ReactNode
   onClose(): void
 }
 
@@ -26,6 +28,7 @@ export function FacilityDialog({
   detail,
   onUpgrade,
   onClose,
+  children,
 }: Props) {
   const def = FACILITIES[facilityKey]
   const level = levelOf(facilities, facilityKey)
@@ -50,7 +53,7 @@ export function FacilityDialog({
       onClick={onClose}
     >
       <div
-        className="parchment w-full max-w-lg overflow-hidden rounded-sm"
+        className={`parchment max-h-[92vh] w-full overflow-y-auto rounded-sm ${children ? 'max-w-3xl' : 'max-w-lg'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="h-1 bg-gradient-to-r from-blood-700 via-bronze-600 to-blood-700" />
@@ -134,6 +137,13 @@ export function FacilityDialog({
               </>
             )}
           </dl>
+
+          {children && (
+            <>
+              <div className="my-4 h-px bg-ink-900/15" />
+              {children}
+            </>
+          )}
 
           <div className="mt-6 flex items-center justify-between gap-3">
             <span className="text-[13px] text-blood-700">
