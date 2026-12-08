@@ -1,8 +1,8 @@
 // 名册容量与斗士出手的纯逻辑。数值在 data/roster.ts。
 //
 // 三条出路，各占一个角：
-//   中介   —— 当日、必成、55% 价
-//   挂市场 —— 要等、可能卖不掉、80~150% 价（自己定）
+//   中介   —— 当日、必成、行情价的六成
+//   挂市场 —— 要等、可能卖不掉、行情价的 85%~130%（自己定）
 //   退役   —— 一分钱不给，但立刻腾床，也不用背卖人的心理负担
 //
 // 挂着的斗士**仍然占床、仍然吃饭、但不能出战** —— 那正是挂高价的代价。
@@ -12,9 +12,11 @@ import {
   BARRACKS_TIERS,
   BROKER_RATE,
   LISTING_DAYS,
+  RESALE,
   type AskKey,
 } from '../../data/roster'
-import type { Fighter } from '../../models/Fighter'
+import { MARKET_PRICE } from '../../data/market'
+import { fighterRecord, type Fighter } from '../../models/Fighter'
 import type { Rng } from '../rng'
 
 /**
@@ -145,9 +147,19 @@ export function canTakeAnother(
 
 // ── 出手 ──────────────────────────────────────────────────────
 
+/** 行情价：这个人现在在市面上值多少。见 data/roster.ts RESALE。 */
+export function resaleValue(f: Fighter): number {
+  const wins = Math.min(fighterRecord(f).wins, RESALE.maxWins)
+  const base =
+    MARKET_PRICE[f.rare] * RESALE.baseShare * (1 + RESALE.perWin * wins) +
+    RESALE.perSession * (f.trainedCount ?? 0)
+  const hurt = f.status === 'injured' ? RESALE.injuredRate : 1
+  return Math.max(1, Math.round(base * hurt))
+}
+
 /** 中介出的价。当日成交，不用等。 */
 export function brokerPrice(f: Fighter): number {
-  return Math.max(1, Math.round(f.value * BROKER_RATE))
+  return Math.max(1, Math.round(resaleValue(f) * BROKER_RATE))
 }
 
 export interface AskOption {
@@ -165,7 +177,7 @@ export function askOptions(f: Fighter): AskOption[] {
   return ASK_TIERS.map((t) => ({
     key: t.key,
     label: t.label,
-    price: Math.max(1, Math.round(f.value * t.rate)),
+    price: Math.max(1, Math.round(resaleValue(f) * t.rate)),
     dailyChance: t.dailyChance,
     hint: t.hint,
     chanceWithin: 1 - Math.pow(1 - t.dailyChance, LISTING_DAYS),

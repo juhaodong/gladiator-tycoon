@@ -38,6 +38,7 @@ export {
   barracksState,
   canTakeAnother,
   brokerPrice,
+  resaleValue,
   askOptions,
   makeListing,
   resolveListings,

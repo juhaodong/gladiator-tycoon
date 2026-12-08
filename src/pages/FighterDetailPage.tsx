@@ -5,7 +5,13 @@ import { HeroPanel } from '../components/hero/HeroPanel'
 import { PageHeader } from '../components/ui/PageHeader'
 import { TrainingPanel } from '../components/TrainingPanel'
 import { PROFICIENCY_NAMES } from '../data/proficiencies'
-import { askOptions, brokerPrice, generateDaySchedule, isListed } from '../domain/progression'
+import {
+  askOptions,
+  brokerPrice,
+  generateDaySchedule,
+  isListed,
+  resaleValue,
+} from '../domain/progression'
 import { LISTING_DAYS } from '../data/roster'
 import { useI18n } from '../hooks/useI18n'
 import { ludusText } from '../i18n/glossary/ludus'
@@ -222,8 +228,11 @@ export function FighterDetailPage() {
           <section className={PANEL}>
             <h3 className={H3}>{t('detail.letGo')}</h3>
             <p className="mt-1 text-xs text-ink-500">
-              {t('detail.valuation', { value: fighter.value })}
+              {t('detail.valuation', { value: resaleValue(fighter) })}
             </p>
+            {fighter.status === 'injured' && !listing && (
+              <p className="mt-1 text-xs text-blood-400">{t('detail.injuredDiscount')}</p>
+            )}
 
             {listing ? (
               <div className="mt-3 rounded-sm border border-bronze-600/40 bg-bronze-600/10 p-3">
@@ -274,15 +283,8 @@ export function FighterDetailPage() {
                             {ludusText(locale, 'roster', o.key, o.hint, 'hint')}
                           </span>
                         </span>
-                        <span className="shrink-0 text-right">
-                          <span className="font-serif tabular-nums text-bronze-400">
-                            {o.price} g
-                          </span>
-                          <span className="ml-2 text-[10px] tabular-nums text-ink-500">
-                            {t('detail.sellChance', {
-                              n: Math.min(99, Math.round(o.chanceWithin * 100)),
-                            })}
-                          </span>
+                        <span className="shrink-0 font-serif tabular-nums text-bronze-400">
+                          {t('detail.brokerPrice', { price: o.price })}
                         </span>
                       </button>
                     ))}
