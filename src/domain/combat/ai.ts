@@ -218,8 +218,7 @@ function decideSync(input: TurnDecisionInput, rng: Rng): TurnDecision {
     context.terrain,
   )
   const currentDist = chebyshev(self.pos, target.pos)
-  let inRangeMove: { pos: typeof self.pos; cost: number; dist: number; score: number } | null =
-    null
+  let inRangeMove: { pos: typeof self.pos; cost: number; dist: number; score: number } | null = null
   let approach: { pos: typeof self.pos; cost: number; dist: number } | null = null
 
   for (const t of tiles) {

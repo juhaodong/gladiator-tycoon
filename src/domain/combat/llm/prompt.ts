@@ -95,13 +95,13 @@ ${cfg.width}×${cfg.height} 网格。坐标 (0,0) 在左上。蓝方布在左侧
 - 远程主武器弹药将尽（≤1）且副武器是近战 — 提前切，避免最后一击空挥
 - 切换消耗 5 体力且该 turn 不能再做其他事；只在确实有收益时切
 ${
-    opts.tactic && opts.tactic !== 'standard'
-      ? `
+  opts.tactic && opts.tactic !== 'standard'
+    ? `
 【主人的军令】
 ${TACTIC_BRIEF[opts.tactic]}
 `
-      : ''
-  }
+    : ''
+}
 请用你的人设说话。${culture.name}人会${culture.flavor.split('、').join('、会')}。不要解释规则，不要复述战况，只给战术意图。${
     opts.replyLanguage
       ? `

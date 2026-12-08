@@ -210,7 +210,8 @@ export const arena = defineMessages({
         skirmish: '脚下更快、略难被打中，远程会边退边打；下手略轻。',
         cautious: '血掉到一半就容易认输：保命、少受重伤。但每次投降照扣声望，看台不爱看。',
       },
-      stats: '伤害 {dmg} · 闪避 {evade} · 步数 {move} · {yield} · 看台 {mood} · 胜利声望 ×{prestige}',
+      stats:
+        '伤害 {dmg} · 闪避 {evade} · 步数 {move} · {yield} · 看台 {mood} · 胜利声望 ×{prestige}',
       never: '不许投降',
       yieldAt: '血 < {n}% 考虑投降',
     },
@@ -537,13 +538,19 @@ export const arena = defineMessages({
       },
       desc: {
         standard: 'The normal way: only thinks of yielding when badly hurt.',
-        deathmatch: 'No yielding — fight until one falls. The stands roar and a win makes your name, but the risk of death is highest.',
-        aggressive: 'Press forward and hit harder, but wide open, and slow to yield. Crowds love it.',
-        defensive: 'Harder to hit, hits softer; waits in place until the enemy comes close. The stands find it dull.',
-        skirmish: 'Quicker on the feet, a bit harder to hit; ranged fighters fall back while shooting. Hits a little softer.',
-        cautious: 'Yields easily once below half health: stays alive, avoids bad wounds. Each surrender still costs prestige, and crowds dislike it.',
+        deathmatch:
+          'No yielding — fight until one falls. The stands roar and a win makes your name, but the risk of death is highest.',
+        aggressive:
+          'Press forward and hit harder, but wide open, and slow to yield. Crowds love it.',
+        defensive:
+          'Harder to hit, hits softer; waits in place until the enemy comes close. The stands find it dull.',
+        skirmish:
+          'Quicker on the feet, a bit harder to hit; ranged fighters fall back while shooting. Hits a little softer.',
+        cautious:
+          'Yields easily once below half health: stays alive, avoids bad wounds. Each surrender still costs prestige, and crowds dislike it.',
       },
-      stats: 'Damage {dmg} · Evasion {evade} · Steps {move} · {yield} · Crowd {mood} · Win prestige ×{prestige}',
+      stats:
+        'Damage {dmg} · Evasion {evade} · Steps {move} · {yield} · Crowd {mood} · Win prestige ×{prestige}',
       never: 'Never yields',
       yieldAt: 'May yield below {n}% health',
     },
@@ -876,13 +883,19 @@ export const arena = defineMessages({
       },
       desc: {
         standard: 'Die normale Art: denkt erst bei schweren Wunden ans Aufgeben.',
-        deathmatch: 'Keine Aufgabe – Kampf, bis einer fällt. Die Ränge toben, ein Sieg macht dich berühmt, aber das Todesrisiko ist am höchsten.',
-        aggressive: 'Nach vorn drängen und härter zuschlagen, aber offene Deckung und spät aufgeben. Das Publikum liebt es.',
-        defensive: 'Schwerer zu treffen, schlägt weicher; wartet, bis der Gegner nah ist. Den Rängen ist das zu zäh.',
-        skirmish: 'Schneller auf den Beinen, etwas schwerer zu treffen; Fernkämpfer weichen schießend zurück. Schlägt etwas weicher.',
-        cautious: 'Gibt unter halbem Leben leicht auf: bleibt am Leben, vermeidet schwere Wunden. Jede Aufgabe kostet trotzdem Ansehen, und das Publikum mag es nicht.',
+        deathmatch:
+          'Keine Aufgabe – Kampf, bis einer fällt. Die Ränge toben, ein Sieg macht dich berühmt, aber das Todesrisiko ist am höchsten.',
+        aggressive:
+          'Nach vorn drängen und härter zuschlagen, aber offene Deckung und spät aufgeben. Das Publikum liebt es.',
+        defensive:
+          'Schwerer zu treffen, schlägt weicher; wartet, bis der Gegner nah ist. Den Rängen ist das zu zäh.',
+        skirmish:
+          'Schneller auf den Beinen, etwas schwerer zu treffen; Fernkämpfer weichen schießend zurück. Schlägt etwas weicher.',
+        cautious:
+          'Gibt unter halbem Leben leicht auf: bleibt am Leben, vermeidet schwere Wunden. Jede Aufgabe kostet trotzdem Ansehen, und das Publikum mag es nicht.',
       },
-      stats: 'Schaden {dmg} · Ausweichen {evade} · Schritte {move} · {yield} · Publikum {mood} · Siegesansehen ×{prestige}',
+      stats:
+        'Schaden {dmg} · Ausweichen {evade} · Schritte {move} · {yield} · Publikum {mood} · Siegesansehen ×{prestige}',
       never: 'Gibt nie auf',
       yieldAt: 'Gibt evtl. unter {n} % Leben auf',
     },

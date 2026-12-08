@@ -46,7 +46,11 @@ const INTENT_EN: IntentTable = {
   rest: ['Catch my breath.', 'Winded — ease off a moment.', 'Steady the breathing.'],
   idle: ['The sand is still quiet.', 'Let them move first.'],
   stuck: ['Boxed in — wait it out.', 'No way through. Wait.'],
-  hold: ['Stand firm — let them come to me.', 'No rush. Let them strike first.', 'Hold this ground.'],
+  hold: [
+    'Stand firm — let them come to me.',
+    'No rush. Let them strike first.',
+    'Hold this ground.',
+  ],
   getup: ['Up.', 'Push off the sand and rise.'],
   rebalance: ['Find my footing.', 'Get my balance back.'],
   switchRange: ['Change weapons for this range.', 'Wrong weapon for this. Switch.'],

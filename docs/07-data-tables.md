@@ -522,14 +522,14 @@ basePower：小赛 75 / 周赛 100 / 月度 130 / 邀请 165 / 终局 180（参�
 
 ## 17. 赛季循环（`src/data/season.ts`）[补全]
 
-| 项目 | 值 | 说明 |
-| ---- | -- | ---- |
-| 评级门槛（本季净挣声望） | F 0 / D 200 / C 500 / B 900 / A 1600 / S 2600 | `RATING_TIERS`，对着 `tests/economy-season.spec.ts` 定 |
-| 对手基准战力 | +8% / 季 | `SEASON_SCALING.powerPerSeason`，第 6 季封顶 |
-| 城邦彩头 | +15% / 季 | `SEASON_SCALING.goldPerSeason`；声望、门槛、主办费不放大 |
-| 城邦拨款 | 600 / 1200 / 2000 / 3200 / 4500 / 6500 金币 | `SEASON_BOONS.grant`，按评级 F..S |
-| 元老的人情 | 5 / 10 / 15 / 22 / 30 / 40 影响力 | `SEASON_BOONS.favor` |
-| 名师指点 | 主武器 +2 / 2 / 4 / 4 / 6 / 8 | `SEASON_BOONS.drill`，不越训练上限 |
+| 项目                     | 值                                            | 说明                                                     |
+| ------------------------ | --------------------------------------------- | -------------------------------------------------------- |
+| 评级门槛（本季净挣声望） | F 0 / D 200 / C 500 / B 900 / A 1600 / S 2600 | `RATING_TIERS`，对着 `tests/economy-season.spec.ts` 定   |
+| 对手基准战力             | +8% / 季                                      | `SEASON_SCALING.powerPerSeason`，第 6 季封顶             |
+| 城邦彩头                 | +15% / 季                                     | `SEASON_SCALING.goldPerSeason`；声望、门槛、主办费不放大 |
+| 城邦拨款                 | 600 / 1200 / 2000 / 3200 / 4500 / 6500 金币   | `SEASON_BOONS.grant`，按评级 F..S                        |
+| 元老的人情               | 5 / 10 / 15 / 22 / 30 / 40 影响力             | `SEASON_BOONS.favor`                                     |
+| 名师指点                 | 主武器 +2 / 2 / 4 / 4 / 6 / 8                 | `SEASON_BOONS.drill`，不越训练上限                       |
 
 ## 18. 卖人行情价（`src/data/roster.ts` `RESALE`）[补全]
 

@@ -1,22 +1,14 @@
 // 战前军令的结算侧：电脑对手抽哪道令、军令怎么改看台情绪和胜利声望。
 // 战斗里的效果在 domain/combat（resolver / ai / engine）。docs/02 §9.1。
 
-import {
-  OPPONENT_TACTIC_WEIGHTS,
-  TACTIC_ORDER,
-  getTactic,
-  type TacticId,
-} from '../../data/tactics'
+import { OPPONENT_TACTIC_WEIGHTS, TACTIC_ORDER, getTactic, type TacticId } from '../../data/tactics'
 import { Rng, hashSeed } from '../rng'
 
 /**
  * 电脑对手的军令。按比赛 seed + 第几个人派生 —— 同一张名帖怎么重画都是同一道令，
  * 换一批对手（换 seed）就重抽。
  */
-export function opponentTactics(
-  seed: number,
-  ids: readonly string[],
-): Record<string, TacticId> {
+export function opponentTactics(seed: number, ids: readonly string[]): Record<string, TacticId> {
   const out: Record<string, TacticId> = {}
   const weights = TACTIC_ORDER.map((t) => OPPONENT_TACTIC_WEIGHTS[t])
   const total = weights.reduce((a, b) => a + b, 0)

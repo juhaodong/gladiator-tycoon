@@ -23,7 +23,8 @@ import type { MessageKey } from '../i18n'
 import { ludusText } from '../i18n/glossary/ludus'
 import { useUIStore } from '../store/ui'
 import { TACTIC_ORDER } from '../data/tactics'
-import { TacticTag, tacticDesc, tacticName, tacticStats } from '../components/ui/Tactic'
+import { TacticTag } from '../components/ui/Tactic'
+import { tacticDesc, tacticName, tacticStats } from '../components/ui/tacticText'
 
 const CODEX_CATEGORIES = [
   'skills',

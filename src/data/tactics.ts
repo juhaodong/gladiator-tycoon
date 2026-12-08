@@ -11,7 +11,13 @@
 //
 // id 是英文（像票价那样），name 是中文显示名；翻译在 i18n/messages/arena.ts 的 tactic.*。
 
-export type TacticId = 'standard' | 'deathmatch' | 'aggressive' | 'defensive' | 'skirmish' | 'cautious'
+export type TacticId =
+  | 'standard'
+  | 'deathmatch'
+  | 'aggressive'
+  | 'defensive'
+  | 'skirmish'
+  | 'cautious'
 
 export interface TacticDef {
   id: TacticId
