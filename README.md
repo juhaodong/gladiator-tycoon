@@ -8,32 +8,32 @@
 
 ## 状态
 
-**Phase 1（策划案）已完成。Phase 2（MVP 实现）等待启动。**
-
-当前仓库已搭好脚手架，但游戏逻辑还没动。先 review 策划案，确认设计方向后再开发。
+可玩。经营、赛程、经济、3D 战棋式战斗、剧情与教学都已上线，详见 [CLAUDE.md](CLAUDE.md) 开头的现状说明。
 
 ## 策划案 (GDD)
 
-| 文档 | 内容 |
-|---|---|
-| [00 · 总览](docs/00-overview.md) | 游戏定位、核心循环、目标玩家、美术基调 |
-| [01 · 斗士系统](docs/01-fighter-system.md) | 稀有度 / 属性 / 熟练度 / 文化 / 叙事拼接 |
-| [02 · 战斗系统](docs/02-combat-system.md) | 回合 / 距离 / 体力 / 命中 / 伤害 / Buff / AI 决策树 |
-| [03 · 技能图鉴](docs/03-skills-catalogue.md) | 25 个技能完整规格 + Timing 触发矩阵 |
-| [04 · 武器图鉴](docs/04-weapons-catalogue.md) | 7 件武器数值 + 弹药 / 盾耐久 |
-| [05 · 竞技场经营](docs/05-arena-management.md) | 经理 / 设施 / 经济循环 |
-| [06 · 进阶与赛事](docs/06-progression.md) | 声望 / 影响力 / 观众群 / 赛事赛季 / 死亡伤残 |
-| [07 · 数值索引](docs/07-data-tables.md) | 所有可平衡数值的集中清单 |
+| 文档                                               | 内容                                                |
+| -------------------------------------------------- | --------------------------------------------------- |
+| [00 · 总览](docs/00-overview.md)                   | 游戏定位、核心循环、目标玩家、美术基调              |
+| [01 · 斗士系统](docs/01-fighter-system.md)         | 稀有度 / 属性 / 熟练度 / 文化 / 叙事拼接            |
+| [02 · 战斗系统](docs/02-combat-system.md)          | 回合 / 距离 / 体力 / 命中 / 伤害 / Buff / AI 决策树 |
+| [03 · 技能图鉴](docs/03-skills-catalogue.md)       | 25 个技能完整规格 + Timing 触发矩阵                 |
+| [04 · 武器图鉴](docs/04-weapons-catalogue.md)      | 7 件武器数值 + 弹药 / 盾耐久                        |
+| [05 · 竞技场经营](docs/05-arena-management.md)     | 经理 / 设施 / 经济循环                              |
+| [06 · 进阶与赛事](docs/06-progression.md)          | 声望 / 影响力 / 观众群 / 赛事赛季 / 死亡伤残        |
+| [07 · 数值索引](docs/07-data-tables.md)            | 所有可平衡数值的集中清单                            |
 | [08 · LLM Agent 系统](docs/08-llm-agent-system.md) | Strategist 接口 / 提示词 / provider 适配 / 战斗回放 |
-| [99 · 与原型的差异](docs/99-design-deviations.md) | 相对 2018 年原型的 bug 修复 + 设计偏离 + 补全 |
+| [99 · 与原型的差异](docs/99-design-deviations.md)  | 相对 2018 年原型的 bug 修复 + 设计偏离 + 补全       |
 
 ## 技术栈
 
-- **React 19** · UI（含 2D 网格战场渲染）
+- **React 19** · UI
+- **three.js + React Three Fiber + three-vrm** · 3D 竞技场与斗士
+- **Firebase** · Google 登录 + Firestore 存档 + Hosting
 - **Vite 8** · 构建与开发服务器
 - **TypeScript** · 严格模式
 - **Tailwind CSS 4** · 样式（含网格 / 卡片 / 战斗动画）
-- **Zustand** · 轻量全局状态 + `persist` 中间件做 localStorage 存档
+- **Zustand** · 全局状态
 - **Vitest + Testing Library** · 单测
 - **LLM provider 适配器**（BYOK）：DeepSeek（默认）/ Anthropic Claude / OpenAI 兼容端点
 
@@ -61,10 +61,10 @@ firebase hosting:channel:deploy <名字> --expires 7d # 开一条临时预览
 
 平时不用手动发 —— `.github/workflows/` 里两条流水线接管了：
 
-| 触发 | 干什么 |
-|---|---|
-| push 到 `main` | 类型检查 → lint → 单测 → 构建 → 发布到正式站 |
-| 开 / 更新 PR | 同上，但发到一条 7 天后过期的 preview channel，并把链接贴成 PR 评论 |
+| 触发           | 干什么                                                              |
+| -------------- | ------------------------------------------------------------------- |
+| push 到 `main` | 类型检查 → lint → 单测 → 构建 → 发布到正式站                        |
+| 开 / 更新 PR   | 同上，但发到一条 7 天后过期的 preview channel，并把链接贴成 PR 评论 |
 
 认证走 **Workload Identity Federation**：仓库里**没有任何长期密钥**。每次运行由 GitHub 签发
 一个 OIDC 令牌，在 Google 那边换成 `github-deployer` 服务账号的短期凭证；池与提供方绑死了
@@ -97,10 +97,11 @@ gladiator-tycoon/
 - **Phase 0 — 仓库脚手架** ✅
 - **Phase 1 — 策划案完整写出** ✅
 - **Phase 1.5 — 战斗系统重设计**（2D 网格 + LLM agent + Strategist 接口） ✅
-- **Phase 2 — 单机 MVP**（抽斗士 / 收藏 / 2D 网格战斗 / 规则型 Strategist / localStorage） ⏳ 待开始
-- **Phase 2.5 — LLM Strategist 接入**（DeepSeek + Claude provider 适配 + 战斗回放）
-- **Phase 3 — 管理闭环**（时间推进 / 设施 / 地形 / 赛事 / 声望）
-- **Phase 4+** — 赛季 / 剧情 / 战斗精灵图与动画
+- **Phase 2 — 单机 MVP**（抽斗士 / 收藏 / 2D 网格战斗 / 规则型 Strategist） ✅
+- **Phase 2.5 — LLM Strategist 接入**（DeepSeek + Claude provider 适配 + 战斗回放） ✅
+- **Phase 3 — 管理闭环**（时间推进 / 设施 / 地形 / 赛事 / 声望 / 债务） ✅
+- **3D 化**（VRM 底模 / 动画库 / 3D 竞技场 / 战棋式战斗） ✅
+- **Phase 4+** — 赛季 / 剧情扩写
 
 ## 历史
 
@@ -108,6 +109,18 @@ gladiator-tycoon/
 
 旧仓库的"考古"成果（数据表、战斗公式、设施意图）全部固化在 [`docs/`](docs/) 里。
 
+## 自己跑起来
+
+复制 `.env.example` 为 `.env`，填上你自己 Firebase 项目的 `VITE_FIREBASE_*` 前端配置（Authentication 打开 Google 登录，建一个 Firestore 库，规则用仓库里的 `firestore.rules`）。只想看界面的话，开发服务器地址后面加 `?offline` 就能不连 Firebase、存档放在 localStorage。LLM 斗士需要你自己的 DeepSeek / Anthropic / OpenAI 兼容 key，只存在浏览器里。
+
 ## 许可证
 
-本项目暂未开源。
+代码和本项目自制的图片按 [MIT](LICENSE) 发布。
+
+第三方素材保留各自的许可，出处和改动都记在 [CREDITS.md](CREDITS.md)：
+
+- 3D 底模 `public/models/*.vrm`：VRoid Project 的样例模型，**CC0**。
+- 动画 `public/anim/ual.json`：Quaternius「Universal Animation Library」1 与 2，**CC0 1.0**。
+- 字体 Noto Sans SC、Barlow Condensed：**SIL OFL 1.1**。
+
+致谢 VRoid Project（pixiv）、Quaternius，以及 OpenGameArt 上的上传者 hecko。
