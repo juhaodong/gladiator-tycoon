@@ -11,7 +11,7 @@ import type { Fighter } from '../models/Fighter'
 import { usePortrait } from './hero/bake'
 import { portraitOf } from '../domain/avatar/portrait'
 import { bustStyle } from './hero/portrait'
-import { SkillBadge } from './SkillBadge'
+import { SkillBadge, TalentBadge } from './SkillBadge'
 import { rarityStyle } from './ui/rarity'
 import { InjuryBadge } from './ui/Injury'
 import { RarityBadge } from './ui/RarityBadge'
@@ -136,8 +136,10 @@ export function FighterCard({ fighter, onClick, compact = false, footer, dim, co
             </div>
 
             {fighter.talents.length > 0 && (
-              <div className="mt-1.5 truncate text-[13px] text-ink-500">
-                {fighter.talents.map(i18n.talent).join(' · ')}
+              <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-1">
+                {fighter.talents.map((tal) => (
+                  <TalentBadge key={tal} name={tal} />
+                ))}
               </div>
             )}
           </>

@@ -12,6 +12,8 @@ export const codex = defineMessages({
     codex: {
       open: '百科',
       hint: '技能 · 天赋 · 武器 · 设施',
+      talentTip:
+        '性格词条：写进生平，也写进 AI 指挥官的提示词，影响交给 AI 指挥时的打法。不直接改数值。',
       kicker: 'CODEX',
       title: '角斗百科',
       sub: '技能、天赋、出身、武器、地形、设施，一页查清',
@@ -189,6 +191,8 @@ export const codex = defineMessages({
     codex: {
       open: 'Codex',
       hint: 'Skills · traits · weapons · facilities',
+      talentTip:
+        'A personality word: part of the life story and of the AI commander’s prompt, so it shapes how the fighter plays under AI command. It changes no numbers directly.',
       kicker: 'CODEX',
       title: 'Arena Codex',
       sub: 'Skills, traits, origins, weapons, terrain and facilities in one place',
@@ -386,6 +390,8 @@ export const codex = defineMessages({
     codex: {
       open: 'Lexikon',
       hint: 'Fertigkeiten · Wesenszüge · Waffen · Gebäude',
+      talentTip:
+        'Ein Charakterwort: Teil der Lebensgeschichte und des KI-Prompts, prägt also den Kampfstil unter KI-Befehl. Zahlen ändert es nicht direkt.',
       kicker: 'CODEX',
       title: 'Arena-Lexikon',
       sub: 'Fertigkeiten, Wesenszüge, Herkunft, Waffen, Gelände und Gebäude auf einen Blick',
