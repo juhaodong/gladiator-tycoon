@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Button } from '../components/Button'
 import { HeroPanel } from '../components/hero/HeroPanel'
 import { PageHeader } from '../components/ui/PageHeader'
+import { TrainingPanel } from '../components/TrainingPanel'
 import { PROFICIENCY_NAMES } from '../data/proficiencies'
 import { askOptions, brokerPrice, generateDaySchedule, isListed } from '../domain/progression'
 import { LISTING_DAYS } from '../data/roster'
@@ -25,6 +26,7 @@ export function FighterDetailPage() {
   const listOnMarket = useSaveStore((s) => s.listOnMarket)
   const unlist = useSaveStore((s) => s.unlist)
   const retireFighter = useSaveStore((s) => s.retireFighter)
+  const trainFighter = useSaveStore((s) => s.trainFighter)
   const selectedId = useUIStore((s) => s.selectedFighterId)
   const navigate = useUIStore((s) => s.navigate)
 
@@ -43,8 +45,12 @@ export function FighterDetailPage() {
   )
   const listed = isListed(save.listings, fighter.id)
   const listing = save.listings?.find((l) => l.fighterId === fighter.id)
+  const trainingToday = fighter.trainedDay === save.manager.dayIndex
   const canBattle =
-    (fighter.status === 'healthy' || fighter.status === 'crippled') && !!nextDaily && !listed
+    (fighter.status === 'healthy' || fighter.status === 'crippled') &&
+    !!nextDaily &&
+    !listed &&
+    !trainingToday
   const envKey = (import.meta.env.VITE_DEEPSEEK_API_KEY as string | undefined)?.trim()
   const effectiveKey = (save.settings.deepSeekApiKey?.trim() || envKey || '').trim()
   const keySource = save.settings.deepSeekApiKey?.trim()
@@ -181,6 +187,15 @@ export function FighterDetailPage() {
           </section>
 
           <section className={PANEL}>
+            <h3 className={H3}>{t('training.title')}</h3>
+            <TrainingPanel
+              save={save}
+              fighter={fighter}
+              onTrain={(target) => void trainFighter(fighter.id, target)}
+            />
+          </section>
+
+          <section className={PANEL}>
             <h3 className={H3}>{t('detail.sendOut')}</h3>
             <Button onClick={onBattle} disabled={!canBattle} className="mt-2 w-full">
               {t('detail.fightDaily')}
@@ -191,6 +206,9 @@ export function FighterDetailPage() {
               </p>
             )}
             {listed && <p className="mt-1 text-xs text-blood-600">{t('detail.listedNoFight')}</p>}
+            {trainingToday && (
+              <p className="mt-1 text-xs text-cobalt-300">{t('training.trainedToday')}</p>
+            )}
             {!nextDaily && <p className="mt-1 text-xs text-ink-500">{t('detail.noDaily')}</p>}
             <button
               onClick={() => navigate('home')}

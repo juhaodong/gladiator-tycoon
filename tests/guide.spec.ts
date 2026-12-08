@@ -66,10 +66,10 @@ describe('引导进度', () => {
     expect(g.current?.id).toBe('recruit')
   })
 
-  it('四步做完 → allDone，没有"下一步"', () => {
+  it('五步做完 → allDone，没有"下一步"', () => {
     const s = withFighter(1)
     s.manager.dayIndex = 3
-    s.guide = { hosted: true }
+    s.guide = { hosted: true, trained: true }
     const g = guideProgress(s)
     expect(g.allDone).toBe(true)
     expect(g.current).toBeUndefined()

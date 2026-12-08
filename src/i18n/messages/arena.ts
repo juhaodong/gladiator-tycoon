@@ -77,6 +77,7 @@ export const arena = defineMessages({
         tag: '你就是主办方',
         desc: '掏钱布置场地、自己定票价。没有城邦彩头，门票分成归你。',
         footer: '观众盘 {n} 人 · 主办费 {cost} g 起',
+        doneToday: '今天已经办过一场 · 明天再来',
       },
     },
     dayReport: {
@@ -375,6 +376,7 @@ export const arena = defineMessages({
         tag: 'You run the games',
         desc: 'Pay to dress the arena and set your own prices. No purse from the city, but the gate is yours.',
         footer: 'Fanbase {n} · hosting from {cost} g',
+        doneToday: 'Already hosted today · come back tomorrow',
       },
     },
     dayReport: {
@@ -680,6 +682,7 @@ export const arena = defineMessages({
         tag: 'Du bist Veranstalter',
         desc: 'Bezahle die Ausstattung der Arena und bestimme die Preise selbst. Kein Preisgeld der Stadt, aber die Einnahmen gehören dir.',
         footer: 'Publikum {n} · Ausrichtung ab {cost} g',
+        doneToday: 'Heute schon ausgerichtet · morgen wieder',
       },
     },
     dayReport: {

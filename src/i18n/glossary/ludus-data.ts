@@ -48,17 +48,18 @@ export const LUDUS_DATA: Record<ForeignLocale, LudusForeignData> = {
         name: 'Training Hall',
         latin: 'Palaestra',
         blurb: 'Training a man costs less than buying one ready-made.',
-        effect1: '50 gold + 1 day: +1 to one attribute (3 times a week)',
-        effect2: 'Skills can reach L2; T2 skills can be learned',
-        effect3: 'Skills can reach L3; all special skills can be learned',
+        effect1: '1 training slot a day: +1 attribute or +2 main-weapon skill',
+        effect2: '2 training slots a day',
+        effect3: '3 training slots a day',
       },
       infirmary: {
         name: 'Infirmary',
         latin: 'Valetudinarium',
         blurb: 'Seven beds, a fifth-rank physician. The wounded lie here until they mend.',
-        effect1: 'The wounded recover +10 HP a day',
-        effect2: '+20 HP a day; 20% chance to cure a crippling injury',
-        effect3: '+30 HP a day; 50% cure chance; 10% chance to survive at HP ≤ 0',
+        effect1: 'The wounded rest one day less (3 → 2)',
+        effect2: 'The wounded rest only 1 day',
+        effect3:
+          'The wounded rest only 1 day; a better physician (death-defying cures in the works)',
       },
       smithy: {
         name: 'Smithy',
@@ -194,18 +195,18 @@ export const LUDUS_DATA: Record<ForeignLocale, LudusForeignData> = {
         name: 'Übungshalle',
         latin: 'Palaestra',
         blurb: 'Einen Mann auszubilden ist billiger, als einen fertigen zu kaufen.',
-        effect1: '50 Gold + 1 Tag: +1 auf ein Attribut (3-mal pro Woche)',
-        effect2: 'Fertigkeiten bis L2; T2-Fertigkeiten erlernbar',
-        effect3: 'Fertigkeiten bis L3; alle Spezialfertigkeiten erlernbar',
+        effect1: '1 Trainingsplatz pro Tag: +1 Attribut oder +2 Hauptwaffe',
+        effect2: '2 Trainingsplätze pro Tag',
+        effect3: '3 Trainingsplätze pro Tag',
       },
       infirmary: {
         name: 'Krankenstube',
         latin: 'Valetudinarium',
         blurb:
           'Sieben Betten, ein Arzt fünften Grades. Hier liegen die Verwundeten, bis sie genesen.',
-        effect1: 'Verwundete erholen sich um +10 HP pro Tag',
-        effect2: '+20 HP pro Tag; 20 % Chance, eine Versehrung zu heilen',
-        effect3: '+30 HP pro Tag; 50 % Heilung; 10 % Chance, bei HP ≤ 0 zu überleben',
+        effect1: 'Verwundete liegen einen Tag weniger (3 → 2)',
+        effect2: 'Verwundete liegen nur 1 Tag',
+        effect3: 'Verwundete liegen nur 1 Tag; ein besserer Arzt (Wunderkuren in Arbeit)',
       },
       smithy: {
         name: 'Schmiede',
@@ -438,6 +439,36 @@ export const ISSUE_TEXT: Record<LudusIssueCode, Record<'zh' | ForeignLocale, str
     zh: '已经挂着了',
     en: 'Already listed',
     de: 'Steht bereits zum Verkauf',
+  },
+  'training.noHall': {
+    zh: '还没建训练机构',
+    en: 'No training hall yet',
+    de: 'Noch keine Trainingshalle',
+  },
+  'training.noSlots': {
+    zh: '今天的训练名额用完了',
+    en: 'No training slots left today',
+    de: 'Heute keine Trainingsplätze mehr frei',
+  },
+  'training.trainedToday': {
+    zh: '这个人今天已经练过了',
+    en: 'Already trained today',
+    de: 'Hat heute schon trainiert',
+  },
+  'training.notHealthy': {
+    zh: '伤员、挂牌和出远门的人练不了',
+    en: 'The injured, the listed and those abroad cannot train',
+    de: 'Verletzte, zum Verkauf Stehende und Abwesende können nicht trainieren',
+  },
+  'training.capped': {
+    zh: '这一项已经练到顶了',
+    en: 'Already at the limit',
+    de: 'Bereits am Limit',
+  },
+  'training.gold': {
+    zh: '金币不够',
+    en: 'Not enough gold',
+    de: 'Nicht genug Gold',
   },
 }
 

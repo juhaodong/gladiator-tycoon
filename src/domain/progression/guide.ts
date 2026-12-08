@@ -12,7 +12,7 @@
 import { fighterRecord } from '../../models/Fighter'
 import type { Save } from '../../models/Save'
 
-export type GuideStepId = 'recruit' | 'fight' | 'endday' | 'host'
+export type GuideStepId = 'recruit' | 'fight' | 'endday' | 'host' | 'train'
 
 export interface GuideStep {
   id: GuideStepId
@@ -84,6 +84,13 @@ export function guideProgress(save: Save, flags: GuideFlags = {}): GuideProgress
       why: '受邀是押胜负，自办是卖票：先掏主办费、自己定票价，门票分成归你。',
       where: '赛程条最右的「自办一场」',
       done: hosted,
+    },
+    {
+      id: 'train',
+      title: '建训练机构，练一次人',
+      why: '金币变成战力有两条路：去市场买现成的，或者把自己院里的人练出来。练过的人当天不上场。',
+      where: '训练所里的「训练机构」；建好后去斗士档案里练',
+      done: save.guide?.trained ?? false,
     },
   ]
 

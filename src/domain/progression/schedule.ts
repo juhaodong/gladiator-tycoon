@@ -5,6 +5,7 @@
 // 也能免费地往后看两周的日历。存档里只需要记「今天哪几场已经打过了」。
 
 import {
+  HOSTED_PER_DAY,
   DAILY_MATCH_COUNT,
   SCHEDULE_RULES,
   SEASON_DAYS,
@@ -27,7 +28,13 @@ export interface ScheduledMatch {
 }
 
 /** 不能报名的原因种类 —— UI 按它换语言；reasons 里的中文句子与之一一对应 */
-export type EligibilityCode = 'played' | 'influence' | 'prestige' | 'socialStatus' | 'squad'
+export type EligibilityCode =
+  | 'played'
+  | 'hostedToday'
+  | 'influence'
+  | 'prestige'
+  | 'socialStatus'
+  | 'squad'
 
 export interface EligibilityReason {
   code: EligibilityCode
@@ -99,6 +106,11 @@ export function generateDaySchedule(ownerId: string, dayIndex: number): Schedule
  * 日历上的场次是城里给你的邀约；这个是你自己掏钱办的表演赛 ——
  * 同一天同一档只能办一场（id 稳定，打完记进 playedMatchIds 就消费掉了）。
  */
+/** 这个赛事 id 是不是玩家自办的那一场（见 hostedMatch） */
+export function isHostedId(id: string): boolean {
+  return id.includes('-host-')
+}
+
 export function hostedMatch(tier: MatchTier, dayIndex: number): ScheduledMatch {
   return {
     id: `d${dayIndex}-host-${tier}`,
@@ -139,6 +151,11 @@ export function checkEligibility(
   if (playedIds.includes(match.id)) {
     reasons.push('今日这场已经打过了')
     details.push({ code: 'played' })
+  } else if (isHostedId(match.id) && playedIds.filter(isHostedId).length >= HOSTED_PER_DAY) {
+    // 自办一天一场：场子只有一个。不限的话每天各档各办一场，
+    // 门票零风险地压过受邀彩头，「受邀还是自办」就不是一个选择了。
+    reasons.push('今天已经自办过一场了 —— 看台一天只坐得满一回')
+    details.push({ code: 'hostedToday' })
   }
   if (r.influence !== undefined && manager.influence < r.influence) {
     reasons.push(`影响力需 ${r.influence}（现有 ${manager.influence}）`)

@@ -10,6 +10,8 @@ The codebase is a from-scratch rewrite of a 2018 prototype (`juhaodong/combatWin
 
 Current state: **Phase 2 MVP + Phase 3 economy/calendar + Phase 2.5 audience layer are all in.** Sign in with Google → empty save bootstraps in Firestore → the home page shows **今日赛程** (1–3 ungated 小赛 plus whatever tier the calendar schedules that day) → pick a match, field exactly the squad size it demands → watch the streamed 2D-grid battle read as prose → win tier-scaled gold + prestige, which drives socialStatus → 收工 advances the day (influence, lifestock upkeep, injury recovery, 15% chance of a random event, then the money settles: empty stores auto-buy food, an empty purse borrows from the moneylender at 8% daily compound, and failing to clear the loan by its due day ends the save). Before a match starts you now see **who you are fighting** (full opponent dossiers + a power bar, re-rollable), and you can **自办一场** instead of taking the calendar's invitation: pay the hosting fee, set the ticket price, keep the box-office cut, forgo the city's purse. During the fight a **crowd** sits above the arena — attendance is fixed at planning time, mood swings with every event, and reactions interleave with the chronicle; afterwards the show settles into ticket revenue, audience growth and satisfaction. Fighters who die get a 讣告 with their life story and cause of death, and you choose 葬礼 or 草草处理. Every fighter has a procedurally generated SVG portrait. Both Strategists are wired: RuleBased by default, LLM (DeepSeek) per-fighter in the detail page with automatic fallback. Death is permanent. Save persists to Firestore (`saves/{ownerId}` doc) with the SDK's built-in IndexedDB offline cache covering disconnects.
 
+Opponents are half tier baseline, half your squad, so getting stronger (market or 训练机构) actually wins more; you can host only one show a day. The economy was re-tuned 12-08 against a 30-day simulation (`tests/economy-season.spec.ts`) — see docs/99 §7.26 before re-tuning payouts, hosting or training.
+
 A season is 30 days (`SEASON_DAYS`); 周赛 every 7th day, 月度锦标 on day 15, 跨城邀请赛 on day 25, 终局赛 on day 30. High tiers are balanced by entry gates (influence / prestige / socialStatus), not by squad size — **never raise a tier's payout without checking its gate.**
 
 Lifestock is a second currency that converts to gold at a punitive 5:1 (emergency purchase), so a facility's listed `-N lifestock` costs 5N gold — its real daily cost is 2-5x the gold figure printed beside it. It has exactly two sources: the 庄园 (capital) and 远征 (fighter-time). See docs/99 §7.18 before touching either.
@@ -63,7 +65,8 @@ src/
 │                   # market.ts = slave-market stock weights + prices; debt.ts = the loan;
 │                   # estate.ts / expeditions.ts = the two lifestock faucets;
 │                   # audience.ts = attendance/ticket/crowd-mood/settlement numbers;
-│                   # portraits.ts = per-culture portrait material pools.
+│                   # portraits.ts = per-culture portrait material pools;
+│                   # training.ts = 训练名额/价钱/上限; story.ts = 剧情段落结构（台词在 i18n/messages/story.ts）.
 ├── models/         # Plain TS interfaces for *persisted* shapes (Fighter, Manager,
 │                   # Save, BattleReplay, BattleEvent). No behaviour, no imports
 │                   # beyond data/ types. The schema that goes into Firestore.
@@ -86,7 +89,9 @@ src/
 │   └── progression/       # Economy & time. Pure like combat — see docs/05, docs/06
 │       ├── rewards.ts     # settleBattle (purse/prestige + optional show: box office,
 │       │                  # audience growth, satisfaction) + applySettlement
-│       ├── opponents.ts   # fighterPower + generateOpponents (matched to your squad)
+│       ├── opponents.ts   # fighterPower + generateOpponents (half tier basePower, half your squad)
+│       ├── training.ts    # 训练机构：quoteTraining / applyTraining / busyFighterIds（练过的人当天不上场）
+│       ├── story.ts       # 剧情 + 老教头提示：pendingBeat 从存档推导，看过的落 Save.story
 │       ├── daily.ts       # advanceDay (influence, lifestock, injury recovery, event roll)
 │       ├── debt.ts        # settleFinances — the only lose condition. Auto-buys food,
 │       │                  # borrows at 8% daily compound, bankrupts on the due day
@@ -155,7 +160,7 @@ Architectural rules to preserve:
 7. **The crowd is a read-only fold over the event stream.** `runCrowd(events, seed, startMood)` never feeds back into combat — it changes no roll and no decision. It must stay **prefix-stable**: folding the first N events must equal folding the whole battle and slicing to N. That is what lets the live broadcast and the replay show identical reactions (`tests/audience.spec.ts` guards it).
 8. **A match is planned before it is fought.** `MatchPlan` freezes tier, opponents, ticket price and **attendance** at planning time; the settlement reuses those exact numbers. What the player is shown on the 名帖 must be what they get paid.
 9. **Combat prose is generated, not hardcoded in the component.** `BattleLog` renders `NarratedLine[]` from `domain/combat/narrate.ts` and does nothing but style them. Any new sentence goes in `data/combatNarration.ts`. Template choice is **hashed on event index, never RNG** — a replay must read word-for-word identically.
-8. **The schedule and the market stock are derived, not stored.** `generateDaySchedule(ownerId, dayIndex)` and `marketStock(ownerId, dayIndex)` are pure functions; only `Save.playedMatchIds` / `Save.boughtMarketIds` persist. Anything derived this way must pass `id` into `generateFighter` — the default `randomUUID` would hand out a new identity on every render. See docs/99 §7.8 and §7.17 before changing this.
+10. **The schedule and the market stock are derived, not stored.** `generateDaySchedule(ownerId, dayIndex)` and `marketStock(ownerId, dayIndex)` are pure functions; only `Save.playedMatchIds` / `Save.boughtMarketIds` persist. Anything derived this way must pass `id` into `generateFighter` — the default `randomUUID` would hand out a new identity on every render. See docs/99 §7.8 and §7.17 before changing this.
 
 ## Editorial conventions
 

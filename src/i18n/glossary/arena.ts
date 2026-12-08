@@ -163,6 +163,7 @@ export const ARENA_GLOSSARY: Record<Foreign, ArenaGlossary> = {
     },
     eligibility: {
       played: 'Already fought today',
+      hostedToday: 'You have already hosted a show today — the stands fill once a day',
       influence: 'Needs {need} influence (you have {have})',
       prestige: 'Needs {need} prestige (you have {have})',
       socialStatus: 'Needs social rank {need} (you are rank {have})',
@@ -287,6 +288,8 @@ export const ARENA_GLOSSARY: Record<Foreign, ArenaGlossary> = {
     },
     eligibility: {
       played: 'Heute schon ausgetragen',
+      hostedToday:
+        'Heute schon eine eigene Vorstellung ausgerichtet — die Ränge füllen sich nur einmal am Tag',
       influence: 'Benötigt {need} Einfluss (du hast {have})',
       prestige: 'Benötigt {need} Ansehen (du hast {have})',
       socialStatus: 'Benötigt Stand {need} (du hast Stufe {have})',
@@ -298,6 +301,7 @@ export const ARENA_GLOSSARY: Record<Foreign, ArenaGlossary> = {
 /** 中文模板 —— 与 domain 里拼出来的句子逐字一致（测试会核对） */
 export const ZH_ELIGIBILITY: Record<EligibilityCode, string> = {
   played: '今日这场已经打过了',
+  hostedToday: '今天已经自办过一场了 —— 看台一天只坐得满一回',
   influence: '影响力需 {need}（现有 {have}）',
   prestige: '声望需 {need}（现有 {have}）',
   socialStatus: '社会地位需 {need} 级（现为 {have} 级）',

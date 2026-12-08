@@ -127,7 +127,7 @@ describe('赛事结算', () => {
       rng: new Rng(11),
     })
     const { manager: after, statusUp } = applySettlement(manager({ prestige: 98 }), s)
-    expect(after.prestige).toBe(103)
+    expect(after.prestige).toBe(98 + TOURNAMENTS.daily.prestigeWin)
     expect(after.socialStatus).toBe(2)
     expect(statusUp).toBe(2)
   })

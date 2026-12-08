@@ -27,10 +27,18 @@ export interface TournamentDef {
   /** 战斗回合上限 —— 大场子给更长时间展开 */
   roundLimit: number
   /**
-   * 对手强度 = 玩家出战阵容人均战力 × 该系数。
+   * 对手强度里「跟着你走」的那一半：玩家出战阵容人均战力 × 该系数。
    * 小赛略弱于你，高档次明显强于你 —— 门槛之外的第二道难度阀。
    */
   opponentPower: number
+  /**
+   * 对手强度里「这一档本来就这么强」的那一半：人均战力基准（fighterPower 的刻度）。
+   *
+   * 只跟着你走的话，买天才、练属性都不提高胜率 —— 对面永远和你一样强，
+   * 金币花在人身上等于白花。混进一个固定基准之后，变强才真的能多赢。
+   * 混合比例见 OPPONENT_SQUAD_WEIGHT。参考：普通约 69、优秀约 118、天才约 171。
+   */
+  basePower: number
 }
 
 export const TOURNAMENTS: Record<MatchTier, TournamentDef> = {
@@ -42,10 +50,11 @@ export const TOURNAMENTS: Record<MatchTier, TournamentDef> = {
     requires: {},
     goldWinMin: 50,
     goldWinMax: 150,
-    prestigeWin: 5,
+    prestigeWin: 8,
     prestigeLose: 0,
     prestigeDraw: 0,
     roundLimit: 60,
+    basePower: 75,
     opponentPower: 0.95,
   },
   weekly: {
@@ -56,10 +65,11 @@ export const TOURNAMENTS: Record<MatchTier, TournamentDef> = {
     requires: { influence: 30 },
     goldWinMin: 300,
     goldWinMax: 800,
-    prestigeWin: 20,
+    prestigeWin: 30,
     prestigeLose: 0,
     prestigeDraw: 0,
     roundLimit: 80,
+    basePower: 100,
     opponentPower: 1.05,
   },
   monthly: {
@@ -67,13 +77,14 @@ export const TOURNAMENTS: Record<MatchTier, TournamentDef> = {
     label: '月度锦标',
     blurb: '三人队的团体淘汰。赢一次，这座城就知道你的名字。',
     squadSize: 3,
-    requires: { prestige: 500, socialStatus: 3 },
+    requires: { socialStatus: 3 },
     goldWinMin: 2000,
     goldWinMax: 5000,
     prestigeWin: 100,
     prestigeLose: 0,
     prestigeDraw: 0,
     roundLimit: 120,
+    basePower: 130,
     opponentPower: 1.15,
   },
   invitational: {
@@ -81,13 +92,14 @@ export const TOURNAMENTS: Record<MatchTier, TournamentDef> = {
     label: '跨城邀请赛',
     blurb: '五人团体战，对手来自别的城邦。受邀本身就是身份。',
     squadSize: 5,
-    requires: { prestige: 5000, socialStatus: 7 },
-    goldWinMin: 10000,
-    goldWinMax: 18000,
-    prestigeWin: 500,
+    requires: { socialStatus: 4 },
+    goldWinMin: 6000,
+    goldWinMax: 10000,
+    prestigeWin: 300,
     prestigeLose: 0,
     prestigeDraw: 0,
     roundLimit: 120,
+    basePower: 165,
     opponentPower: 1.25,
   },
   finale: {
@@ -96,12 +108,13 @@ export const TOURNAMENTS: Record<MatchTier, TournamentDef> = {
     blurb: '赛季最后一场。全城都在看 —— 无论你准备好没有。',
     squadSize: 3,
     requires: {},
-    goldWinMin: 50000,
-    goldWinMax: 50000,
-    prestigeWin: 5000,
+    goldWinMin: 15000,
+    goldWinMax: 15000,
+    prestigeWin: 1000,
     prestigeLose: 0,
     prestigeDraw: 0,
     roundLimit: 120,
+    basePower: 180,
     opponentPower: 1.35,
   },
 }
@@ -139,3 +152,16 @@ export const DAILY_MATCH_COUNT = { min: 1, max: 3 } as const
  * 目标战力本身按档次的 opponentPower 算 —— 见 domain/progression/opponents.ts。
  */
 export const OPPONENT_STRENGTH_BAND = 0.2
+
+/**
+ * 对手目标战力里「跟着你走」那一半的权重；剩下的 1 − w 是档次基准 basePower。
+ *
+ *   target = basePower × (1 − w) + 你的人均战力 × opponentPower × w
+ *
+ * 0.4：普通斗士打小赛约五五开，优秀的能赢三分之二，天才去打周赛也不会一边倒。
+ * 调大 → 更像以前的「永远势均力敌」；调到 0 → 纯按档次，强队碾压低档。
+ */
+export const OPPONENT_SQUAD_WEIGHT = 0.4
+
+/** 每天能自办几场。场子只有一个，看台一天也只坐得满一回。 */
+export const HOSTED_PER_DAY = 1

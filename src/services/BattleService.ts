@@ -11,11 +11,18 @@ import { LLMStrategist } from '../domain/combat/llm'
 import { buildSystemPrompt } from '../domain/combat/llm/prompt'
 import { summarizeFallen } from '../domain/combat/postmortem'
 import type { NarrationActor } from '../domain/combat/narrate'
-import { arenaGrid, audienceCap, settleBattle, type BattleSettlement } from '../domain/progression'
+import {
+  arenaGrid,
+  audienceCap,
+  injuryDaysFor,
+  settleBattle,
+  type BattleSettlement,
+} from '../domain/progression'
 import { Rng, hashSeed, randomSeed } from '../domain/rng'
 import { fighterRecord, type Fighter } from '../models/Fighter'
 import type { MatchPlan } from '../models/Match'
-import type { Save } from '../models/Save'
+import type { Save, StoryState } from '../models/Save'
+import type { MatchTier } from '../data/tournaments'
 import type { BattleEvent, BattleReplay, FallenFighter } from '../models/Battle'
 import type { Strategist } from '../domain/combat/types'
 import { createTranslator } from '../i18n'
@@ -171,7 +178,10 @@ export class BattleService {
       if (archived) patch.record = bumpRecord(archived, won, share)
       if (f.hp < f.maxHp * GAME_CONSTANTS.INJURY_HP_THRESHOLD) {
         patch.status = 'injured'
-        patch.injuryDaysLeft = DAILY_SETTLEMENT.INJURY_RECOVER_DAYS
+        patch.injuryDaysLeft = injuryDaysFor(
+          input.save.facilities,
+          DAILY_SETTLEMENT.INJURY_RECOVER_DAYS,
+        )
       }
       next = await this.saves.updateFighter(next, f.id, patch)
     }
@@ -183,6 +193,13 @@ export class BattleService {
       playedMatchIds: [...(applied.save.playedMatchIds ?? []), match.id],
       // 引导要知道玩家自办过没有 —— playedMatchIds 收工会清空，这里留一笔
       ...(plan.hosted ? { guide: { ...(applied.save.guide ?? {}), hosted: true } } : null),
+      story: storyAfterBattle(applied.save.story, {
+        tier: match.tier,
+        hosted: plan.hosted,
+        won: output.result.winner === 'blue',
+        fallen: fallen.length,
+        dayIndex: next.manager.dayIndex,
+      }),
     }
     await this.saves.save(next)
 
@@ -206,6 +223,21 @@ export class BattleService {
 
     return { save: next, output, replay, settlement, crowd, statusUp: applied.statusUp, fallen }
   }
+}
+
+/**
+ * 剧情要记的三件事：第一次赢在哪天、死了几个、终局赛（受邀那一场）的结果。
+ * 只往前写，不覆盖 —— 第二季的终局赛不改第一季的结局。
+ */
+function storyAfterBattle(
+  prev: StoryState | undefined,
+  b: { tier: MatchTier; hosted: boolean; won: boolean; fallen: number; dayIndex: number },
+): StoryState {
+  const s: StoryState = { ...(prev ?? {}) }
+  if (b.won && s.firstWinDay === undefined) s.firstWinDay = b.dayIndex
+  if (b.fallen > 0) s.fallen = (s.fallen ?? 0) + b.fallen
+  if (b.tier === 'finale' && !b.hosted && s.finale === undefined) s.finale = b.won ? 'won' : 'lost'
+  return s
 }
 
 /** 打完一场之后的战绩累加。 */
