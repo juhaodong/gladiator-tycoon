@@ -8,6 +8,7 @@ import * as THREE from 'three'
 import {
   addClip,
   clipBones,
+  clipDuration,
   clipFps,
   type ClipPose,
   emptyPose,
@@ -184,12 +185,27 @@ function buildSpearThrust() {
   ])
 }
 
+function buildPunchGuard() {
+  // 拳斗士的待机：库里只有「摆出拳架」这一段（Punch_Enter），取它的最后一帧当架势，
+  // 加一点呼吸起伏（首尾同一帧，循环播）
+  const end = clipDuration('Punch_Enter')
+  if (!end) return
+  const guard = new Rig('Punch_Enter', end).pose
+  const breathe = new Rig('Punch_Enter', end).pitch('chest', 2.5).hips(0, -0.012, 0).pose
+  bake('Punch_Guard', [
+    [0, guard],
+    [1.1, breathe],
+    [2.2, guard],
+  ])
+}
+
 let all: Promise<void> | null = null
 /** 加载现成片段，再把代码里摆的几个补进去 */
 export function loadAllClips(): Promise<void> {
   all ??= loadClips().then(() => {
     buildBowShot()
     buildSpearThrust()
+    buildPunchGuard()
   })
   return all
 }
